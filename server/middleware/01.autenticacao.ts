@@ -34,7 +34,7 @@ const AREAS: [string, string][] = [
 ]
 
 /** Rotas de ingresso que a portaria usa — sessão obrigatória, área portaria. */
-const PORTARIA = ['/api/checkin']
+const PORTARIA = ['/api/checkin', '/api/catraca']
 
 export default defineEventHandler(async (event) => {
   const caminho = caminhoDaRota(event)
