@@ -21,13 +21,27 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import socket
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from http.cookiejar import CookieJar
 from pathlib import Path
 
+VERSAO = "1.1.0"
 log = logging.getLogger("ponte")
+
+from diario import evento_do_dia  # noqa: E402
+
+
+def ip_deste_computador():
+    """IP da rede local (o que vai no menu da catraca). Não manda nada para fora."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
 
 
 # ==================================================================== utilidades
@@ -204,6 +218,13 @@ class Ponte:
         self.online = False
         self.ao_mudar = lambda: None   # a tela se pendura aqui
         self._parar = threading.Event()
+        # diário remoto (tela Catraca do painel): quem monta a ponte pendura aqui
+        self.diario = None                       # diario.DiarioRemoto
+        self.estado_catracas = lambda: []        # o motor diz como está cada catraca
+        self.ao_comando = lambda comando: None   # pedido do painel que a tela/motor resolve
+        self.ao_trocar_evento = lambda ev: None  # a tela atualiza a escolha
+        self.eventos = []
+        self.evento_nome = ""
 
     # ---------------------------------------------------------------- login e evento
     def conectar(self, base, email, senha):
@@ -217,10 +238,18 @@ class Ponte:
         if st != 200 or not isinstance(evs, list):
             return f"O sistema não devolveu os eventos (erro {st})."
         self.conectado = True
+        self.eventos = evs
         self._marcar(True)
+        log.info("conectou ao sistema %s como %s", self.srv.base, email,
+                 extra={"tipo": "login", "dados": {"eventos": len(evs)}})
         return evs
 
     def escolher_evento(self, event_id):
+        ev = next((e for e in self.eventos if e.get("id") == event_id), None)
+        nome = (ev or {}).get("nome") or ""
+        if event_id != self.cfg.get("evento") or nome != self.evento_nome:
+            log.info("evento da catraca: %s", nome or event_id, extra={"tipo": "evento", "dados": {"id": event_id}})
+        self.evento_nome = nome
         with self._trava_lista:
             if self.lista.get("eventId") != event_id:
                 self.lista = {"eventId": event_id, "geradaEm": None, "pulseiras": {}, "usados": []}
@@ -262,6 +291,11 @@ class Ponte:
             log.error("sistema respondeu %s na leitura %s: %s", st, leitura_id, msg)
             return Decisao(False, sentido, "ERRO NO SISTEMA", "CHAME O GERENTE", msg, leitura_id, uid)
         d = list(r.get("display") or []) + ["", ""]
+        log.info("%s %s: %s", "liberou" if r["acao"] != "negar" else "negou", uid, r.get("mensagem", ""),
+                 extra={"tipo": "decisao", "catraca": portao,
+                        "dados": {"uid": uid, "sentido": sentido, "acao": r["acao"], "motivo": r.get("motivo"),
+                                  "visor": d[:2], "nome": r.get("nome"), "leituraId": leitura_id,
+                                  "repetida": r.get("repetida")}})
         return Decisao(r["acao"] != "negar", sentido, linha16(d[0]), linha16(d[1]), r.get("mensagem", ""),
                        leitura_id, uid, nome=r.get("nome") or "", extra=r)
 
@@ -322,17 +356,91 @@ class Ponte:
         self._parar.set()
 
     def _sincronizar_sempre(self):
-        proxima_lista = 0.0
+        proxima_lista = proximo_evento = proximo_diario = 0.0
         while not self._parar.is_set():
+            agora = time.time()
             try:
                 if self.conectado:
                     self.enviar_pendentes()
-                    if time.time() >= proxima_lista:
+                    if agora >= proxima_lista:
                         self.baixar_lista()
-                        proxima_lista = time.time() + 30
+                        proxima_lista = agora + 30
+                    if agora >= proximo_evento:
+                        self.conferir_evento_do_dia()
+                        proximo_evento = agora + 300
+                    if agora >= proximo_diario:
+                        self.enviar_diario()
+                        proximo_diario = agora + 3
             except Exception:
                 log.exception("erro na sincronização")
-            self._parar.wait(2)
+            self._parar.wait(1)
+
+    # ---------------------------------------------------------------- evento do dia
+    def conferir_evento_do_dia(self):
+        """Virou o dia ou começou outro evento: troca sozinho (o gerente não precisa clicar)."""
+        if self.cfg.get("evento_fixo"):
+            return
+        try:
+            st, evs = self.srv.chamar("GET", "/api/catraca/eventos", timeout=10)
+        except SemRede:
+            return self._marcar(False)
+        if st != 200 or not isinstance(evs, list):
+            return
+        self.eventos = evs
+        ev = evento_do_dia(evs, self.cfg.get("evento"))
+        if ev and ev["id"] != self.cfg.get("evento"):
+            self.escolher_evento(ev["id"])
+            self.baixar_lista()
+            self.ao_trocar_evento(ev)
+
+    # ---------------------------------------------------------------- diário remoto
+    def estado_para_o_painel(self):
+        return {
+            "conectado": self.conectado, "online": self.online,
+            "evento": {"id": self.cfg.get("evento"), "nome": self.evento_nome},
+            "pendentes": len(self.fila), "lista": len((self.lista or {}).get("pulseiras") or {}),
+            "diarioGuardado": len(self.diario) if self.diario else 0,
+            "servidor": self.srv.base, "ip": ip_deste_computador(),
+            "catracas": self.estado_catracas(),
+        }
+
+    def enviar_diario(self):
+        """Manda o estado e as linhas novas; recebe os pedidos feitos no painel."""
+        if self.diario is None:  # diário vazio ainda precisa ir: é assim que chegam os pedidos do painel
+            return
+        lote = self.diario.proximo_lote()
+        corpo = {"deviceId": str(self.cfg.get("computador") or "portaria")[:80], "versao": VERSAO,
+                 "estado": self.estado_para_o_painel(), "linhas": lote}
+        try:
+            st, r = self.srv.chamar("POST", "/api/catraca/log", corpo, timeout=8)
+        except SemRede:
+            return self._marcar(False)
+        if st == 200 and isinstance(r, dict):
+            self.diario.confirmar(lote)
+            for comando in r.get("comandos") or []:
+                self._comando(comando)
+        elif st in (400, 413) and lote:  # lote que o sistema nunca vai aceitar: não trava o resto
+            logging.getLogger("ponte.diario").warning("sistema recusou %s linha(s) do diário (%s)", len(lote), st)
+            self.diario.confirmar(lote)
+
+    def _comando(self, comando):
+        log.info("pedido do painel: %s", comando, extra={"tipo": "comando_remoto"})
+        if comando == "baixar_lista":
+            self.baixar_lista()
+            log.info("lista sem internet baixada de novo: %s pulseira(s)",
+                     len((self.lista or {}).get("pulseiras") or {}), extra={"tipo": "comando_remoto"})
+        elif comando == "enviar_log_completo":
+            texto = ""
+            try:
+                texto = (self.pasta / "ponte.log").read_text(encoding="utf-8", errors="replace")[-20000:]
+            except OSError as e:
+                texto = f"não leu o ponte.log: {e}"
+            log.info("log completo do computador (últimas linhas)", extra={"tipo": "log_completo", "dados": {"log": texto}})
+        else:
+            try:
+                self.ao_comando(comando)
+            except Exception:
+                log.exception("pedido do painel %s falhou", comando)
 
     def enviar_pendentes(self):
         while True:

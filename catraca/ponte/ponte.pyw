@@ -25,11 +25,13 @@ from tkinter import messagebox, simpledialog, ttk
 
 PASTA = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 sys.path.insert(0, str(PASTA))
-from nucleo import Ponte, gravar_json, ler_json  # noqa: E402
+from nucleo import VERSAO, Ponte, gravar_json, ip_deste_computador, ler_json  # noqa: E402
+from diario import DiarioRemoto, evento_do_dia  # noqa: E402
 import topdata  # noqa: E402
 
 CONFIG = PASTA / "config.json"
 PORTA_UNICA = 47913
+SISTEMA_PADRAO = "https://www.conquistapark.com.br"  # o sistema no ar: ninguém precisa digitar
 
 log = logging.getLogger("ponte")
 log.setLevel(logging.INFO)
@@ -74,6 +76,10 @@ class App:
     def __init__(self, raiz):
         self.raiz = raiz
         self.cfg = ler_json(CONFIG, None) or ler_json(PASTA / "config.exemplo.json", {})
+        if not str(self.cfg.get("servidor", "")).startswith(("http://", "https://")) or "SEU-SISTEMA" in self.cfg.get("servidor", ""):
+            self.cfg["servidor"] = SISTEMA_PADRAO
+        if not self.cfg.get("computador") or self.cfg.get("computador") == "portaria":
+            self.cfg["computador"] = f"portaria-{socket.gethostname()}"[:80]
         self.simulado = self.cfg.get("modo", "simulado") != "topdata"
         self.ponte = Ponte(PASTA, self.cfg)
         self.motor = None
@@ -81,6 +87,15 @@ class App:
         self.eventos = []
         self.fila_tela = queue.Queue()
         self.ponte.ao_mudar = lambda: self.fila_tela.put((self._status, ()))
+        # diário remoto: tudo o que vai para o ponte.log também sobe para a tela Catraca do painel
+        self.diario = DiarioRemoto(PASTA)
+        log.addHandler(self.diario)
+        self.ponte.diario = self.diario
+        self.ponte.ao_comando = self._comando_do_painel
+        self.ponte.ao_trocar_evento = lambda ev: self.fila_tela.put((self._evento_trocado, (ev,)))
+        log.info("programa aberto (versão %s, %s, IP %s)", VERSAO,
+                 "SIMULADO" if self.cfg.get("modo", "simulado") != "topdata" else "catracas de verdade",
+                 ip_deste_computador(), extra={"tipo": "inicio", "dados": {"computador": self.cfg["computador"]}})
 
         raiz.title("Ponte Conquista Park — catracas" + ("  [SIMULADO]" if self.simulado else ""))
         raiz.configure(bg=FUNDO)
@@ -202,6 +217,7 @@ class App:
                                    ao_evento=lambda c, t, tipo: self.fila_tela.put((self._aviso, (c, t, tipo))))
         for c in self.motor.catracas:
             self._card(c)
+        self.ponte.estado_catracas = self.motor.estado_das_catracas
         self.motor.start()
         self.ponte.iniciar_sincronizacao()
 
@@ -231,8 +247,8 @@ class App:
         self.cmb["values"] = [e["nome"] for e in res]
         if not res:
             return self._msg("Conectado, mas não há evento hoje nem nos próximos dias.", AMARELO)
-        i = next((n for n, e in enumerate(res) if e["id"] == self.cfg.get("evento")), 0)
-        self.cmb.current(i)
+        ev = evento_do_dia(res, self.cfg.get("evento")) or res[0]
+        self.cmb.current(next(n for n, e in enumerate(res) if e["id"] == ev["id"]))
         self.cfg.update(servidor=base, email=email)
         try:
             self.cfg["senha_guardada"] = guardar_senha(senha)
@@ -252,6 +268,26 @@ class App:
             log.exception("não gravou config.json")
         self._msg(f"Conectado · {ev['nome']}", VERDE)
         threading.Thread(target=self.ponte.baixar_lista, daemon=True).start()
+
+    def _evento_trocado(self, ev):
+        """A ponte trocou sozinha (virou o dia ou começou outro evento)."""
+        self.eventos = self.ponte.eventos
+        self.cmb["values"] = [e["nome"] for e in self.eventos]
+        i = next((n for n, e in enumerate(self.eventos) if e["id"] == ev["id"]), -1)
+        if i >= 0:
+            self.cmb.current(i)
+        self.cfg["evento"] = ev["id"]
+        try:
+            gravar_json(CONFIG, self.cfg)
+        except OSError:
+            log.exception("não gravou config.json")
+        self._msg(f"Conectado · {ev['nome']} (escolhido sozinho)", VERDE)
+
+    def _comando_do_painel(self, comando):
+        if comando == "reconectar" and self.motor:
+            self.motor.reconectar_todas("pedido do painel")
+        else:
+            log.warning("pedido do painel desconhecido: %s", comando, extra={"tipo": "comando_remoto"})
 
     def gerente(self, c):
         pin = simpledialog.askstring("Gerente", f"PIN do gerente para liberar a {c.nome}:", show="•", parent=self.raiz)
@@ -315,6 +351,12 @@ class App:
     def _fechar(self):
         if messagebox.askyesno("Fechar a ponte", "Fechando, as catracas param de liberar. Fechar mesmo?",
                                parent=self.raiz):
+            log.warning("programa fechado pelo operador", extra={"tipo": "fim"})
+            try:
+                self.ponte.enviar_diario()  # avisa o painel antes de sair
+            except Exception:
+                pass
+            self.diario.gravar(forcar=True)
             if self.motor:
                 self.motor.parar()
             self.ponte.parar()

@@ -1,9 +1,9 @@
 {
   "modo": "topdata",
-  "servidor": "https://SEU-SISTEMA",
+  "servidor": "https://www.conquistapark.com.br",
   "email": "catraca@fazendapark.com.br",
   "evento": "",
-  "computador": "portaria",
+  "computador": "",
   "dll": "EasyInner.dll",
   "porta": 3570,
   "tipo_leitor": 2,

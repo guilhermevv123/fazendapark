@@ -12,6 +12,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from nucleo import Ponte  # noqa: E402
 from topdata import EasyInnerFalsa, Motor, COMPL_ENTRADA, COMPL_SAIDA  # noqa: E402
+import topdata  # noqa: E402
+
+topdata.DEBOUNCE_SEGUNDOS = 0.3  # no teste a releitura é proposital; o eco tem caso próprio no fim
 
 BASE = "http://localhost:3105"
 EVENTO = "3cd875a0-e230-448a-892b-d4cc840b1948"
@@ -60,6 +63,7 @@ confere("visor parado mostra ENTRADA / SAIDA", "ENTRADA" in dll.padrao.get(1, ""
 
 
 def passar(inner, cartao, compl=COMPL_ENTRADA):
+    time.sleep(0.4)  # passa da janela do eco
     n_lib, n_av = len(dll.liberacoes), len(avisos)
     dll.aproximar(inner, cartao, compl)
     esperar(lambda: len(avisos) > n_av and motor.catracas[inner - 1].estado in ("ESPERANDO", "AVISO", "PRONTA")
@@ -122,6 +126,18 @@ dll.ligar(2, False)
 confere("ponte percebe a catraca caída", esperar(lambda: not s.conectada, 6), s.estado)
 dll.ligar(2, True)
 confere("e reconecta sozinha", esperar(lambda: s.conectada and s.estado == "ESPERANDO", 20), s.estado)
+
+print("\neco do leitor")
+topdata.DEBOUNCE_SEGUNDOS = 3
+esperar_ociosa(1)
+n_dec = len([a for a in avisos])
+dll.aproximar(1, "0000001003")
+esperar(lambda: len(avisos) > n_dec and motor.catracas[0].decisao is None)
+esperar_ociosa(1)
+n_dec = len(avisos)
+dll.aproximar(1, "0000001003")  # mesma pulseira logo depois: eco, não vira nova pergunta ao sistema
+time.sleep(1.0)
+confere("mesma pulseira lida de novo em menos de 3 s é ignorada", len(avisos) == n_dec, avisos[n_dec:])
 
 motor.parar()
 ponte.parar()

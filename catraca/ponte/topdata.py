@@ -32,6 +32,10 @@ log = logging.getLogger("ponte.topdata")
 OK = 0
 # origens do ReceberDadosOnLine (manual 4.3.2)
 TECLADO, LEITOR1, LEITOR2, FIM_TEMPO, GIROU, QRCODE = 1, 2, 3, 5, 6, 21
+NOMES_DA_ORIGEM = {TECLADO: "teclado", LEITOR1: "leitor 1", LEITOR2: "leitor 2", 4: "sensor",
+                   FIM_TEMPO: "fim do tempo (não girou)", GIROU: "giro", 7: "urna", QRCODE: "QR code"}
+LEITORES = (TECLADO, LEITOR1, LEITOR2, QRCODE)
+DEBOUNCE_SEGUNDOS = 3  # a mesma pulseira lida de novo logo depois da decisão é eco do leitor
 # complemento numa leitura de cartão: 1 = entrada, 0 = saída
 COMPL_ENTRADA, COMPL_SAIDA = 1, 0
 
@@ -193,6 +197,23 @@ class Catraca:
         self.comandos = []
         self.ultima = ""                                  # o que aparece na tela da ponte
         self.trava = threading.Lock()
+        self.hoje = {"dia": time.strftime("%Y-%m-%d"), "leu": 0, "liberou": 0, "negou": 0,
+                     "girou": 0, "desistiu": 0, "quedas": 0, "erros": 0}
+        self.ultimo_cartao = ("", 0.0)
+        self.desde = time.time()
+
+    def contar(self, chave):
+        dia = time.strftime("%Y-%m-%d")
+        if self.hoje["dia"] != dia:
+            self.hoje = {k: 0 for k in self.hoje}
+            self.hoje["dia"] = dia
+        self.hoje[chave] = self.hoje.get(chave, 0) + 1
+
+    def para_o_painel(self):
+        return {"nome": self.nome, "inner": self.inner, "sentido": self.sentido, "portao": self.portao,
+                "conectada": self.conectada, "estado": self.estado, "erros": self.erros,
+                "ultima": self.ultima, "hoje": dict(self.hoje),
+                "desdeSegundos": int(time.time() - self.desde)}
 
     def pedir_manual(self, sentido, motivo):
         with self.trava:
@@ -215,6 +236,17 @@ class Motor(threading.Thread):
     def parar(self):
         self._parar.set()
 
+    def estado_das_catracas(self):
+        return [c.para_o_painel() for c in self.catracas]
+
+    def reconectar_todas(self, motivo="pedido do painel"):
+        """Força cada catraca a refazer conexão e configuração (no próximo passo do motor)."""
+        for c in self.catracas:
+            with c.trava:
+                c.comandos.append(("reconectar", motivo))
+            if c.estado == "RECONECTAR":
+                c.proxima = 0.0
+
     def run(self):
         try:
             self._abrir_porta()
@@ -227,7 +259,8 @@ class Motor(threading.Thread):
                 try:
                     self._passo(c)
                 except Exception as e:  # nada derruba o motor
-                    log.exception("erro no passo da %s", c.nome)
+                    c.contar("erros")
+                    log.exception("erro no passo da %s", c.nome, extra={"tipo": "erro", "catraca": c.nome})
                     self._falha(c, f"erro: {e}")
             self._parar.wait(0.05)
         try:
@@ -274,6 +307,7 @@ class Motor(threading.Thread):
         elif e == "AVISO":  # mensagem de "negado" no visor por uns segundos
             self._ping_se_preciso(c, agora)
             if agora >= c.espera_ate:
+                self._rearmar_eco(c, agora)
                 c.estado = "PRONTA"
         elif e == "CONFERINDO_GIRO":
             self._conferir_giro(c, agora)
@@ -324,26 +358,67 @@ class Motor(threading.Thread):
     def _esperando(self, c, agora):
         with c.trava:
             cmd = c.comandos.pop(0) if c.comandos else None
+        if cmd and cmd[0] == "reconectar":
+            self._registrar(c, "aviso", "reconectar", f"reconectando ({cmd[1]})")
+            c.conectada, c.erros, c.proxima, c.estado = False, 0, 0.0, "RECONECTAR"
+            return
         if cmd:
             _, sentido, motivo = cmd
+            self._registrar(c, "aviso", "manual", f"liberação pelo gerente ({sentido}): {motivo}",
+                            {"sentido": sentido, "motivo": motivo})
             dec = self.ponte.manual(sentido, motivo, c.portao, self._device(c))
             return self._aplicar(c, dec)
         ret, origem, compl, cartao = self.dll.ReceberDadosOnLine(c.inner)
         if ret == OK:
-            if origem in (TECLADO, LEITOR1, LEITOR2, QRCODE) and cartao:
+            nome_origem = NOMES_DA_ORIGEM.get(origem, f"origem {origem}")
+            if origem in LEITORES and cartao:
+                ultimo, quando = c.ultimo_cartao
+                if cartao == ultimo and agora - quando < DEBOUNCE_SEGUNDOS:
+                    self._registrar(c, "info", "eco", f"ignorou leitura repetida de {cartao} (eco do leitor)",
+                                    {"cartao": cartao})
+                    c.estado = "PRONTA"
+                    return
                 sentido = c.sentido if c.sentido in ("entrada", "saida") else (
                     "entrada" if compl == COMPL_ENTRADA else "saida")
                 c.ultima = f"leu {cartao} ({sentido})"
+                c.contar("leu")
+                self._registrar(c, "info", "leitura", f"leu {cartao} pelo {nome_origem} ({sentido})",
+                                {"cartao": cartao, "origem": origem, "complemento": compl, "sentido": sentido})
                 c.futuro = self._pool.submit(self.ponte.decidir, cartao, sentido, c.portao, self._device(c))
                 c.estado = "DECIDINDO"
+            elif origem in LEITORES:
+                self._registrar(c, "aviso", "leitura_vazia",
+                                f"o {nome_origem} mandou leitura sem número (pulseira mal lida?)", {"origem": origem})
+                c.estado = "PRONTA"
+            elif origem == GIROU:
+                # giro sem liberação do sistema: braço solto, liberada no teclado dela ou forçada
+                self._registrar(c, "aviso", "giro_sem_liberacao",
+                                "a catraca girou sem o sistema liberar (braço solto, teclado da catraca ou forçada)",
+                                {"complemento": compl})
+                c.estado = "PRONTA"
             else:
-                c.estado = "PRONTA"  # giro solto, sensor etc.: só rearma
+                self._registrar(c, "info", "evento", f"evento da catraca: {nome_origem}",
+                                {"origem": origem, "complemento": compl, "cartao": cartao or None})
+                c.estado = "PRONTA"  # sensor, urna, fim de tempo solto: só rearma
             return
+        if ret != 128 and ret != getattr(c, "ultimo_ret_estranho", None):
+            c.ultimo_ret_estranho = ret
+            self._registrar(c, "aviso", "retorno", f"ReceberDadosOnLine devolveu {ret}", {"ret": ret})
         self._ping_se_preciso(c, agora)
+
+    @staticmethod
+    def _rearmar_eco(c, agora):
+        """A janela do eco conta a partir de quando a catraca volta a ler, não da decisão:
+        enquanto o visor mostra o aviso ou espera o giro, o leitor pode guardar a mesma pulseira."""
+        if c.ultimo_cartao[0]:
+            c.ultimo_cartao = (c.ultimo_cartao[0], agora)
 
     def _aplicar(self, c, dec):
         c.futuro = None
         quem = dec.nome or dec.uid or "-"
+        if dec.uid:
+            c.ultimo_cartao = (dec.uid, time.time())
+        c.contar("liberou" if dec.liberar else "negou")
         msg = dec.l1.ljust(16)[:16] + dec.l2.ljust(16)[:16]
         if not dec.liberar:
             self.dll.EnviarMensagemTemporariaOnLine(c.inner, 0, msg, 3)
@@ -376,15 +451,23 @@ class Motor(threading.Thread):
             girou = False
         elif agora > c.prazo:
             girou = False
-            log.warning("%s: sem confirmação de giro no prazo; contando como não girou", c.nome)
+            self._registrar(c, "aviso", "giro", "sem confirmação de giro no prazo; contando como não girou")
+        elif ret == OK and origem in LEITORES:
+            # outra pulseira encostou antes do giro anterior: ignora (a pessoa tenta de novo)
+            self._registrar(c, "info", "leitura_ignorada", "leitura ignorada: a catraca ainda espera o giro anterior")
+            self._ping_se_preciso(c, agora)
+            return
         else:
             self._ping_se_preciso(c, agora)
             return
         dec, c.decisao = c.decisao, None
         self.ponte.girou(dec, girou)
+        c.contar("girou" if girou else "desistiu")
         quem = dec.nome or dec.uid or "-"
         c.ultima = f"{'GIROU' if girou else 'NÃO GIROU'} {quem}"
         self._avisar(c, f"{quem} {'passou' if girou else 'não girou (não conta)'}", "sim" if girou else "off")
+        if girou:  # quem desistiu pode encostar de novo na hora; quem passou, o eco é ignorado
+            self._rearmar_eco(c, time.time())
         c.estado = "PRONTA"
 
     # ---------------------------------------------------------------- apoio
@@ -396,7 +479,11 @@ class Motor(threading.Thread):
 
     def _falha(self, c, motivo):
         if c.conectada:
+            c.contar("quedas")
             self._avisar(c, f"desconectou ({motivo})", "erro")
+        elif c.erros + 1 in (5, 30, 120):
+            self._registrar(c, "aviso", "conexao", f"ainda sem conectar ({c.erros + 1} tentativas): {motivo}. "
+                            "Confira o cabo, o IP deste computador no menu da catraca e a porta no firewall.")
         c.conectada = False
         c.erros += 1
         c.proxima = time.time() + min(2 * c.erros, 15)
@@ -408,8 +495,15 @@ class Motor(threading.Thread):
     def _device(self, c):
         return f"{self.cfg.get('computador', 'ponte')}-inner{c.inner}"
 
+    def _registrar(self, c, nivel, tipo, texto, dados=None):
+        lv = {"info": logging.INFO, "aviso": logging.WARNING, "erro": logging.ERROR}[nivel]
+        log.log(lv, "%s: %s", c.nome if c else "ponte", texto,
+                extra={"tipo": tipo, "catraca": c.nome if c else None, "dados": dados})
+
     def _avisar(self, c, texto, tipo):
-        log.info("%s: %s", c.nome if c else "ponte", texto)
+        log.log(logging.ERROR if tipo == "erro" else logging.INFO, "%s: %s", c.nome if c else "ponte", texto,
+                extra={"tipo": "conexao" if tipo in ("ok", "erro") else "passagem",
+                       "catraca": c.nome if c else None})
         try:
             self.ao_evento(c, texto, tipo)
         except Exception:
