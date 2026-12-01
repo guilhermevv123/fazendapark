@@ -1,0 +1,10 @@
+config.json
+*.log
+lista-offline.json
+lista_offline.json
+pendentes*.json
+__pycache__/
+build/
+dist/
+EasyInner*.dll
+*.png

@@ -1,0 +1,22 @@
+{
+  "modo": "topdata",
+  "servidor": "https://SEU-SISTEMA",
+  "email": "catraca@fazendapark.com.br",
+  "evento": "",
+  "computador": "portaria",
+  "dll": "EasyInner.dll",
+  "porta": 3570,
+  "tipo_leitor": 2,
+  "padrao_cartao": 1,
+  "digitos_cartao": 14,
+  "digitos_uid": 10,
+  "segundos_giro": 8,
+  "offline_apos_segundos": 10,
+  "ping_segundos": 3,
+  "mensagem_padrao": "CONQUISTA PARK",
+  "pin_gerente": "TROQUE-ESTE-PIN",
+  "catracas": [
+    {"nome": "Catraca 1", "inner": 1, "sentido": "entrada", "invertida": false},
+    {"nome": "Catraca 2", "inner": 2, "sentido": "saida", "invertida": false}
+  ]
+}
