@@ -78,12 +78,25 @@ export default defineEventHandler(async (event) => {
   const master = sessao.papelFino === 'master'
   let nivel: Nivel | null = master ? 'gerente' : null
   let pontos: string[] | null = null
+  let soComandas = false
   if (!nivel) {
-    const a = await q1<{ nivel: Nivel; pontos: string[] | null }>(
-      `SELECT nivel, pontos FROM comanda_acessos WHERE user_id = $1 AND org_id = $2`, [sessao.usuarioId, sessao.orgId])
+    const a = await q1<{ nivel: Nivel; pontos: string[] | null; so_comandas: boolean }>(
+      `SELECT nivel, pontos, so_comandas FROM comanda_acessos WHERE user_id = $1 AND org_id = $2`, [sessao.usuarioId, sessao.orgId])
     nivel = a?.nivel ?? null
     pontos = a?.pontos?.length ? a.pontos : null
+    soComandas = !!a?.so_comandas
   }
+
+  // `GET /api/comandas/eu` só PERGUNTA o nível (o painel decide a primeira tela e as abas por ele).
+  // Quem não tem nível, ou está com as comandas desligadas, recebe a resposta e não um 403:
+  // o painel pergunta isto pra todo mundo, e 403 vira erro vermelho no console de quem nem usa comanda.
+  if (caminho === '/api/comandas/eu' && event.method === 'GET') {
+    const config = nivel ? await configDaComanda(sessao.orgId) : null
+    const entra = !!nivel && (master || !!config?.ativo)
+    ;(event.context as any).comandaEu = { nivel: entra ? nivel : null, master, soComandas, ligadas: !!config?.ativo }
+    return
+  }
+
   if (!nivel) {
     throw createError({ statusCode: 403, statusMessage: 'Seu acesso não inclui as comandas. Peça ao gerente para liberar.' })
   }

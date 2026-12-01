@@ -25,27 +25,44 @@ import ComandaEquipe from '~/components/comanda/gestao/Equipe.vue'
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Comandas — Gestão' })
 
-type Secao = { id: string; nome: string; resumo: string; partes?: { id: string; nome: string }[] }
+type Nivel = 'atendente' | 'caixa' | 'gerente'
+type Parte = { id: string; nome: string; nivel: Nivel }
+type Secao = { id: string; nome: string; resumo: string; nivel: Nivel; partes?: Parte[] }
+/*
+ * `nivel` é o MESMO que a rota da aba exige (`exigirNivel` em server/api/comandas): Visão geral e
+ * Contas → `gestao/aovivo` e `gestao/contas` (caixa); Resumo, Relatórios e Pedidos atrasados →
+ * gerente; Caixa → `caixa.get` (atendente); Pulseiras → `pulseiras.get` (caixa); Produtos, Locais
+ * e Equipe mudam cardápio, regras e equipe (gerente). Esconder é conforto: quem tranca é a rota.
+ */
 const SECOES: Secao[] = [
-  { id: 'geral', nome: 'Visão geral', resumo: 'Como está o dia agora: vendas, recebimentos e contas abertas.' },
-  { id: 'dia', nome: 'Resumo do dia', resumo: 'O fechamento do dia: quanto vendeu, quanto entrou e quem saiu sem pagar.' },
-  { id: 'caixa', nome: 'Caixa', resumo: 'Receber dos clientes e fechar o seu caixa no fim do expediente.' },
-  { id: 'contas', nome: 'Contas', resumo: 'Todas as contas dos clientes e os pedidos que chegaram depois da conta fechada.',
-    partes: [{ id: 'todas', nome: 'Todas as contas' }, { id: 'pendencias', nome: 'Pedidos atrasados' }] },
-  { id: 'relatorios', nome: 'Relatórios', resumo: 'Quanto vendeu, o quê, onde e quando, em qualquer período.',
-    partes: [{ id: 'vendas', nome: 'Vendas' }, { id: 'pedidos', nome: 'Todos os pedidos' }] },
-  { id: 'produtos', nome: 'Produtos', resumo: 'O que vocês vendem. Tudo aqui aparece no Novo pedido dos tablets.' },
-  { id: 'config', nome: 'Configurações', resumo: 'Locais de venda, pulseiras, equipe, regras e horário de fechamento.',
-    partes: [{ id: 'locais', nome: 'Locais de venda' }, { id: 'pulseiras', nome: 'Pulseiras' }, { id: 'equipe', nome: 'Equipe e regras' }] },
+  { id: 'geral', nome: 'Visão geral', nivel: 'caixa', resumo: 'Como está o dia agora: vendas, recebimentos e contas abertas.' },
+  { id: 'dia', nome: 'Resumo do dia', nivel: 'gerente', resumo: 'O fechamento do dia: quanto vendeu, quanto entrou e quem saiu sem pagar.' },
+  { id: 'caixa', nome: 'Caixa', nivel: 'atendente', resumo: 'Receber dos clientes e fechar o seu caixa no fim do expediente.' },
+  { id: 'contas', nome: 'Contas', nivel: 'caixa', resumo: 'Todas as contas dos clientes e os pedidos que chegaram depois da conta fechada.',
+    partes: [{ id: 'todas', nome: 'Todas as contas', nivel: 'caixa' }, { id: 'pendencias', nome: 'Pedidos atrasados', nivel: 'gerente' }] },
+  { id: 'relatorios', nome: 'Relatórios', nivel: 'gerente', resumo: 'Quanto vendeu, o quê, onde e quando, em qualquer período.',
+    partes: [{ id: 'vendas', nome: 'Vendas', nivel: 'gerente' }, { id: 'pedidos', nome: 'Todos os pedidos', nivel: 'gerente' }] },
+  { id: 'produtos', nome: 'Produtos', nivel: 'gerente', resumo: 'O que vocês vendem. Tudo aqui aparece no Novo pedido dos tablets.' },
+  { id: 'config', nome: 'Configurações', nivel: 'caixa', resumo: 'Locais de venda, pulseiras, equipe, regras e horário de fechamento.',
+    partes: [{ id: 'locais', nome: 'Locais de venda', nivel: 'gerente' }, { id: 'pulseiras', nome: 'Pulseiras', nivel: 'caixa' }, { id: 'equipe', nome: 'Equipe e regras', nivel: 'gerente' }] },
 ]
+const ORDEM: Record<Nivel, number> = { atendente: 1, caixa: 2, gerente: 3 }
+
+// o nível de quem está aqui (`/api/comandas/eu` nunca devolve 403: sem nível vem `null`)
+const { data: eu } = useFetch<{ nivel: Nivel | null; master: boolean }>('/api/comandas/eu', { key: 'comandas-eu', server: false })
+const cobre = (n: Nivel) => !!eu.value?.nivel && ORDEM[eu.value.nivel] >= ORDEM[n]
+const secoes = computed(() => SECOES.filter((s) => cobre(s.nivel)).map((s) => ({ ...s, partes: s.partes?.filter((p) => cobre(p.nivel)) })))
+
 const route = useRoute()
-const secao = computed(() => SECOES.find((s) => s.id === route.query.aba) ?? SECOES[0]!)
-const parte = computed(() => secao.value.partes?.find((p) => p.id === route.query.ver)?.id ?? secao.value.partes?.[0]?.id ?? '')
+const secao = computed(() => secoes.value.find((s) => s.id === route.query.aba) ?? secoes.value[0] ?? null)
+const parte = computed(() => secao.value?.partes?.find((p) => p.id === route.query.ver)?.id ?? secao.value?.partes?.[0]?.id ?? '')
 
 // números do topo e a marca de pedidos atrasados no menu
 const hoje = ref<any>(null)
 let laco: ReturnType<typeof setInterval> | undefined
-async function carregar() { try { hoje.value = await chamar<any>('/api/comandas/gestao/aovivo') } catch { /* espera a próxima */ } }
+// `gestao/aovivo` é do caixa pra cima: o atendente não pergunta (cada pergunta seria um 403)
+async function carregar() { if (!cobre('caixa')) return; try { hoje.value = await chamar<any>('/api/comandas/gestao/aovivo') } catch { /* espera a próxima */ } }
+watch(() => eu.value?.nivel, () => carregar())
 onMounted(() => { carregar(); laco = setInterval(carregar, 15_000) })
 onBeforeUnmount(() => clearInterval(laco))
 const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
@@ -56,35 +73,39 @@ const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 class="titulo text-2xl font-bold">Gestão das comandas</h1>
-        <p class="text-sm text-ink-600">{{ secao.resumo }}</p>
+        <p v-if="secao" class="text-sm text-ink-600">{{ secao.resumo }}</p>
       </div>
     </div>
 
     <!-- seções -->
-    <nav class="-mb-px flex gap-6 overflow-x-auto border-b border-linha sem-barra" aria-label="Seções da gestão">
-      <NuxtLink v-for="s in SECOES" :key="s.id" :to="{ query: { aba: s.id } }"
+    <ClientOnly>
+    <p v-if="eu && !eu.nivel" class="faixa-aviso">O seu acesso não inclui a gestão das comandas. Peça ao gerente para liberar.</p>
+    <nav v-if="secoes.length > 1" class="-mb-px flex gap-6 overflow-x-auto border-b border-linha sem-barra" aria-label="Seções da gestão">
+      <NuxtLink v-for="s in secoes" :key="s.id" :to="{ query: { aba: s.id } }"
                 class="flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 pt-1 text-[15px] font-semibold transition"
-                :class="secao.id === s.id ? 'border-acao text-acao' : 'border-transparent text-ink-600 hover:text-ink-900'">
+                :class="secao?.id === s.id ? 'border-acao text-acao' : 'border-transparent text-ink-600 hover:text-ink-900'">
         {{ s.nome }}
-        <ClientOnly><span v-if="marca(s.id)" class="rounded-full bg-danger-600 px-1.5 text-xs text-white">{{ marca(s.id) }}</span></ClientOnly>
+        <span v-if="marca(s.id)" class="rounded-full bg-danger-600 px-1.5 text-xs text-white">{{ marca(s.id) }}</span>
       </NuxtLink>
     </nav>
+    </ClientOnly>
 
     <ClientOnly>
-      <NuxtLink v-if="hoje?.pendencias && secao.id !== 'contas'" :to="{ query: { aba: 'contas', ver: 'pendencias' } }" class="faixa-erro block font-semibold">
+      <NuxtLink v-if="hoje?.pendencias && cobre('gerente') && secao?.id !== 'contas'" :to="{ query: { aba: 'contas', ver: 'pendencias' } }" class="faixa-erro block font-semibold">
         {{ hoje.pendencias }} pedido(s) chegaram depois da conta fechada. Toque para decidir →
       </NuxtLink>
     </ClientOnly>
 
     <!-- sub-abas da seção -->
-    <div v-if="secao.partes" class="inline-flex flex-wrap rounded-card border border-linha bg-white p-1">
+    <div v-if="secao?.partes && secao.partes.length > 1" class="inline-flex flex-wrap rounded-card border border-linha bg-white p-1">
       <NuxtLink v-for="p in secao.partes" :key="p.id" :to="{ query: { aba: secao.id, ver: p.id } }"
                 class="rounded-card px-4 py-2 text-sm font-semibold transition"
                 :class="parte === p.id ? 'bg-acao text-white' : 'text-ink-700 hover:bg-ink-50'">{{ p.nome }}</NuxtLink>
     </div>
 
     <ClientOnly>
-      <ComandaAoVivo v-if="secao.id === 'geral'" />
+      <template v-if="!secao" />
+      <ComandaAoVivo v-else-if="secao.id === 'geral'" />
       <ComandaResumo v-else-if="secao.id === 'dia'" />
       <ComandaSituacao v-else-if="secao.id === 'caixa'" discreta><ComandaCaixa embutido /></ComandaSituacao>
       <template v-else-if="secao.id === 'contas'">

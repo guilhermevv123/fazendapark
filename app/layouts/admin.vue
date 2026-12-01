@@ -272,6 +272,7 @@ const itensDoPainel = computed<Item[]>(() => eventoId.value
         { nome: 'Atender', para: '/admin/comandas/atender' },
         { nome: 'Pagar', para: '/admin/comandas/pagar' },
         { nome: 'Gestão', para: '/admin/comandas' },
+        { nome: 'Catraca', para: '/admin/catraca' },
       ] },
 
       { nome: 'Relatórios', icone: 'relatorio', para: '/admin/relatorios', filhos: [

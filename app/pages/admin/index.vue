@@ -75,11 +75,24 @@ const semAcesso = computed(() => !alcancaLista.value || (falha.value as any)?.st
  */
 const { data: portoes, execute: buscarPortoes } = useFetch<{ eventos: { id: string; nome: string }[] }>(
   '/api/portaria/destino', { immediate: false, key: 'portaria-destino' })
+/*
+ * 01/12: o funcionário criado em Comandas → Equipe ("só comandas") também cai aqui depois do login,
+ * e a tela dizia "o seu acesso é o leitor de entrada", que é da portaria. Quem tem nível nas
+ * comandas vai pro Caixa delas. `/api/comandas/eu` nunca responde 403 (sem nível = `nivel: null`).
+ */
+const { data: minhaComanda, execute: buscarMinhaComanda } = useFetch<{ nivel: string | null; soComandas: boolean }>(
+  '/api/comandas/eu', { immediate: false, key: 'comandas-eu-inicio' })
 if (semAcesso.value) {
-  await buscarPortoes()
-  // 30/09: quem tem o leitor vai pro endereço dele, `/portaria` — a lista dos eventos abertos com
-  // validados e faltam, e o leitor a um toque. Sem leitor nenhum, fica aqui com o recado.
-  if (portoes.value) await navigateTo('/portaria', { replace: true })
+  await buscarMinhaComanda()
+  if (minhaComanda.value?.nivel && minhaComanda.value.soComandas) {
+    await navigateTo('/admin/comandas?aba=caixa', { replace: true })
+  } else {
+    await buscarPortoes()
+    // 30/09: quem tem o leitor vai pro endereço dele, `/portaria` — a lista dos eventos abertos com
+    // validados e faltam, e o leitor a um toque. Sem leitor nenhum, fica aqui com o recado.
+    if (portoes.value) await navigateTo('/portaria', { replace: true })
+    else if (minhaComanda.value?.nivel) await navigateTo('/admin/comandas?aba=caixa', { replace: true })
+  }
 }
 
 /* ------------------------------------------------- busca e situação na URL */

@@ -65,6 +65,12 @@ function pago(r: { trocoCents: number }) {
   tela.value = 'pago'
   sincronizar().catch(() => {})
 }
+/** saiu do pagamento (talvez no meio de uma conta dividida): relê a conta, que pode já ter parte paga */
+async function voltarDoPagamento() {
+  tela.value = 'resumo'
+  try { dados.value = await chamar<any>(`/api/comandas/conta/${conta.value.id}`) } catch { /* fica o que tinha */ }
+  if (!['aberta', 'nao_paga', 'cobrada'].includes(conta.value?.situacao)) { troco.value = 0; tela.value = 'pago' }
+}
 function proximo() {
   dados.value = null
   aviso.value = ''
@@ -141,7 +147,7 @@ function proximo() {
     </section>
 
     <!-- PAGAR -->
-    <ComandaPagamento v-else-if="tela === 'pagar'" :contas="aPagar" @pago="pago" @voltar="tela = 'resumo'" />
+    <ComandaPagamento v-else-if="tela === 'pagar'" :contas="aPagar" @pago="pago" @voltar="voltarDoPagamento" />
 
     <!-- PAGO -->
     <section v-else-if="tela === 'pago'" class="space-y-4">

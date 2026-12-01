@@ -1,0 +1,8 @@
+{
+  "servidor": "http://localhost:3105",
+  "email": "dono@fazendapark.com.br",
+  "evento": "",
+  "portao": "portao-1",
+  "pin_gerente": "1234",
+  "segundos_para_girar": 1
+}

@@ -51,7 +51,27 @@ const horaAgora = computed(() => {
   return horas.value.findIndex((p) => p.rotulo === `${h}h`)
 })
 const pico = computed(() => [...(vendas.value?.porHora ?? [])].sort((a: any, b: any) => b.vendidoCents - a.vendidoCents)[0])
-const tabletsComProblema = computed(() => (vivo.value?.aparelhos ?? []).filter((a: any) => a.pendentes || a.semSinalHaMin >= 2))
+/*
+ * 01/12: o aviso repetia o mesmo nome (um por aparelho: login de novo, app reinstalado, outro
+ * navegador). Agora é uma linha por pessoa, com quantos tablets e quantos pedidos esperando. O
+ * aparelho antigo calado e SEM pedido guardado não conta quando a mesma pessoa já está com sinal
+ * em outro: é só a sessão velha. Calado COM pedido guardado continua no aviso, sempre.
+ */
+const tabletsComProblema = computed(() => {
+  const todos: any[] = vivo.value?.aparelhos ?? []
+  const quem = (a: any) => `${a.usuarioId}|${a.nome}`
+  const comSinal = new Set(todos.filter((a) => a.semSinalHaMin < 2).map(quem))
+  const porPessoa = new Map<string, { nome: string; tablets: number; pendentes: number }>()
+  for (const a of todos) {
+    if (!a.pendentes && (a.semSinalHaMin < 2 || comSinal.has(quem(a)))) continue
+    const p = porPessoa.get(quem(a)) ?? { nome: a.nome, tablets: 0, pendentes: 0 }
+    p.tablets++
+    p.pendentes += a.pendentes || 0
+    porPessoa.set(quem(a), p)
+  }
+  return [...porPessoa.values()]
+})
+const totalDeTablets = computed(() => tabletsComProblema.value.reduce((s, p) => s + p.tablets, 0))
 const ha = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`
@@ -62,8 +82,8 @@ const ha = (iso: string) => {
   <div class="space-y-4">
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
     <p v-if="tabletsComProblema.length" class="faixa-erro">
-      {{ tabletsComProblema.length }} tablet(s) sem internet ou com pedido guardado:
-      {{ tabletsComProblema.map((a: any) => `${a.nome}${a.pendentes ? ` (${a.pendentes} pedido(s) esperando)` : ''}`).join(', ') }}.
+      {{ totalDeTablets }} tablet(s) sem internet ou com pedido guardado:
+      {{ tabletsComProblema.map((p) => `${p.nome}${p.tablets > 1 ? ` (${p.tablets} tablets)` : ''}${p.pendentes ? ` — ${p.pendentes} pedido(s) esperando` : ''}`).join(', ') }}.
     </p>
 
     <template v-if="vivo && vendas && dia">
