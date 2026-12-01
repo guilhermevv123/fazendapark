@@ -114,9 +114,11 @@ async function confirmar() {
     </div>
 
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
-    <div class="flex gap-3">
-      <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="emit('voltar')">Voltar</button>
-      <button type="button" data-acao="confirmar-pagamento" class="btn-primario min-h-[56px] flex-[2] text-lg"
+    <!-- no celular, um embaixo do outro (o confirmar em cima): lado a lado, o texto longo
+         empurrava a página pra fora da tela (390 px, 01/12) -->
+    <div class="flex flex-col-reverse gap-3 sm:flex-row">
+      <button type="button" class="btn-secundario min-h-[56px] sm:flex-1" @click="emit('voltar')">Voltar</button>
+      <button type="button" data-acao="confirmar-pagamento" class="btn-primario min-h-[56px] whitespace-normal text-lg leading-tight sm:flex-[2]"
               :disabled="enviando || falta !== 0 || !linhas.length" @click="confirmar">
         {{ enviando ? 'Fechando…' : 'Confirmar pagamento e liberar pulseira' }}
       </button>

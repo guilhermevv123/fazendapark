@@ -136,7 +136,7 @@ const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido,
       <p class="text-sm text-ink-700">Quem já tem login no sistema: escolha o nível ao lado do nome.</p>
       <ul class="mt-3 divide-y divide-linha">
         <li v-for="p in pessoas" :key="p.id" class="flex flex-wrap items-center justify-between gap-2 py-3" :class="p.ativo ? '' : 'opacity-50'">
-          <span><b>{{ p.nome }}</b> <span class="text-sm text-ink-600">{{ p.email }}</span>
+          <span class="min-w-0 [overflow-wrap:anywhere]"><b>{{ p.nome }}</b> <span class="text-sm text-ink-600">{{ p.email }}</span>
             <span v-if="p.soComandas" class="selo-neutro ml-1">só comandas</span>
             <span v-if="!p.master && p.nivel" class="block text-xs text-ink-600">
               Atende em: {{ p.pontos.length ? p.pontos.map(nomeDoLocal).join(', ') : 'todos os locais' }}
@@ -151,7 +151,9 @@ const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido,
               <button type="button" class="btn-secundario px-3 py-1.5 text-xs" @click="mudandoLocal = null">Cancelar</button>
             </span></span>
           <span v-if="p.master" class="selo-ok">Dono — gerente</span>
-          <select v-else :value="p.nivel ?? ''" class="campo w-auto" @change="nivel(p, ($event.target as HTMLSelectElement).value)">
+          <!-- no celular ocupa a linha toda: os nomes dos níveis são longos e, em `w-auto`,
+               a caixa passava da tela (529 px numa de 390, 01/12) -->
+          <select v-else :value="p.nivel ?? ''" class="campo w-full max-w-full sm:w-auto" @change="nivel(p, ($event.target as HTMLSelectElement).value)">
             <option value="">Sem acesso</option>
             <option v-for="(t, k) in NIVEL" :key="k" :value="k">{{ t }}</option>
           </select>
