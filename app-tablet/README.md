@@ -16,6 +16,11 @@ sistema (o gerente cria em **Configurações → Equipe**) e quem usa as comanda
 Precisa de JDK 21 e Android SDK (Android Studio).
 - `npm run android` → build + `cap sync`; depois abrir `android/` no Android Studio, ou
 - `npm run apk` → `android/app/build/outputs/apk/debug/app-debug.apk`.
+- **APK para os tablets (assinado):** `chave rodar conquista-park-comandas-apk -- npm run apk:release` →
+  `android/app/build/outputs/apk/release/app-release.apk`. A chave fica no cofre do PC do dono
+  (`~/.config/cofre/arquivos/conquista-park-comandas.jks`, senha `COMANDAS_KEYSTORE_SENHA`). Toda versão
+  precisa sair com essa mesma chave e com `versionCode` maior em `android/app/build.gradle`; com outra
+  chave o Android só instala desinstalando antes, e desinstalar apaga os pedidos guardados no tablet.
 
 O APK fala com `https://www.conquistapark.com.br` (ou `VITE_API_URL` no build). As chamadas saem pelo
 Android (`CapacitorHttp`), sem CORS. As Comandas só funcionam no APK depois de publicadas no site.

@@ -7,8 +7,8 @@ android {
         applicationId "br.com.conquistapark.comandas"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,25 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Assinatura do APK de verdade. A chave fica fora do repositório (no cofre do PC que gera o
+    // APK) e a senha vem do ambiente: `chave rodar conquista-park-comandas-apk -- npm run apk:release`.
+    // Atualizar o app por cima só funciona se TODA versão for assinada com a mesma chave; com outra,
+    // o Android exige desinstalar, e desinstalar apaga os pedidos guardados no tablet.
+    def chaveApk = file(System.getenv('COMANDAS_KEYSTORE') ?: "${System.getProperty('user.home')}/.config/cofre/arquivos/conquista-park-comandas.jks")
+    def senhaApk = System.getenv('COMANDAS_KEYSTORE_SENHA')
+    signingConfigs {
+        if (chaveApk.exists() && senhaApk) {
+            release {
+                storeFile chaveApk
+                storePassword senhaApk
+                keyAlias 'comandas'
+                keyPassword senhaApk
+            }
+        }
+    }
     buildTypes {
         release {
+            if (chaveApk.exists() && senhaApk) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
