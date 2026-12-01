@@ -19,7 +19,7 @@ function fechar(conta: any) { aPagar.value = [{ id: conta.id, numero: conta.nume
   <div class="space-y-4">
     <NuxtLink to="/admin/comandas?aba=contas" class="text-sm font-semibold text-acao">← Contas</NuxtLink>
     <ClientOnly>
-      <ComandaPagamento v-if="aPagar" :contas="aPagar" @pago="aPagar = null; contaRef?.carregar()" @voltar="aPagar = null" />
+      <ComandaPagamento v-if="aPagar" :contas="aPagar" @pago="aPagar = null; contaRef?.carregar()" @voltar="aPagar = null; contaRef?.carregar()" />
       <ComandaConta v-else :id="id" ref="contaRef" :itens-do-cardapio="itens" @fechar="fechar" />
     </ClientOnly>
   </div>

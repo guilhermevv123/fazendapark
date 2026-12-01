@@ -7,6 +7,10 @@
  * Fechar exige a conta zerada (o que foi pago agora + antes = o total). Pagamento dividido
  * (parte no dinheiro, parte no cartão) vem como várias linhas. Conta que estava "não paga"
  * ou "cobrada" vira "paga depois" — a história de que ela saiu sem pagar continua.
+ *
+ * Conta dividida entre várias pessoas (01/12): cada pessoa é uma chamada com `fechar: false`, e a
+ * última fecha. `nota` (opcional, até 200 letras) diz no histórico qual parte foi
+ * ("Divisão em partes iguais — parte 2 de 4").
  */
 import {
   configDaComanda, ctx, nivelCobre, reaisTexto, recusa, registrar, resumoDaComanda, soltarPulseiras,
@@ -24,7 +28,8 @@ export default defineEventHandler(async (event) => {
     recusa('Fechar conta é no caixa. Peça ao cliente para passar no caixa.', 'so_caixa')
   }
   const id = String(getRouterParam(event, 'id') ?? '')
-  const b = (await readBody<{ pagamentos?: any[]; fechar?: boolean }>(event)) ?? {}
+  const b = (await readBody<{ pagamentos?: any[]; fechar?: boolean; nota?: string }>(event)) ?? {}
+  const nota = String(b.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const pagamentos = (Array.isArray(b.pagamentos) ? b.pagamentos : []).map((p) => ({
     forma: String(p?.forma ?? ''),
     valorCents: Math.trunc(Number(p?.valorCents)),
@@ -63,8 +68,9 @@ export default defineEventHandler(async (event) => {
       await registrar(cl, c, {
         comandaId: id, acao: 'pagamento',
         descricao: 'Pagamento: ' + pagamentos.map((p) => `${NOME_DA_FORMA[p.forma]} ${reaisTexto(p.valorCents)}`
-          + (p.recebidoCents != null && p.recebidoCents > p.valorCents ? ` (recebeu ${reaisTexto(p.recebidoCents)}, troco ${reaisTexto(p.recebidoCents - p.valorCents)})` : '')).join(' + '),
-        detalhes: { pagamentos },
+          + (p.recebidoCents != null && p.recebidoCents > p.valorCents ? ` (recebeu ${reaisTexto(p.recebidoCents)}, troco ${reaisTexto(p.recebidoCents - p.valorCents)})` : '')).join(' + ')
+          + (nota ? ` — ${nota}` : ''),
+        detalhes: { pagamentos, ...(nota ? { nota } : {}) },
       })
     }
 
