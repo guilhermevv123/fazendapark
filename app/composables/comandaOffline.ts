@@ -99,6 +99,8 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
     ...opcoes,
     headers: {
       'x-aparelho': aparelho(),
+      // o app do tablet tem sessão longa (1 ano, ver `server/utils/sessao.ts`)
+      ...(noAppDoTablet.value ? { 'x-app-comandas': 'tablet' } : {}),
       ...(opcoes.headers ?? {}),
     },
   }) as Promise<T>

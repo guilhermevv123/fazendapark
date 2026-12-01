@@ -10,7 +10,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { chamar, faixaLarga, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
+import { chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online } from '~/composables/comandaOffline'
 import CriarSenha from '~/components/CriarSenha.vue'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
@@ -27,6 +27,17 @@ const route = useRoute()
 /* ------------------------------------------------------------------ login */
 const CHAVE_EMAIL = 'cp_comanda_email'
 function lerEmail() { try { return localStorage.getItem(CHAVE_EMAIL) ?? '' } catch { return '' } }
+/**
+ * Marca de "tem alguém entrado neste tablet" (01/12). Abrindo o app SEM internet não dá pra
+ * perguntar ao servidor se a sessão vale; com esta marca e a cópia guardada, o tablet entra
+ * direto e atende pela cópia (os pedidos vão pra fila). Sai com o "Sair" ou quando o servidor
+ * recusar a sessão — aí ninguém entra sem internet com a cópia de outra pessoa.
+ */
+const CHAVE_DENTRO = 'cp_comanda_dentro'
+function marcarDentro(sim: boolean) {
+  try { sim ? localStorage.setItem(CHAVE_DENTRO, '1') : localStorage.removeItem(CHAVE_DENTRO) } catch { /* sem storage */ }
+}
+function estavaDentro() { try { return localStorage.getItem(CHAVE_DENTRO) === '1' } catch { return false } }
 
 /** 'conferindo': abrindo o app, vendo se a sessão do sistema ainda vale */
 const etapa = ref<'conferindo' | 'login' | 'senha_nova' | 'dentro'>('conferindo')
@@ -46,9 +57,22 @@ async function abrirComandas() {
     quem.value = e.eu?.nome ?? ''
     nivel.value = NIVEL[e.eu?.nivel] ?? ''
     erro.value = ''
+    marcarDentro(true)
     etapa.value = 'dentro'
   } catch (e: any) {
     const status = Number(e?.statusCode ?? e?.status ?? e?.response?.status ?? 0)
+    // sem internet, com alguém já entrado e a cópia guardada: entra e atende pela cópia
+    const copia = ehFaltaDeRede(e) && estavaDentro() ? estadoGuardado() : null
+    if (copia) {
+      estado.value = copia
+      online.value = false
+      quem.value = copia.eu?.nome ?? ''
+      nivel.value = NIVEL[copia.eu?.nivel] ?? ''
+      erro.value = ''
+      etapa.value = 'dentro'
+      return
+    }
+    if (status === 401 || status === 403) marcarDentro(false)
     etapa.value = 'login'
     // 401 ao abrir o app = não tem sessão ainda: só mostra o login, sem erro
     if (status !== 401) erro.value = mensagemDoErro(e, 'Não consegui abrir as comandas agora. Veja a internet e tente de novo.')
@@ -60,7 +84,7 @@ async function entrar() {
   erro.value = ''
   entrando.value = true
   try {
-    const r = await $fetch<any>('/api/auth/entrar', { method: 'POST', body: { email: email.value.trim(), senha: senha.value } })
+    const r = await $fetch<any>('/api/auth/entrar', { method: 'POST', headers: { 'x-app-comandas': 'tablet' }, body: { email: email.value.trim(), senha: senha.value } })
     try { localStorage.setItem(CHAVE_EMAIL, email.value.trim()) } catch { /* sem storage */ }
     if (r?.trocarSenha) {
       // primeira entrada com a senha que o gerente sorteou: cria a própria antes de usar
@@ -80,6 +104,7 @@ async function entrar() {
 
 async function sair() {
   try { await $fetch('/api/auth/sair', { method: 'POST' }) } catch { /* sem rede: a sessão vence sozinha */ }
+  marcarDentro(false)
   quem.value = ''
   senhaProvisoria.value = ''
   erro.value = ''
@@ -87,6 +112,7 @@ async function sair() {
 }
 // o servidor recusou no meio do turno (sessão vencida, acesso tirado): volta pro login
 function recusado() {
+  marcarDentro(false)
   quem.value = ''
   etapa.value = 'login'
   erro.value = 'Sua entrada venceu. Entre de novo com o seu e-mail e senha.'

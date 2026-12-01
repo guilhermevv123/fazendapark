@@ -26,6 +26,16 @@ import { ehPapel, papelDoRoleLegado, RECADO_DA_PORTARIA, type Papel } from './pa
 
 export const COOKIE = 'dt_sessao'
 const DIAS = 30
+/**
+ * App Android das comandas (01/12, pedido do dono): "entrou uma vez, fica entrado", como app de
+ * celular. O tablet se identifica com `x-app-comandas: tablet` e a sessão dele vale 1 ano,
+ * renovando a cada uso — na prática só sai pelo "Sair", troca de senha em outro lugar ou
+ * usuário desativado (que continuam derrubando na hora). No navegador seguem os 30 dias.
+ */
+const DIAS_APP_TABLET = 365
+function diasDaSessao(event: H3Event) {
+  return getRequestHeader(event, 'x-app-comandas') === 'tablet' ? DIAS_APP_TABLET : DIAS
+}
 const RENOVA_APOS_MIN = 60 // só mexe no banco se a última visita foi há mais de 1h
 
 /**
@@ -83,7 +93,7 @@ const hash = (t: string) => createHash('sha256').update(t).digest('hex')
 /** Cria a sessão e devolve o segredo que vai pro cookie (só existe aqui). */
 export async function abrirSessao(event: H3Event, usuarioId: string) {
   const segredo = randomBytes(32).toString('base64url')
-  const expira = new Date(Date.now() + DIAS * 86_400_000)
+  const expira = new Date(Date.now() + diasDaSessao(event) * 86_400_000)
 
   await q1(
     `INSERT INTO sessions (user_id, token_hash, expires_at, user_agent, ip)
@@ -176,13 +186,14 @@ export async function lerSessao(event: H3Event): Promise<Sessao | null> {
   // sistema por nada.
   const minutos = (Date.now() - new Date(linha.last_seen_at).getTime()) / 60_000
   if (minutos > RENOVA_APOS_MIN) {
-    const expira = new Date(Date.now() + DIAS * 86_400_000)
-    await q1(
-      `UPDATE sessions SET last_seen_at = now(), expires_at = $2 WHERE id = $1 RETURNING id`,
-      [linha.id, expira])
+    // GREATEST: renovar nunca ENCURTA (a sessão de 1 ano do tablet não cai pra 30 dias
+    // se a mesma pessoa abrir uma tela pelo navegador)
+    const r = await q1<{ expires_at: string }>(
+      `UPDATE sessions SET last_seen_at = now(), expires_at = GREATEST(expires_at, $2) WHERE id = $1 RETURNING expires_at`,
+      [linha.id, new Date(Date.now() + diasDaSessao(event) * 86_400_000)])
     setCookie(event, COOKIE, segredo, {
       httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
-      path: '/', expires: expira,
+      path: '/', expires: new Date(r?.expires_at ?? Date.now() + DIAS * 86_400_000),
     })
   }
 
