@@ -13,12 +13,13 @@
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import {
-  chamar, contaDaPulseiraGuardada, ehFaltaDeRede, enfileirar, estado, faixaLarga, linkDoFuncionario, mensagemDoErro, novoIdLocal, online, sincronizar,
+  chamar, contaDaPulseiraGuardada, ehFaltaDeRede, enfileirar, estado, faixaLarga, mensagemDoErro, noAppDoTablet, novoIdLocal, online, sincronizar,
   type ContaGuardada,
 } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
 import { iconeDaCategoria, iconeDoItem } from '~/composables/comandaIcones'
 import ComandaIcone from '~/components/comanda/Icone.vue'
+import FotoDoItem from '~/components/comanda/FotoDoItem.vue'
 import ComandaAbrirConta from '~/components/comanda/AbrirConta.vue'
 import ComandaConta from '~/components/comanda/Conta.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
@@ -103,6 +104,13 @@ onMounted(() => {
 watch(pontoId, (v) => { try { localStorage.setItem('dt_comanda_ponto', v) } catch { /* sem storage */ } })
 
 const pontoAtual = computed(() => estado.value?.pontos.find((p) => p.id === pontoId.value) ?? null)
+/** o dono prendeu esta pessoa a local(is) (056): a lista já vem só com eles; com um só, ele vem marcado */
+const pontoFixo = computed(() => !!estado.value?.eu.pontoFixo)
+watch(() => [pontoFixo.value, pontoId.value, estado.value?.pontos.map((p) => p.id).join(',')] as const, () => {
+  const lista = estado.value?.pontos ?? []
+  if (!pontoFixo.value || !lista.length) return
+  if (!lista.some((p) => p.id === pontoId.value)) pontoId.value = lista[0]!.id
+}, { immediate: true })
 
 // Divide os locais em linhas do mesmo tamanho (5 = 3+2, 4 = 2+2, 7 = 4+3), sem buraco no fim.
 function porLinha(n: number, max: number): number[] {
@@ -432,13 +440,14 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             <p class="titulo mt-0.5 text-lg font-semibold">{{ pontoAtual?.nome ?? 'Onde este tablet atende?' }}</p>
           </div>
           <div class="flex items-center gap-2">
-            <span v-if="pontoAtual" class="selo-ok">Selecionado</span>
+            <span v-if="pontoFixo" class="selo-neutro">Definido pelo dono</span>
+            <span v-else-if="pontoAtual" class="selo-ok">Selecionado</span>
             <span v-else class="selo-alerta">Escolha um</span>
             <button v-if="estado?.eu.nivel === 'gerente'" type="button" data-acao="gerenciar-locais" class="btn-secundario px-3 py-1.5 text-sm"
                     @click="abrirLocais">Gerenciar locais</button>
           </div>
         </div>
-        <div class="mt-4 flex flex-wrap gap-2">
+        <div v-if="!pontoFixo || (estado?.pontos.length ?? 0) > 1" class="mt-4 flex flex-wrap gap-2">
           <button v-for="(p, i) in estado?.pontos" :key="p.id" type="button" :style="larguraDoLocal[i]"
                   class="flex min-h-[52px] shrink-0 grow-0 basis-[var(--l)] items-center justify-center gap-2 rounded-card border px-3 text-center text-sm font-semibold transition sm:basis-[var(--l-sm)]"
                   :class="pontoId === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800 hover:border-acao'"
@@ -505,7 +514,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <button type="button" data-acao="novo-pedido" class="btn-primario min-h-[64px] text-lg" :class="pontoAtual ? '' : 'opacity-50'" @click="novoPedido">
           {{ pontoAtual ? '+ Novo pedido' : 'Escolha o local acima para fazer pedido' }}
         </button>
-        <NuxtLink :to="linkDoFuncionario ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
+        <NuxtLink :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
       </div>
     </section>
 
@@ -565,7 +574,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
               <input v-model="buscaItem" class="campo min-h-[48px] pl-10" placeholder="Buscar produto" autocomplete="off">
             </div>
             <!-- gerente cadastra produto novo sem caçar a tela -->
-            <NuxtLink v-if="estado?.eu.nivel === 'gerente' && !linkDoFuncionario" :to="{ path: '/admin/comandas', query: { aba: 'produtos', novo: '1' } }"
+            <NuxtLink v-if="estado?.eu.nivel === 'gerente' && !noAppDoTablet" :to="{ path: '/admin/comandas', query: { aba: 'produtos', novo: '1' } }"
                       class="btn-secundario flex min-h-[48px] shrink-0 items-center whitespace-nowrap px-4" data-acao="cadastrar-produto">+ Produto</NuxtLink>
           </div>
         </div>
@@ -595,9 +604,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
               <button type="button" :disabled="i.esgotado" data-parte="produto"
                       class="flex h-full w-full flex-col overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
-                <span class="flex h-28 w-full items-center justify-center bg-gradient-to-b from-ink-50 to-white">
-                  <ComandaIcone :icone="iconeDe(i)" :tamanho="76" />
-                </span>
+                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="h-28 w-full bg-gradient-to-b from-ink-50 to-white" />
                 <span class="flex w-full flex-1 flex-col justify-between gap-1 px-3 pb-3 pt-2">
                   <span class="line-clamp-2 min-h-[2.5rem] font-semibold leading-tight text-ink-900">{{ i.nome }}</span>
                   <span class="flex items-center justify-between gap-2">
@@ -629,7 +636,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p v-if="!carrinho.length" class="rounded-card bg-ink-50 p-4 text-center text-sm text-ink-600">Toque nos produtos para adicionar.</p>
         <ul class="max-h-[50vh] space-y-2 overflow-y-auto">
           <li v-for="c in carrinho" :key="c.itemId" class="flex items-center gap-2 rounded-card bg-ink-50 p-2">
-            <ComandaIcone :icone="iconeDe(estado!.itens.find((x) => x.id === c.itemId) ?? { nome: c.nome, categoriaId: '' })" :tamanho="34" />
+            <FotoDoItem :item="estado!.itens.find((x) => x.id === c.itemId) ?? { nome: c.nome }" :categoria="catDoItem(estado!.itens.find((x) => x.id === c.itemId)?.categoriaId ?? '')" :tamanho="34" class="h-10 w-10 shrink-0 rounded-card" />
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-semibold leading-tight">{{ c.nome }}</span>
               <span class="text-xs text-ink-600">{{ reais(c.precoCents * c.quantidade) }}</span>
@@ -757,11 +764,11 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <p v-if="!online || lida.daCopia" class="faixa-aviso">Sem internet: o pedido fica guardado no tablet e sobe sozinho.</p>
       <div v-if="precisaPin" class="card space-y-2 p-4">
         <p class="faixa-erro">{{ precisaPin }}</p>
-        <label class="block"><span class="rotulo">PIN do gerente para liberar</span><input v-model="pin" type="password" inputmode="numeric" class="campo" autocomplete="off"></label>
+        <p class="text-sm text-ink-700">Só o gerente libera isto: peça para ele lançar este pedido no tablet dele.</p>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="tela = 'identificar'">Não é / voltar</button>
-        <button type="button" data-acao="confirmar" class="btn-primario min-h-[72px] text-xl" :disabled="enviando || (!!precisaPin && !pin)" @click="confirmar">
+        <button type="button" data-acao="confirmar" class="btn-primario min-h-[72px] text-xl" :disabled="enviando || (!!precisaPin && estado?.eu.nivel !== 'gerente')" @click="confirmar">
           {{ enviando ? 'Lançando…' : 'Confirmar pedido' }}
         </button>
       </div>

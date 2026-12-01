@@ -19,11 +19,11 @@ const CHAVE_FILA = 'dt_comanda_fila'
 const CHAVE_APARELHO = 'dt_comanda_aparelho'
 const CHAVE_PROBLEMAS = 'dt_comanda_problemas'
 
-export interface ItemDoCardapio { id: string; categoriaId: string; nome: string; icone?: string | null; precoCents: number; maior18: boolean; esgotado: boolean }
+export interface ItemDoCardapio { id: string; categoriaId: string; nome: string; icone?: string | null; foto?: string | null; precoCents: number; maior18: boolean; esgotado: boolean }
 export interface ContaGuardada { id: string; numero: number; nome: string; responsavelNome: string; limiteCents: number; menorDeIdade: boolean; totalCents: number; pulseira: string | null }
 export interface EstadoDoTablet {
   agora: string
-  eu: { nome: string; nivel: 'atendente' | 'caixa' | 'gerente'; master: boolean }
+  eu: { nome: string; nivel: 'atendente' | 'caixa' | 'gerente'; master: boolean; pontoFixo?: boolean }
   config: { ativo: boolean; limitePadraoCents: number; atendenteFechaConta: boolean; minutosParaDesfazer: number; avisoContaAltaCents: number; exigeCodigoWhatsapp: boolean }
   pontos: { id: string; nome: string; categorias: string[] | null }[]
   categorias: { id: string; nome: string; icone?: string | null }[]
@@ -99,7 +99,6 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
     ...opcoes,
     headers: {
       'x-aparelho': aparelho(),
-      ...(linkDoFuncionario.value ? { 'x-comanda-link': linkDoFuncionario.value, 'x-comanda-pin': pinDoFuncionario.value ?? '' } : {}),
       ...(opcoes.headers ?? {}),
     },
   }) as Promise<T>
@@ -125,10 +124,11 @@ export const ultimaSincronia = ref<string | null>(null)
 export const estado = ref<EstadoDoTablet | null>(null)
 /** a tela pede a largura toda (cardápio): a faixa de cima acompanha; nas outras fica no meio, alinhada */
 export const faixaLarga = ref(false)
-/** o tablet entrou pelo link do funcionário (`/comanda/<segredo>`): vai em toda chamada */
-export const linkDoFuncionario = ref<string | null>(null)
-/** o PIN que o funcionário digitou neste tablet (vai junto com o link) */
-export const pinDoFuncionario = ref<string | null>(null)
+/**
+ * As telas estão rodando no app Android do tablet (`app-tablet/`), não no painel do site: lá não
+ * existe `/admin` nem `/entrar` (o app tem o login dele, com o e-mail e a senha do sistema).
+ */
+export const noAppDoTablet = ref(false)
 let rodando = false
 
 /**
