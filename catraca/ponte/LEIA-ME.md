@@ -49,6 +49,7 @@ pelo cabo de rede e pergunta ao sistema se cada pulseira pode passar.
 |---|---|
 | Tipo do leitor (125 kHz ou Mifare) | `tipo_leitor` |
 | Quantos dígitos chegam da pulseira | `digitos_cartao` (o que a catraca lê) e `digitos_uid` (o que o sistema guarda) |
+| O número da pulseira na catraca não bate com o do tablet/caixa | `formato_uid`: `decimal` (padrão), `decimal_invertido`, `hex` ou `hex_invertido`. Teste: leia a mesma pulseira no caixa e na catraca e compare o número no histórico da ponte |
 | Se o giro libera para o lado certo | `invertida` da catraca |
 | Tempo para girar | `segundos_giro` |
 | Em quanto tempo ela vai pro offline sem o computador | `offline_apos_segundos` |

@@ -56,9 +56,26 @@ def linha16(texto):
     return t.upper()[:16]
 
 
-def uid_limpo(texto, digitos=0):
-    """Só letras e números. Com `digitos`, o leitor manda com zeros à esquerda: fica com os últimos N."""
+def uid_limpo(texto, digitos=0, formato="decimal"):
+    """Deixa o número da pulseira igual ao que o sistema guarda: 10 dígitos decimais dos 4
+    primeiros bytes do UID (o mesmo do leitor USB do caixa e do NFC do tablet).
+
+    `formato` diz como a catraca entrega (ajuste de bancada, no config.json):
+      decimal            já vem no formato do sistema (só corta os zeros à esquerda: `digitos`)
+      decimal_invertido  vem decimal, mas com os bytes na ordem contrária
+      hex / hex_invertido vem em hexadecimal (ex.: 77819206)
+    """
     u = "".join(ch for ch in str(texto or "") if ch.isalnum())[:40]
+    formato = (formato or "decimal").lower()
+    try:
+        if formato in ("hex", "hex_invertido") and u:
+            b = bytes.fromhex(u[:8].rjust(8, "0"))
+            return str(int.from_bytes(b[::-1] if formato == "hex_invertido" else b, "big")).zfill(10)
+        if formato == "decimal_invertido" and u.isdigit():
+            b = (int(u) & 0xFFFFFFFF).to_bytes(4, "big")
+            return str(int.from_bytes(b[::-1], "big")).zfill(10)
+    except ValueError:
+        return ""
     if digitos and u.isdigit() and len(u) > digitos:
         u = u[-digitos:]
     return u
@@ -212,7 +229,7 @@ class Ponte:
     # ---------------------------------------------------------------- leitura
     def decidir(self, uid, sentido, portao, device_id):
         """Pergunta ao sistema. Sem internet, decide pela lista guardada. Nunca levanta exceção."""
-        uid = uid_limpo(uid, int(self.cfg.get("digitos_uid") or 0))
+        uid = uid_limpo(uid, int(self.cfg.get("digitos_uid") or 0), self.cfg.get("formato_uid") or "decimal")
         leitura_id = uuid.uuid4().hex
         ev = self.cfg.get("evento")
         if not uid:

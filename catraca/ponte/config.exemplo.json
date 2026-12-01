@@ -10,6 +10,7 @@
   "padrao_cartao": 1,
   "digitos_cartao": 14,
   "digitos_uid": 10,
+  "formato_uid": "decimal",
   "segundos_giro": 8,
   "offline_apos_segundos": 10,
   "ping_segundos": 3,
