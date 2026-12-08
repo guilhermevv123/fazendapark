@@ -613,10 +613,12 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <div class="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-3">
             <div v-for="i in g.itens" :key="i.id" class="relative">
               <button type="button" :disabled="i.esgotado" data-parte="produto"
-                      class="flex h-full min-h-[56px] w-full flex-col overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40"
+                      class="flex h-full min-h-[56px] w-full flex-row items-center overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40 sm:flex-col sm:items-stretch"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
                 <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="hidden h-28 w-full bg-gradient-to-b from-ink-50 to-white sm:flex" />
-                <span class="flex w-full flex-1 flex-col justify-between gap-0.5 px-3 py-2 pr-24 sm:gap-1 sm:pb-3 sm:pr-3">
+                <!-- celular: foto pequena do lado do nome -->
+                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="34" class="my-2 ml-2 h-14 w-14 shrink-0 rounded-lg bg-ink-50 sm:hidden" />
+                <span class="flex min-w-0 flex-1 flex-col justify-between gap-0.5 py-2 pl-3 pr-24 sm:w-full sm:gap-1 sm:px-3 sm:pb-3">
                   <span class="line-clamp-2 font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem]">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
                     <span class="titulo font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}</span>
