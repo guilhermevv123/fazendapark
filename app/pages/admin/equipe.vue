@@ -70,7 +70,9 @@ async function mudarNivel(p: any, nivel: string) {
   }
 }
 
-const novo = reactive({ aberto: false, nome: '', email: '', papel: 'operacao', comanda: '' })
+const novo = reactive({ aberto: false, nome: '', email: '', papel: 'operacao', comanda: '', senha: '' })
+/** "Nova senha" armada: a senha provisória digitada (em branco = o sistema sorteia) */
+const senhaDigitada = ref('')
 function abrirNovo() {
   erro.value = ''
   novo.aberto = true
@@ -82,7 +84,7 @@ async function criar() {
   try {
     const r = await $fetch<any>('/api/admin/equipe', {
       method: 'POST',
-      body: { nome: novo.nome, email: novo.email, papel: novo.papel },
+      body: { nome: novo.nome, email: novo.email, papel: novo.papel, senha: novo.senha.trim() || undefined },
     })
     senhaNaTela.value = { nome: r.usuario.nome, email: r.usuario.email,
                           senha: r.senhaProvisoria, papel: r.usuario.papel }
@@ -94,7 +96,7 @@ async function criar() {
         erro.value = `Acesso criado, mas o nível nas comandas não foi gravado: ${e?.data?.statusMessage || 'erro'}. Escolha na coluna Comandas.`
       }
     }
-    Object.assign(novo, { aberto: false, nome: '', email: '', papel: 'operacao', comanda: '' })
+    Object.assign(novo, { aberto: false, nome: '', email: '', papel: 'operacao', comanda: '', senha: '' })
     await Promise.all([refresh(), temComandas.value ? recarregarComandas() : null])
   } catch (e: any) {
     erro.value = e?.data?.statusMessage || 'Não foi possível criar o acesso.'
@@ -119,6 +121,7 @@ async function mudar(p: any, corpo: any) {
     salvando.value = false
     confirmando.value = ''
     confirmandoSenha.value = ''
+    senhaDigitada.value = ''
   }
 }
 
@@ -153,7 +156,8 @@ async function confirmarTroca(p: any) {
 function pedirNovaSenha(p: any) {
   confirmando.value = ''
   if (trocaDePapel.value) cancelarTroca()
-  if (confirmandoSenha.value === p.id) return mudar(p, { novaSenha: true })
+  if (confirmandoSenha.value === p.id) return mudar(p, { novaSenha: senhaDigitada.value.trim() || true })
+  senhaDigitada.value = ''
   confirmandoSenha.value = p.id
 }
 
@@ -313,6 +317,9 @@ useHead({ title: 'Equipe' })
               <td class="px-4 py-3 text-right">
                 <!-- Na linha "você" fica travado: sortear a própria senha derrubava
                      a sessão de quem clicou. A própria se troca no menu da conta. -->
+                <input v-if="confirmandoSenha === p.id" v-model="senhaDigitada" class="campo inline-block w-36 py-1.5 text-sm"
+                       placeholder="ex.: 1234 ou vazio" aria-label="Senha provisória (vazio: o sistema sorteia)" autocomplete="off"
+                       data-parte="senha-provisoria" @keydown.enter.prevent="pedirNovaSenha(p)">
                 <button type="button" class="min-h-[40px] px-2 text-sm disabled:opacity-30"
                         data-acao="nova-senha"
                         :class="confirmandoSenha === p.id ? 'font-semibold text-acao' : 'text-tinta-fraca hover:text-acao'"
@@ -384,15 +391,18 @@ useHead({ title: 'Equipe' })
               <option v-for="o in NIVEIS_COMANDA" :key="o.valor" :value="o.valor">{{ o.rotulo }}</option>
             </select>
           </div>
+          <div>
+            <label class="rotulo" for="senha-provisoria">Senha provisória</label>
+            <input id="senha-provisoria" v-model="novo.senha" class="campo" placeholder="Ex.: 1234 (em branco: o sistema sorteia)" autocomplete="off">
+          </div>
           <p class="rounded-card bg-fundo-cinza px-3 py-2 text-xs text-tinta-suave">
-            O sistema sorteia uma senha provisória e mostra uma vez, depois de criar. No primeiro
-            acesso a pessoa entra com ela e cria a própria senha.
+            No primeiro acesso a pessoa entra com essa senha e o sistema obriga a criar a própria.
           </p>
         </div>
         <template #acoes>
           <button type="button" class="btn-secundario" @click="novo.aberto = false">Cancelar</button>
           <button type="button" class="btn-primario"
-                  :disabled="salvando || novo.nome.trim().length < 2 || !novo.email.includes('@')"
+                  :disabled="salvando || novo.nome.trim().length < 2 || !novo.email.includes('@') || (novo.senha.trim().length > 0 && novo.senha.trim().length < 4)"
                   @click="criar">
             {{ salvando ? 'Criando…' : 'Criar acesso' }}
           </button>

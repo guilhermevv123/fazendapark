@@ -58,11 +58,14 @@ const Entrada = z.object({
   email: z.string().trim().toLowerCase()
     .email('formato errado — confira o endereço (ex.: pessoa@empresa.com.br)').max(160),
   papel: z.enum(PAPEIS as [string, ...string[]]),
+  // senha provisória que o master digita (ex.: 1234, pedido do dono 08/12/2026). Em branco, sorteia.
+  // Continua PROVISÓRIA: no 1º login a pessoa é obrigada a criar a dela.
+  senha: z.string().trim().max(64).refine((s) => s === '' || s.length >= 4, 'mínimo de 4 caracteres (ex.: 1234)').optional(),
 })
 
 /** o nome do campo como a tela escreve, pra recusa dizer QUAL (CFG-04) */
 export const ROTULOS_DA_EQUIPE: Record<string, string> = {
-  id: 'Pessoa', nome: 'Nome', email: 'E-mail', papel: 'Papel', ativo: 'Situação', novaSenha: 'Nova senha',
+  id: 'Pessoa', nome: 'Nome', email: 'E-mail', papel: 'Papel', ativo: 'Situação', novaSenha: 'Nova senha', senha: 'Senha provisória',
 }
 
 /**
@@ -118,7 +121,7 @@ export default defineEventHandler(async (event) => {
     })
   }
 
-  const senha = sortearSenha()
+  const senha = d.senha || sortearSenha()
   const hash = await bcrypt.hash(senha, 10)
 
   const novo = await tx(async (c) => {

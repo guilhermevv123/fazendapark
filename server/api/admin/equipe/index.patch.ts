@@ -57,7 +57,9 @@ const Entrada = z.object({
   nome: z.string().trim().min(2).max(120).optional(),
   papel: z.enum(PAPEIS as [string, ...string[]]).optional(),
   ativo: z.boolean().optional(),
-  novaSenha: z.literal(true).optional(),
+  // true = sorteia; texto = a senha provisória que o master digitou (ex.: 1234). Nos dois casos a
+  // pessoa cria a própria no próximo login.
+  novaSenha: z.union([z.literal(true), z.string().trim().min(4, 'mínimo de 4 caracteres (ex.: 1234)').max(64)]).optional(),
 })
 
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
@@ -158,7 +160,7 @@ export default defineEventHandler(async (event) => {
 
     let senha: string | null = null
     if (d.novaSenha) {
-      senha = sortearSenha()
+      senha = typeof d.novaSenha === 'string' ? d.novaSenha : sortearSenha()
       par.push(await bcrypt.hash(senha, 10))
       set.push(`password_hash = $${par.length}`)
       // a sorteada é provisória: no próximo login a pessoa escolhe a dela (045)

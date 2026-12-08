@@ -44,14 +44,15 @@ export default defineEventHandler(async (event) => {
     const ja = await q1<any>(`SELECT active, (org_id = $1) AS daqui FROM users WHERE lower(email) = $2 ORDER BY (org_id = $1) DESC LIMIT 1`, [c.orgId, email])
     if (ja) recusa(ja.daqui ? `Já existe login com o e-mail ${email}. Dê o nível na lista abaixo.` : `O e-mail ${email} já é usado em outro lugar do sistema. Use outro.`, 'email')
 
-    // a senha é a que o dono digitou (pedido do dono, 27/11): mínimo de 8, a mesma regra do "Trocar senha"
-    const senha = String(b.criar?.senha ?? '')
-    if (senha.length < 8 || senha.length > 200) recusa('A senha precisa ter pelo menos 8 caracteres.', 'senha')
+    // a senha é a que o dono digitou (pedido do dono, 27/11). Desde 08/12/2026 é PROVISÓRIA e pode
+    // ser simples (ex.: 1234): no primeiro login o funcionário é obrigado a criar a dele.
+    const senha = String(b.criar?.senha ?? '').trim()
+    if (senha.length < 4 || senha.length > 200) recusa('A senha precisa ter pelo menos 4 caracteres (ex.: 1234).', 'senha')
     const hash = await bcrypt.hash(senha, 10)
     const novo = await tx(async (cx) => {
       const { rows } = await cx.query(
         `INSERT INTO users (org_id, name, email, password_hash, papel, role, senha_provisoria)
-         VALUES ($1,$2,$3,$4,'portaria',$5, false) RETURNING id`, [c.orgId, nome, email, hash, roleLegado('portaria')])
+         VALUES ($1,$2,$3,$4,'portaria',$5, true) RETURNING id`, [c.orgId, nome, email, hash, roleLegado('portaria')])
       await cx.query(`INSERT INTO comanda_acessos (user_id, org_id, nivel, criado_por, so_comandas, pontos) VALUES ($1,$2,$3,$4,true,$5)`,
         [rows[0].id, c.orgId, nivel, c.usuarioId, pontos])
       await registrarAuditoria({
