@@ -13,7 +13,7 @@
  * Abrir conta precisa de internet: é a confirmação do contato que segura a cobrança.
  */
 import {
-  configDaComanda, ctx, documentoLimpo, liberacaoDoGerente, recusa, registrar, resumoDaComanda,
+  configDaComanda, cpfValido, ctx, idadeEm, liberacaoDoGerente, nascimentoLimpo, recusa, registrar, resumoDaComanda,
   telefoneLimpo, texto, uidLimpo,
 } from '../../utils/comandas'
 import { acharIngresso } from '../../utils/comandas-ingresso'
@@ -28,6 +28,9 @@ interface Corpo {
   nome?: string
   telefone?: string
   documento?: string
+  endereco?: string
+  /** data de nascimento de quem usa a pulseira (DD/MM/AAAA): a idade sai dela */
+  nascimento?: string
   codigo?: string
   menor?: boolean
   limiteCents?: number
@@ -43,8 +46,14 @@ export default defineEventHandler(async (event) => {
   if (!uid) recusa('Encoste a pulseira no leitor para abrir a conta.', 'sem_pulseira')
   const config = await configDaComanda(c.orgId)
 
+  // idade de quem vai usar a pulseira: pela data de nascimento (sem ela, vale a marcação "menor")
+  const nascimento = b.nascimento ? nascimentoLimpo(b.nascimento) : null
+  if (b.nascimento && !nascimento) recusa('Data de nascimento inválida. Use dia/mês/ano, ex.: 25/03/1990.', 'nascimento')
+  if (b.modo === 'manual' && !nascimento) recusa('Digite a data de nascimento do cliente.', 'nascimento')
+  const menor = nascimento ? idadeEm(nascimento) < 18 : !!b.menor
+
   let dados: {
-    nome: string; responsavelNome: string; telefone: string | null; email: string | null; documento: string | null
+    nome: string; responsavelNome: string; telefone: string | null; email: string | null; documento: string | null; endereco: string | null
     origem: 'ingresso' | 'whatsapp' | 'gerente' | 'atendimento'; confirmados: boolean
     ticketId: string | null; orderId: string | null; customerId: string | null
   }
@@ -60,6 +69,7 @@ export default defineEventHandler(async (event) => {
       telefone: telefoneLimpo(t.responsavel.telefone),
       email: t.responsavel.email ?? null,
       documento: t.responsavel.documento ?? null,
+      endereco: texto(b.endereco, 300),
       origem: 'ingresso',
       confirmados: true,
       ticketId: t.ingresso.id,
@@ -72,15 +82,17 @@ export default defineEventHandler(async (event) => {
     // confirmado" — o caixa completa os dados quando o cliente for pagar.
     const nome = texto(b.nome, 60)
     if (!nome || nome.length < 2) recusa('Digite o nome do cliente.', 'nome')
-    dados = { nome, responsavelNome: nome, telefone: telefoneLimpo(b.telefone) ?? null, email: null, documento: null,
+    dados = { nome, responsavelNome: nome, telefone: telefoneLimpo(b.telefone) ?? null, email: null, documento: null, endereco: null,
       origem: 'atendimento', confirmados: false, ticketId: null, orderId: null, customerId: null }
   } else {
     const nome = texto(b.nome, 120)
     const fone = telefoneLimpo(b.telefone)
     if (!nome || nome.length < 3) recusa('Digite o nome completo do cliente.', 'nome')
     if (!fone) recusa('Telefone inválido. Digite com DDD.', 'telefone')
-    const doc = b.documento ? documentoLimpo(b.documento) : null
-    if (b.documento && !doc) recusa('CPF inválido. São 11 números.', 'documento')
+    const doc = cpfValido(b.documento)
+    if (!doc) recusa(b.documento ? 'CPF inválido. Confira os 11 números.' : 'Digite o CPF do cliente.', 'documento')
+    const endereco = texto(b.endereco, 300)
+    if (!endereco || endereco.length < 5) recusa('Digite o endereço do cliente (rua, número e cidade).', 'endereco')
     let origem: 'whatsapp' | 'gerente' = 'whatsapp'
     let confirmados = true
     if (config.exigeCodigoWhatsapp) {
@@ -93,7 +105,7 @@ export default defineEventHandler(async (event) => {
         confirmados = false
       }
     }
-    dados = { nome, responsavelNome: nome, telefone: fone, email: null, documento: doc, origem, confirmados,
+    dados = { nome, responsavelNome: nome, telefone: fone, email: null, documento: doc, endereco, origem, confirmados,
       ticketId: null, orderId: null, customerId: null }
   }
 
@@ -119,13 +131,13 @@ export default defineEventHandler(async (event) => {
     const nova = (await cl.query(
       `INSERT INTO comandas (org_id, nome, responsavel_nome, responsavel_telefone, responsavel_email, responsavel_documento,
                              origem, dados_confirmados, ticket_id, order_id, customer_id, limite_cents, menor_de_idade,
-                             observacao, aberta_por, aberta_no_ponto)
+                             observacao, aberta_por, aberta_no_ponto, responsavel_endereco, nascimento)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,
-               (SELECT id FROM comanda_pontos WHERE org_id = $1 AND id::text = $16))
+               (SELECT id FROM comanda_pontos WHERE org_id = $1 AND id::text = $16), $17, $18::date)
        RETURNING id, numero`,
       [c.orgId, dados.nome, dados.responsavelNome, dados.telefone, dados.email, dados.documento, dados.origem,
-        dados.confirmados, dados.ticketId, dados.orderId, dados.customerId, limite, !!b.menor,
-        texto(b.observacao, 300), c.usuarioId, String(b.pontoId ?? '')])).rows[0]
+        dados.confirmados, dados.ticketId, dados.orderId, dados.customerId, limite, menor,
+        texto(b.observacao, 300), c.usuarioId, String(b.pontoId ?? ''), dados.endereco, nascimento])).rows[0]
     await cl.query(`INSERT INTO comanda_vinculos (org_id, comanda_id, pulseira_id, inicio_por) VALUES ($1,$2,$3,$4)`,
       [c.orgId, nova.id, pu.id, c.usuarioId])
     await registrar(cl, c, {
@@ -135,7 +147,7 @@ export default defineEventHandler(async (event) => {
         + (dados.origem === 'ingresso' ? ` — responsável ${dados.responsavelNome} (comprador do ingresso)` : '')
         + (dados.origem === 'whatsapp' ? ' — telefone confirmado pelo código no WhatsApp' : '')
         + (dados.origem === 'gerente' ? ' — ABERTA SEM CÓDIGO, liberada pelo gerente' : '')
-        + (b.menor ? ' — pulseira de MENOR (sem itens +18)' : ''),
+        + (menor ? ' — pulseira de MENOR (sem itens +18)' : ''),
       detalhes: { uid, origem: dados.origem, limiteCents: limite },
     })
     return nova.id as string

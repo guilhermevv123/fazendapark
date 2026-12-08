@@ -589,6 +589,44 @@ export function documentoLimpo(v: unknown): string | null {
   return t.length === 11 ? t : null
 }
 
+/** CPF com os dígitos verificadores certos (não aceita 111.111.111-11 e afins). */
+export function cpfValido(v: unknown): string | null {
+  const t = documentoLimpo(v)
+  if (!t || /^(\d)\1{10}$/.test(t)) return null
+  const dv = (n: number) => {
+    let soma = 0
+    for (let i = 0; i < n; i++) soma += Number(t[i]) * (n + 1 - i)
+    const r = (soma * 10) % 11
+    return r === 10 ? 0 : r
+  }
+  return dv(9) === Number(t[9]) && dv(10) === Number(t[10]) ? t : null
+}
+
+/** "25/03/1990", "25031990" ou "1990-03-25" → "1990-03-25". Data que não existe, no futuro ou com mais de 120 anos → null. */
+export function nascimentoLimpo(v: unknown): string | null {
+  const s = String(v ?? '').trim()
+  let d: number, m: number, a: number
+  let x = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  if (x) { a = +x[1]!; m = +x[2]!; d = +x[3]! } else {
+    x = /^(\d{2})\/?(\d{2})\/?(\d{4})$/.exec(s)
+    if (!x) return null
+    d = +x[1]!; m = +x[2]!; a = +x[3]!
+  }
+  const data = new Date(Date.UTC(a, m - 1, d))
+  if (data.getUTCFullYear() !== a || data.getUTCMonth() !== m - 1 || data.getUTCDate() !== d) return null
+  const iso = data.toISOString().slice(0, 10)
+  const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })
+  if (iso > hoje || a < Number(hoje.slice(0, 4)) - 120) return null
+  return iso
+}
+
+/** Idade em anos completos na data `hoje` (AAAA-MM-DD, padrão: hoje no fuso do parque). */
+export function idadeEm(nascimentoIso: string, hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })): number {
+  const [a, m, d] = nascimentoIso.split('-').map(Number)
+  const [ha, hm, hd] = hoje.split('-').map(Number)
+  return ha! - a! - (hm! < m! || (hm === m && hd! < d!) ? 1 : 0)
+}
+
 /** O dia "de hoje" no fuso do parque, e o começo/fim dele em timestamptz. */
 export function intervaloDoDia(dia?: unknown): { dia: string; inicio: string; fim: string } {
   const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })

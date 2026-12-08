@@ -14,7 +14,8 @@ export default defineEventHandler(async (event) => {
   if (!conta) throw createError({ statusCode: 404, statusMessage: 'Conta não encontrada.' })
 
   const [extra, itens, pagamentos, pulseiras, historico, grupo, config] = await Promise.all([
-    q1<any>(`SELECT c.responsavel_email, c.responsavel_documento, c.observacao, c.desconto_cents, c.desconto_motivo,
+    q1<any>(`SELECT c.responsavel_email, c.responsavel_documento, c.responsavel_endereco, to_char(c.nascimento, 'DD/MM/YYYY') AS nascimento,
+                    date_part('year', age((now() AT TIME ZONE 'America/Bahia')::date, c.nascimento))::int AS idade, c.observacao, c.desconto_cents, c.desconto_motivo,
                     c.juntada_em, c.ticket_id, c.encerrada_motivo, c.cobrada_em,
                     o.code AS pedido_codigo, t.code AS ingresso_codigo,
                     ua.name AS aberta_por, uf.name AS fechada_por, pa.nome AS aberta_no_ponto,
@@ -60,6 +61,9 @@ export default defineEventHandler(async (event) => {
       ...conta,
       responsavelEmail: extra?.responsavel_email ?? null,
       responsavelDocumento: extra?.responsavel_documento ?? null,
+      responsavelEndereco: extra?.responsavel_endereco ?? null,
+      nascimento: extra?.nascimento ?? null,
+      idade: extra?.idade ?? null,
       observacao: extra?.observacao ?? null,
       descontoCents: Number(extra?.desconto_cents ?? 0),
       descontoMotivo: extra?.desconto_motivo ?? null,

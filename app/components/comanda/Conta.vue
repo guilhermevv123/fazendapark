@@ -134,6 +134,8 @@ defineExpose({ carregar })
           <div><dt class="inline text-ink-600">WhatsApp: </dt><dd class="inline font-semibold">{{ conta.responsavelTelefone ?? '—' }}</dd></div>
           <div v-if="conta.responsavelEmail"><dt class="inline text-ink-600">E-mail: </dt><dd class="inline">{{ conta.responsavelEmail }}</dd></div>
           <div v-if="conta.responsavelDocumento"><dt class="inline text-ink-600">CPF: </dt><dd class="inline">{{ conta.responsavelDocumento }}</dd></div>
+          <div v-if="conta.nascimento"><dt class="inline text-ink-600">Nascimento: </dt><dd class="inline">{{ conta.nascimento }} ({{ conta.idade }} anos)</dd></div>
+          <div v-if="conta.responsavelEndereco" class="sm:col-span-2"><dt class="inline text-ink-600">Endereço: </dt><dd class="inline">{{ conta.responsavelEndereco }}</dd></div>
           <div><dt class="inline text-ink-600">Como foi confirmado: </dt><dd class="inline">{{ conta.origem === 'ingresso' ? `pela compra do ingresso${conta.pedidoCodigo ? ' (pedido ' + conta.pedidoCodigo + ')' : ''}` : conta.origem === 'whatsapp' ? 'código no WhatsApp' : conta.origem === 'atendimento' ? 'aberta no atendimento, só com o nome' : 'liberado pelo gerente, sem confirmação' }}</dd></div>
           <div v-if="conta.observacao"><dt class="inline text-ink-600">Observação: </dt><dd class="inline">{{ conta.observacao }}</dd></div>
         </dl>
