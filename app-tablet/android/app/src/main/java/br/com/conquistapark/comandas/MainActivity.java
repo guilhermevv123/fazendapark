@@ -1,8 +1,12 @@
 package br.com.conquistapark.comandas;
 
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.InputDevice;
+import android.view.KeyEvent;
 import android.view.WindowManager;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.PluginHandle;
 
 public class MainActivity extends BridgeActivity {
     @Override
@@ -12,5 +16,53 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // a tela não apaga no meio do atendimento
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    /*
+     * Leitor de pulseira USB (o "IC Reader" espetado na maquininha). Ele é um TECLADO: digita o
+     * número da pulseira e aperta Enter. Se essas teclas chegassem na página, o WebView antigo
+     * da maquininha (Android 7) entrega tecla "Unidentified", digita o número no campo que
+     * estiver com foco e às vezes abre/fecha o teclado da tela. Por isso as teclas de qualquer
+     * teclado FÍSICO (nunca o teclado da tela) param aqui: os números se juntam e, no Enter,
+     * viram uma leitura de pulseira, entregue pelo plugin (evento "leitorUsb").
+     */
+    private final StringBuilder digitado = new StringBuilder();
+    private long ultimaTecla = 0;
+    private static final long PAUSA_MAXIMA_MS = 400;
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        InputDevice aparelho = e.getDevice();
+        boolean fisico = aparelho != null && !aparelho.isVirtual() && e.getDeviceId() > 0
+                && (aparelho.getSources() & InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD;
+        int k = e.getKeyCode();
+        boolean enter = k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        char c = (char) e.getUnicodeChar(0);
+        // números do teclado numérico chegam sem caractere quando o Num Lock está desligado
+        if (k >= KeyEvent.KEYCODE_NUMPAD_0 && k <= KeyEvent.KEYCODE_NUMPAD_9) c = (char) ('0' + (k - KeyEvent.KEYCODE_NUMPAD_0));
+        if (k >= KeyEvent.KEYCODE_0 && k <= KeyEvent.KEYCODE_9) c = (char) ('0' + (k - KeyEvent.KEYCODE_0));
+        boolean caractere = Character.isLetterOrDigit(c) && c < 128;
+        if (!fisico || !(enter || caractere)) return super.dispatchKeyEvent(e);
+
+        if (e.getAction() == KeyEvent.ACTION_DOWN) {
+            long agora = SystemClock.uptimeMillis();
+            if (agora - ultimaTecla > PAUSA_MAXIMA_MS) digitado.setLength(0);
+            ultimaTecla = agora;
+            if (enter) {
+                String numero = digitado.toString();
+                digitado.setLength(0);
+                if (numero.length() >= 4 && numero.length() <= 24) entregar(numero);
+            } else if (digitado.length() < 30) {
+                digitado.append(c);
+            }
+        }
+        return true; // nem a página nem o teclado da tela recebem a tecla do leitor
+    }
+
+    private void entregar(String numero) {
+        try {
+            PluginHandle h = getBridge().getPlugin("LeitorNfc");
+            if (h != null) ((LeitorNfcPlugin) h.getInstance()).leituraUsb(numero);
+        } catch (Exception ignorado) { }
     }
 }

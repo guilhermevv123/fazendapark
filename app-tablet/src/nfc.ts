@@ -52,6 +52,7 @@ export function trocarOrdem(ordem: OrdemDosBytes) {
 interface LeitorNfcNativo {
   estado(): Promise<{ existe: boolean; ligado: boolean }>
   addListener(evento: 'pulseira', fn: (d: { hex: string }) => void): Promise<{ remove: () => Promise<void> }>
+  addListener(evento: 'leitorUsb', fn: (d: { numero: string }) => void): Promise<{ remove: () => Promise<void> }>
 }
 const LeitorNfc = registerPlugin<LeitorNfcNativo>('LeitorNfc')
 
@@ -76,4 +77,12 @@ export async function ligarNfc() {
     nfc.ultima.value = { hex, numero, em: Date.now() }
     window.dispatchEvent(new CustomEvent(EVENTO_DA_PULSEIRA, { detail: { uid: numero } }))
   })
+  // leitor USB (teclado) espetado no aparelho: o Android junta as teclas e entrega o número
+  // pronto, sem passar pela página (APK 1.4 em diante)
+  try {
+    await LeitorNfc.addListener('leitorUsb', ({ numero }) => {
+      if (!numero) return
+      window.dispatchEvent(new CustomEvent(EVENTO_DA_PULSEIRA, { detail: { uid: numero } }))
+    })
+  } catch { /* APK antigo */ }
 }

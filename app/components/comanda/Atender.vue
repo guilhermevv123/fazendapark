@@ -2,8 +2,9 @@
 /**
  * O tablet do atendente (055). Dois jeitos de começar, os dois terminam no MESMO "confirmar":
  *
- * 1. **Pedido primeiro**: "Novo pedido" → escolhe os itens → encosta a pulseira → confere o
- *    NOME na tela com o cliente → Confirmar.
+ * 1. **Pedido primeiro**: "Novo pedido" → escolhe os itens → encosta a pulseira → pronto: o
+ *    pedido entra na conta daquela pulseira (toda pulseira já tem conta, aberta na entrada).
+ *    Só para numa tela de conferir quando há aviso (menor de 18 com bebida, limite, conta alta).
  * 2. **Pulseira primeiro**: encosta a pulseira na tela inicial → aparece o menu dela:
  *    Adicionar pedido · Ver conta · Fechar conta · Voltar.
  *
@@ -25,7 +26,7 @@ import ComandaConta from '~/components/comanda/Conta.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 
 
-type Tela = 'inicio' | 'menu' | 'cardapio' | 'identificar' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
+type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
 const tela = ref<Tela>('inicio')
 watch(tela, (t) => { faixaLarga.value = t === 'cardapio' }, { immediate: true })
 onBeforeUnmount(() => { faixaLarga.value = false })
@@ -65,19 +66,26 @@ const SITUACAO_RUIM: Record<string, string> = {
 }
 
 async function aoLer(uid: string) {
-  if (!['inicio', 'ler', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) return
+  // no cardápio com itens escolhidos, encostar a pulseira já vale como "Continuar"
+  const comPedido = tela.value === 'ler' || (tela.value === 'cardapio' && carrinho.value.length > 0)
+  if (!comPedido && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) return
+  if (enviando.value || carregando.value) return
   erro.value = ''
   carregando.value = true
   try {
     const l = await lerPulseira(uid)
     lida.value = l
-    bip(l.tipo === 'em_uso' || ['livre', 'nao_cadastrada'].includes(l.tipo) ? 'ok' : 'erro')
-    if (tela.value === 'ler') {
-      // pedido primeiro: com conta vai direto pro confirmar
-      if (['em_uso', 'livre', 'nao_cadastrada'].includes(l.tipo)) { tela.value = 'confirmar'; pin.value = ''; precisaPin.value = '' }
-      else tela.value = 'menu'
+    if (comPedido) {
+      // pedido primeiro: pulseira com conta → o pedido entra nela na hora
+      if (l.conta && l.tipo === 'em_uso') { carregando.value = false; await lancarNaConta(); return }
+      bip('erro')
+      tela.value = 'ler'
+      erro.value = ['livre', 'nao_cadastrada'].includes(l.tipo)
+        ? 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.'
+        : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
       return
     }
+    bip(l.tipo === 'em_uso' || ['livre', 'nao_cadastrada'].includes(l.tipo) ? 'ok' : 'erro')
     tela.value = 'menu'
   } catch (e) {
     bip('erro')
@@ -95,7 +103,6 @@ const mesa = ref('')
 const clienteNome = ref('')
 /** "12" vira "Mesa 12"; "Quiosque 3" fica como está */
 const mesaTexto = computed(() => /^\d+$/.test(mesa.value.trim()) ? `Mesa ${mesa.value.trim()}` : mesa.value.trim())
-const campoNome = ref<HTMLInputElement | null>(null)
 const observacao = ref('')
 const pontoId = ref<string>('')
 onMounted(() => {
@@ -244,17 +251,23 @@ function adicionarNaConta() {
   limparPedido()
   tela.value = 'cardapio'
 }
-/** Itens escolhidos → pede o NOME do cliente (obrigatório) e a mesa (opcional), antes da pulseira. */
+/** Itens escolhidos → encosta a pulseira (ou, se a pulseira já foi lida antes, lança nela). */
 function continuar() {
   if (!carrinho.value.length) return
-  tela.value = 'identificar'
-  nextTick(() => campoNome.value?.focus())
+  erro.value = ''
+  if (lida.value?.conta && lida.value.tipo === 'em_uso') { lancarNaConta(); return }
+  tela.value = 'ler'
 }
-function identificado() {
-  if (clienteNome.value.trim().length < 2) return
+/**
+ * Pulseira com conta: o pedido entra direto. Só para na tela de conferir quando há aviso
+ * (menor de 18 com bebida, passa do limite, conta alta) ou quando o lançamento falhou.
+ */
+async function lancarNaConta() {
   pin.value = ''
   precisaPin.value = ''
-  tela.value = lida.value && ['em_uso', 'livre', 'nao_cadastrada'].includes(lida.value.tipo) ? 'confirmar' : 'ler'
+  if (avisosConfirmar.value.length) { tela.value = 'confirmar'; return }
+  await confirmar()
+  if (tela.value !== 'feito') tela.value = 'confirmar'
 }
 function voltarInicio() {
   lida.value = null
@@ -422,7 +435,8 @@ function contaAberta(conta: any) {
   bip('ok')
   lida.value = { uid: lida.value!.uid, tipo: 'em_uso', conta, grupo: [], podeFechar: false, daCopia: false }
   sincronizar().catch(() => {})
-  tela.value = carrinho.value.length ? 'confirmar' : 'menu'
+  if (carrinho.value.length) lancarNaConta()
+  else tela.value = 'menu'
 }
 
 const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.responsavelNome ? l.conta.responsavelNome : ''
@@ -676,31 +690,6 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
     </section>
 
-    <!-- NOME E MESA (antes da pulseira) -->
-    <section v-else-if="tela === 'identificar'" class="mx-auto max-w-xl space-y-4">
-      <form class="card space-y-5 p-6" data-parte="nome-e-mesa" @submit.prevent="identificado">
-        <div>
-          <p class="titulo text-2xl font-bold">De quem é o pedido?</p>
-          <p class="text-sm text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }}</p>
-        </div>
-        <label class="block">
-          <span class="rotulo">Nome do cliente <span class="text-erro">*</span></span>
-          <input ref="campoNome" v-model="clienteNome" class="campo min-h-[56px] text-xl" placeholder="Digite o nome ou sobrenome"
-                 autocomplete="off" autocapitalize="words" maxlength="60" required minlength="2">
-        </label>
-        <label class="block">
-          <span class="rotulo">Mesa <span class="font-normal text-ink-600">(opcional)</span></span>
-          <input v-model="mesa" class="campo min-h-[56px] text-xl" placeholder="Ex.: 12, Quiosque 3, Piscina" autocomplete="off" maxlength="40">
-        </label>
-        <div class="grid grid-cols-2 gap-3">
-          <button type="button" class="btn-secundario min-h-[60px] text-lg" @click="tela = 'cardapio'">Voltar</button>
-          <button type="submit" data-acao="ir-para-pulseira" class="btn-primario min-h-[60px] text-lg" :disabled="clienteNome.trim().length < 2">
-            {{ lida?.tipo === 'em_uso' ? 'Continuar' : 'Passar a pulseira' }}
-          </button>
-        </div>
-      </form>
-    </section>
-
     <!-- LER PULSEIRA (pedido primeiro) -->
     <section v-else-if="tela === 'ler'" class="space-y-4">
       <div class="card flex flex-col items-center gap-3 p-10 text-center">
@@ -708,9 +697,12 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <svg viewBox="0 0 24 24" class="h-12 w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
         <p class="titulo text-2xl font-bold">Agora encoste a pulseira do cliente</p>
-        <p class="text-ink-600">Pedido de <b>{{ clienteNome }}</b><span v-if="mesa"> · {{ mesaTexto }}</span> · {{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }}</p>
+        <p class="text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }} — entra na conta da pulseira</p>
+        <p v-if="carregando || enviando" class="font-semibold text-acao">Lançando…</p>
       </div>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'identificar'">Voltar</button>
+      <button v-if="lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
+              class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">Voltar ao pedido</button>
     </section>
 
     <!-- CONFIRMAR -->
@@ -746,7 +738,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             </tbody>
           </table>
           <div class="space-y-1 border-t border-linha px-5 py-3 text-sm">
-            <p><span class="text-ink-600">Para:</span> <b>{{ clienteNome }}</b><span v-if="mesa"> · {{ mesaTexto }}</span></p>
+            <p><span class="text-ink-600">Para:</span> <b>{{ lida.conta?.nome }}</b><span v-if="mesa"> · {{ mesaTexto }}</span></p>
             <p v-if="observacao"><span class="text-ink-600">Observação:</span> {{ observacao }}</p>
           </div>
           <p class="flex items-baseline justify-between border-t border-linha bg-fundo-cinza px-5 py-3">
@@ -780,7 +772,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="text-sm text-ink-700">Só o gerente libera isto: peça para ele lançar este pedido no tablet dele.</p>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
-        <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="tela = 'identificar'">Não é / voltar</button>
+        <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="tela = 'cardapio'">Voltar ao pedido</button>
         <button type="button" data-acao="confirmar" class="btn-primario min-h-[72px] text-xl" :disabled="enviando || (!!precisaPin && estado?.eu.nivel !== 'gerente')" @click="confirmar">
           {{ enviando ? 'Lançando…' : 'Confirmar pedido' }}
         </button>
@@ -849,7 +841,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <!-- ABRIR CONTA -->
     <section v-else-if="tela === 'abrir' && lida">
       <ComandaAbrirConta :uid="lida.uid" :nome-inicial="clienteNome" :ponto-id="pontoId || null" :limite-padrao-cents="estado?.config.limitePadraoCents ?? 0"
-                         :gerente="estado?.eu.nivel === 'gerente'" @aberta="contaAberta" @voltar="tela = 'menu'" />
+                         :gerente="estado?.eu.nivel === 'gerente'" @aberta="contaAberta" @voltar="tela = carrinho.length ? 'ler' : 'menu'" />
     </section>
 
     <!-- FECHAR -->

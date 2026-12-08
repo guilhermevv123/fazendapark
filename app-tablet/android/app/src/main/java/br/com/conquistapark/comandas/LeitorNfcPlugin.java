@@ -64,6 +64,13 @@ public class LeitorNfcPlugin extends Plugin {
         } catch (Exception ignorado) { }
     }
 
+    /** número digitado pelo leitor USB (teclado), juntado na MainActivity */
+    public void leituraUsb(String numero) {
+        JSObject dado = new JSObject();
+        dado.put("numero", numero);
+        notifyListeners("leitorUsb", dado);
+    }
+
     private void lida(Tag tag) {
         byte[] id = tag.getId();
         if (id == null || id.length == 0) return;

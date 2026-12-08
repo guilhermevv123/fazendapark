@@ -11,7 +11,7 @@
  */
 import { onBeforeUnmount, onMounted, type Ref } from 'vue'
 
-export const GAP_DO_LEITOR_MS = 60
+export const GAP_DO_LEITOR_MS = 80
 export const REPETICAO_MS = 2000
 
 export interface Tecla { tecla: string; em: number }
@@ -27,6 +27,22 @@ export function leituraDoLeitor(teclas: Tecla[], enterEm: number): string | null
   return /^[0-9A-Za-z]+$/.test(uid) ? uid : null
 }
 
+/**
+ * O caractere da tecla. WebView antigo (Android 7) às vezes manda `key` "Unidentified";
+ * aí vale o `code` (Digit5, Numpad5, KeyA) ou o `keyCode`.
+ */
+export function caractereDaTecla(e: Pick<KeyboardEvent, 'key' | 'code' | 'keyCode'>): string | null {
+  if (e.key && e.key.length === 1) return /[0-9A-Za-z]/.test(e.key) ? e.key : null
+  const m = /^(?:Digit|Numpad)(\d)$|^Key([A-Z])$/.exec(e.code || '')
+  if (m) return m[1] ?? m[2]!
+  const k = e.keyCode
+  if (k >= 48 && k <= 57) return String(k - 48)
+  if (k >= 96 && k <= 105) return String(k - 96)
+  if (k >= 65 && k <= 90) return String.fromCharCode(k)
+  return null
+}
+const ehEnter = (e: KeyboardEvent) => e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.keyCode === 13
+
 export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<boolean>) {
   let teclas: Tecla[] = []
   let ultimo = { uid: '', em: 0 }
@@ -34,7 +50,7 @@ export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<bo
   function tecla(e: KeyboardEvent) {
     if (ativo && !ativo.value) return
     const agora = performance.now()
-    if (e.key === 'Enter') {
+    if (ehEnter(e)) {
       const uid = leituraDoLeitor(teclas, agora)
       const qtd = teclas.length
       teclas = []
@@ -51,10 +67,11 @@ export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<bo
       entregar(uid)
       return
     }
-    if (e.key.length !== 1 || !/[0-9A-Za-z]/.test(e.key)) { teclas = []; return }
+    const c = caractereDaTecla(e)
+    if (!c) { if (e.key !== 'Shift') teclas = []; return }
     const anterior = teclas[teclas.length - 1]
     if (anterior && agora - anterior.em > GAP_DO_LEITOR_MS) teclas = []
-    teclas.push({ tecla: e.key, em: agora })
+    teclas.push({ tecla: c, em: agora })
     if (teclas.length > 30) teclas = teclas.slice(-30)
   }
 
