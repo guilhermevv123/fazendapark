@@ -44,6 +44,7 @@ interface Leitura {
   daCopia: boolean // sem internet: veio da cópia guardada
   motivo?: string | null
   nova?: boolean // cadastrada agora, na primeira leitura
+  rapida?: boolean // pedido lançado direto pela cópia do tablet, sem consultar a pulseira antes
 }
 const lida = ref<Leitura | null>(null)
 
@@ -73,18 +74,24 @@ async function aoLer(uid: string) {
   erro.value = ''
   carregando.value = true
   try {
-    const l = await lerPulseira(uid)
-    lida.value = l
     if (comPedido) {
-      // pedido primeiro: pulseira com conta → o pedido entra nela na hora
-      if (l.conta && l.tipo === 'em_uso') { carregando.value = false; await lancarNaConta(); return }
-      bip('erro')
-      tela.value = 'ler'
-      erro.value = ['livre', 'nao_cadastrada'].includes(l.tipo)
-        ? 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.'
-        : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
+      tela.value = 'ler' // "Lançando…" aparece na hora, enquanto o servidor responde
+      // Rápido: a pulseira está na cópia das contas abertas que o tablet atualiza a cada 6 s →
+      // lança direto, sem a consulta antes (era uma ida e volta a mais ao servidor). O servidor
+      // acha a conta pela pulseira e confere tudo de novo (fechada, limite, menor).
+      const c = online.value ? contaDaPulseiraGuardada(uid) : null
+      if (c) {
+        lida.value = { uid, tipo: 'em_uso', conta: c, grupo: [], podeFechar: false, daCopia: false, rapida: true }
+        carregando.value = false
+        await lancarNaConta()
+        return
+      }
+      carregando.value = false
+      await lerELancar(uid)
       return
     }
+    const l = await lerPulseira(uid)
+    lida.value = l
     bip(l.tipo === 'em_uso' || ['livre', 'nao_cadastrada'].includes(l.tipo) ? 'ok' : 'erro')
     tela.value = 'menu'
   } catch (e) {
@@ -93,6 +100,22 @@ async function aoLer(uid: string) {
   } finally { carregando.value = false }
 }
 useLeitorDePulseira(aoLer)
+
+/** pedido primeiro, pelo caminho completo: consulta a pulseira e, se tiver conta, lança nela */
+async function lerELancar(uid: string) {
+  carregando.value = true
+  let l: Leitura
+  try { l = await lerPulseira(uid) } catch (e) {
+    bip('erro'); erro.value = mensagemDoErro(e); return
+  } finally { carregando.value = false }
+  lida.value = l
+  if (l.conta && l.tipo === 'em_uso') { await lancarNaConta(); return }
+  bip('erro')
+  tela.value = 'ler'
+  erro.value = ['livre', 'nao_cadastrada'].includes(l.tipo)
+    ? 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.'
+    : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
+}
 
 
 /* ------------------------------------------------------------------ o carrinho */
@@ -323,7 +346,8 @@ async function confirmar() {
     }
   }
   const pedido = {
-    idLocal: novoIdLocal(), uid: l.uid, comandaId: l.conta.id,
+    // no caminho rápido a conta vem da cópia: o servidor acha a conta ATUAL pela pulseira
+    idLocal: novoIdLocal(), uid: l.uid, comandaId: l.rapida ? null : l.conta.id,
     itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade })),
     mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
     feitoEm: new Date().toISOString(), pin: pin.value || null,
@@ -342,6 +366,12 @@ async function confirmar() {
     if (l.daCopia || !online.value) { guardarNaFila(); return }
     const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: [pedido] } })
     const res = r.resultados[0]
+    if (!res.ok && l.rapida && ['sem_conta', 'conta_fechada'].includes(res.codigo)) {
+      // a cópia estava velha (conta fechou ou a pulseira trocou de dono): faz o caminho completo
+      enviando.value = false
+      await lerELancar(l.uid)
+      return
+    }
     if (!res.ok) {
       bip('erro')
       if (['limite', 'menor_de_idade'].includes(res.codigo)) { precisaPin.value = res.mensagem; return }
@@ -698,7 +728,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </div>
         <p class="titulo text-2xl font-bold">Agora encoste a pulseira do cliente</p>
         <p class="text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }} — entra na conta da pulseira</p>
-        <p v-if="carregando || enviando" class="font-semibold text-acao">Lançando…</p>
+        <p v-if="carregando || enviando" class="titulo animate-pulse text-xl font-bold text-acao">Pulseira lida · lançando…</p>
       </div>
       <button v-if="lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
               class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
