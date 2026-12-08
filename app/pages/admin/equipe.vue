@@ -39,7 +39,38 @@ const papeis = computed<PapelDoCatalogo[]>(() => data.value?.papeis ?? [])
 const rotuloDoPapel = (v: string) =>
   papeis.value.find((p) => p.valor === v)?.rotulo ?? v
 
-const novo = reactive({ aberto: false, nome: '', email: '', papel: 'operacao' })
+/**
+ * Nível nas COMANDAS na mesma linha do papel (pedido do dono, 08/12). O papel é do painel
+ * ("Operação" não abre as comandas); quem atende no tablet/maquininha precisa do nível, que
+ * mora em `comanda_acessos`. A lista e a gravação são as de /api/comandas/equipe — a mesma
+ * régua da aba Equipe e regras. Quem abriu esta tela sem ser gerente das comandas recebe 403
+ * ali e a coluna simplesmente não aparece.
+ */
+const { data: comandas, refresh: recarregarComandas } = useFetch<any>('/api/comandas/equipe', { server: false, lazy: true })
+const { data: euComandas } = useFetch<any>('/api/comandas/eu', { server: false, lazy: true })
+const temComandas = computed(() => Array.isArray(comandas.value?.pessoas))
+const naComanda = computed(() => new Map<string, any>((comandas.value?.pessoas ?? []).map((x: any) => [x.id, x])))
+const NIVEIS_COMANDA = [
+  { valor: '', rotulo: 'Sem acesso' },
+  { valor: 'atendente', rotulo: 'Atendente' },
+  { valor: 'caixa', rotulo: 'Caixa' },
+  { valor: 'gerente', rotulo: 'Gerente' },
+]
+async function mudarNivel(p: any, nivel: string) {
+  erro.value = ''
+  salvando.value = true
+  try {
+    await $fetch('/api/comandas/equipe', { method: 'POST', body: { userId: p.id, nivel: nivel || null } })
+    await recarregarComandas()
+  } catch (e: any) {
+    erro.value = e?.data?.statusMessage || 'Não foi possível mudar o acesso às comandas.'
+    versaoDasLinhas.value++
+  } finally {
+    salvando.value = false
+  }
+}
+
+const novo = reactive({ aberto: false, nome: '', email: '', papel: 'operacao', comanda: '' })
 function abrirNovo() {
   erro.value = ''
   novo.aberto = true
@@ -55,8 +86,16 @@ async function criar() {
     })
     senhaNaTela.value = { nome: r.usuario.nome, email: r.usuario.email,
                           senha: r.senhaProvisoria, papel: r.usuario.papel }
-    Object.assign(novo, { aberto: false, nome: '', email: '', papel: 'operacao' })
-    await refresh()
+    // o nível nas comandas vai junto; se falhar, o login já existe e o erro diz pra dar na lista
+    if (novo.comanda && r.usuario.papel !== 'master') {
+      try {
+        await $fetch('/api/comandas/equipe', { method: 'POST', body: { userId: r.usuario.id, nivel: novo.comanda } })
+      } catch (e: any) {
+        erro.value = `Acesso criado, mas o nível nas comandas não foi gravado: ${e?.data?.statusMessage || 'erro'}. Escolha na coluna Comandas.`
+      }
+    }
+    Object.assign(novo, { aberto: false, nome: '', email: '', papel: 'operacao', comanda: '' })
+    await Promise.all([refresh(), temComandas.value ? recarregarComandas() : null])
   } catch (e: any) {
     erro.value = e?.data?.statusMessage || 'Não foi possível criar o acesso.'
   } finally {
@@ -159,6 +198,13 @@ useHead({ title: 'Equipe' })
       <p v-if="erro" class="rounded-card border border-erro bg-erro-claro px-3 py-2 text-sm text-erro">
         {{ erro }}
       </p>
+      <p v-if="temComandas && euComandas && !euComandas.ligadas"
+         class="mt-2 rounded-card border border-alerta bg-alerta-claro px-3 py-2 text-sm text-tinta" data-parte="comandas-desligadas">
+        As comandas estão <strong>desligadas para a equipe</strong>: hoje só o dono entra, mesmo com nível dado aqui.
+        <NuxtLink :to="{ path: '/admin/comandas', query: { aba: 'config', ver: 'equipe' } }" class="font-semibold text-acao underline">
+          Ligar em Gestão das comandas → Equipe e regras
+        </NuxtLink>
+      </p>
     </template>
 
     <!-- A senha sorteada fica FORA do `v-if="data"`: se o refresh depois do
@@ -195,6 +241,7 @@ useHead({ title: 'Equipe' })
             <tr class="border-b border-linha bg-fundo-cinza/60 text-left">
               <th class="titulo px-4 py-2 text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Pessoa</th>
               <th class="titulo px-3 py-2 text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Papel</th>
+              <th v-if="temComandas" class="titulo px-3 py-2 text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Comandas</th>
               <th class="titulo px-3 py-2 text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Última entrada</th>
               <th class="titulo px-3 py-2 text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Sessões</th>
               <th class="titulo px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-tinta-rotulo">Ações</th>
@@ -244,6 +291,15 @@ useHead({ title: 'Equipe' })
                   </div>
                 </div>
               </td>
+              <td v-if="temComandas" class="px-3 py-3" data-parte="comandas">
+                <p v-if="p.papel === 'master'" class="text-sm text-tinta-suave" title="O master já é gerente das comandas">Gerente (dono)</p>
+                <select v-else :key="`c-${p.id}-${versaoDasLinhas}`" :value="naComanda.get(p.id)?.nivel ?? ''"
+                        class="campo min-h-[40px] py-1 text-sm" data-parte="nivel-comanda"
+                        :aria-label="`Acesso de ${p.nome} às comandas`" :disabled="salvando"
+                        @change="mudarNivel(p, ($event.target as HTMLSelectElement).value)">
+                  <option v-for="o in NIVEIS_COMANDA" :key="o.valor" :value="o.valor">{{ o.rotulo }}</option>
+                </select>
+              </td>
               <td class="px-3 py-3 text-xs text-tinta-suave">
                 {{ quando(p.ultimaEntrada) }}
                 <span v-if="p.leituras" class="block text-tinta-fraca">
@@ -286,6 +342,13 @@ useHead({ title: 'Equipe' })
             <dd class="text-tinta-suave">{{ o.resumo }}</dd>
           </div>
         </dl>
+        <dl v-if="temComandas" class="mt-3 grid gap-x-8 gap-y-2 border-t border-linha pt-3 text-sm sm:grid-cols-2" data-parte="niveis-comanda">
+          <p class="rotulo-kpi sm:col-span-2">Comandas (tablet e maquininha)</p>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-medium text-tinta">Sem acesso</dt><dd class="text-tinta-suave">Não entra nas comandas, qualquer que seja o papel.</dd></div>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-medium text-tinta">Atendente</dt><dd class="text-tinta-suave">Abre conta, lança pedido e recebe (se a regra deixar).</dd></div>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-medium text-tinta">Caixa</dt><dd class="text-tinta-suave">Tudo do atendente, mais corrigir conta, trocar pulseira e ver todas as contas.</dd></div>
+          <div class="flex gap-2"><dt class="w-28 shrink-0 font-medium text-tinta">Gerente</dt><dd class="text-tinta-suave">Tudo, mais relatórios, cardápio, regras e equipe.</dd></div>
+        </dl>
         <p class="mt-3 border-t border-linha pt-3 text-xs text-tinta-fraca">
           Quem tranca é o servidor, em toda chamada — não o menu. Rebaixar alguém
           aqui vale na requisição seguinte, mesmo com a tela dele já aberta.
@@ -314,6 +377,12 @@ useHead({ title: 'Equipe' })
             <p class="mt-1 text-xs text-tinta-suave">
               {{ papeis.find((o) => o.valor === novo.papel)?.resumo }}
             </p>
+          </div>
+          <div v-if="temComandas && novo.papel !== 'master'">
+            <label class="rotulo">Comandas (tablet e maquininha)</label>
+            <select v-model="novo.comanda" class="campo" data-parte="novo-nivel-comanda">
+              <option v-for="o in NIVEIS_COMANDA" :key="o.valor" :value="o.valor">{{ o.rotulo }}</option>
+            </select>
           </div>
           <p class="rounded-card bg-fundo-cinza px-3 py-2 text-xs text-tinta-suave">
             O sistema sorteia uma senha provisória e mostra uma vez, depois de criar. No primeiro

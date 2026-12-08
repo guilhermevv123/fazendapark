@@ -43,6 +43,8 @@ function estavaDentro() { try { return localStorage.getItem(CHAVE_DENTRO) === '1
 const etapa = ref<'conferindo' | 'login' | 'senha_nova' | 'dentro'>('conferindo')
 const email = ref(lerEmail())
 const senha = ref('')
+/** o olhinho: mostra a senha enquanto digita (pedido do dono, 08/12) */
+const verSenha = ref(false)
 const senhaProvisoria = ref('')
 const erro = ref('')
 const entrando = ref(false)
@@ -181,8 +183,16 @@ const vendoLeitor = ref(false)
         </div>
         <div>
           <label for="senha" class="rotulo">Senha</label>
-          <input id="senha" v-model="senha" type="password" autocomplete="current-password" required
-                 class="campo min-h-[52px] text-base">
+          <div class="relative">
+          <input id="senha" v-model="senha" :type="verSenha ? 'text' : 'password'" autocomplete="current-password" required
+                 autocapitalize="none" spellcheck="false" class="campo min-h-[52px] text-base pr-14">
+          <button type="button" class="absolute inset-y-0 right-0 flex w-14 items-center justify-center text-ink-600"
+                  data-acao="ver-senha" :aria-label="verSenha ? 'Esconder a senha' : 'Mostrar a senha'" :aria-pressed="verSenha"
+                  @click="verSenha = !verSenha">
+            <svg v-if="!verSenha" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <svg v-else width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></svg>
+          </button>
+        </div>
         </div>
 
         <button type="submit" class="btn-primario min-h-[56px] text-lg" :disabled="entrando || !email.trim() || !senha">
