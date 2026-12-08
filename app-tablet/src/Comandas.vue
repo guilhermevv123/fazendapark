@@ -208,9 +208,9 @@ const vendoLeitor = ref(false)
     <template v-else>
       <header class="sticky top-0 z-30 border-b border-linha bg-white/95 backdrop-blur">
         <div class="mx-auto px-4" :class="coluna">
-          <div class="flex items-center justify-between gap-3 py-3">
+          <div class="flex items-center justify-between gap-3 py-2 sm:py-3">
             <div class="flex min-w-0 items-center gap-2.5">
-              <LogoMarca class="h-9 shrink-0" />
+              <LogoMarca class="h-7 shrink-0 sm:h-9" />
               <span class="hidden h-7 w-px bg-linha sm:block" aria-hidden="true" />
               <span class="hidden text-sm font-semibold text-ink-700 sm:block">Comandas</span>
             </div>
@@ -225,24 +225,24 @@ const vendoLeitor = ref(false)
                 <span class="block text-sm font-semibold text-ink-900">{{ quem }}</span>
                 <span class="block text-xs text-ink-600">{{ nivel }}</span>
               </span>
-              <button type="button" class="btn-secundario min-h-[44px] px-3 text-sm" data-acao="leitor"
+              <button type="button" class="btn-secundario min-h-[40px] px-3 text-sm sm:min-h-[44px]" data-acao="leitor"
                       :class="nfc.existe.value && !nfc.ligado.value ? 'ring-danger-600 text-danger-600' : ''"
                       @click="vendoLeitor = !vendoLeitor">{{ nfc.existe.value && !nfc.ligado.value ? 'NFC desligado' : 'Leitor' }}</button>
-              <button type="button" class="btn-secundario min-h-[44px] px-3 text-sm" @click="sair">Sair</button>
+              <button type="button" class="btn-secundario min-h-[40px] px-3 text-sm sm:min-h-[44px]" @click="sair">Sair</button>
             </div>
           </div>
           <!-- celular: as abas ganham uma linha só delas -->
-          <nav class="mb-3 grid grid-cols-3 gap-1 rounded-card bg-ink-50 p-1 md:hidden" aria-label="Comandas">
+          <nav class="mb-2 grid grid-cols-3 gap-1 rounded-card bg-ink-50 p-1 md:hidden" aria-label="Comandas">
             <RouterLink v-for="a in ABAS" :key="a.id" :to="{ query: a.id === 'atender' ? {} : { aba: a.id } }" @click="vendoLeitor = false"
-                        class="flex min-h-[44px] items-center justify-center rounded-card text-[15px] font-semibold transition"
+                        class="flex min-h-[40px] items-center justify-center rounded-card text-[15px] font-semibold transition"
                         :class="aba === a.id ? 'bg-white text-acao shadow-sm' : 'text-ink-600'">{{ a.curto ?? a.nome }}</RouterLink>
           </nav>
         </div>
       </header>
 
-      <main class="mx-auto px-3 py-4 sm:px-4 sm:py-5" :class="coluna">
+      <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
         <Leitor v-if="vendoLeitor" @fechar="vendoLeitor = false" />
-        <ComandaSituacao v-else>
+        <ComandaSituacao v-else discreta>
           <ComandaAtender v-if="aba === 'atender'" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
           <ComandaHoje v-else />

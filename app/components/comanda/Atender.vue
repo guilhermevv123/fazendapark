@@ -103,6 +103,8 @@ onMounted(() => {
 })
 watch(pontoId, (v) => { try { localStorage.setItem('dt_comanda_ponto', v) } catch { /* sem storage */ } })
 
+// com o local já escolhido, a lista fica fechada (uma linha só); 'Trocar' abre
+const trocandoLocal = ref(false)
 const pontoAtual = computed(() => estado.value?.pontos.find((p) => p.id === pontoId.value) ?? null)
 /** o dono prendeu esta pessoa a local(is) (056): a lista já vem só com eles; com um só, ele vem marcado */
 const pontoFixo = computed(() => !!estado.value?.eu.pontoFixo)
@@ -433,7 +435,15 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- INÍCIO -->
     <section v-if="tela === 'inicio'" class="space-y-4">
-      <div class="card p-5" data-parte="ponto-de-venda">
+      <div v-if="pontoAtual && !trocandoLocal" class="card flex items-center justify-between gap-3 px-4 py-3" data-parte="ponto-de-venda">
+        <div class="min-w-0">
+          <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Atendendo em</p>
+          <p class="titulo truncate text-lg font-semibold">{{ pontoAtual.nome }}</p>
+        </div>
+        <button v-if="!pontoFixo || (estado?.pontos.length ?? 0) > 1 || estado?.eu.nivel === 'gerente'" type="button" data-acao="trocar-local"
+                class="btn-secundario shrink-0 px-4 py-2 text-sm" @click="trocandoLocal = true">Trocar</button>
+      </div>
+      <div v-else class="card p-5" data-parte="ponto-de-venda">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Ponto de venda</p>
@@ -451,7 +461,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <button v-for="(p, i) in estado?.pontos" :key="p.id" type="button" :style="larguraDoLocal[i]"
                   class="flex min-h-[52px] shrink-0 grow-0 basis-[var(--l)] items-center justify-center gap-2 rounded-card border px-3 text-center text-sm font-semibold transition sm:basis-[var(--l-sm)]"
                   :class="pontoId === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800 hover:border-acao'"
-                  @click="pontoId = p.id">
+                  @click="pontoId = p.id; trocandoLocal = false">
             <svg v-if="pontoId === p.id" viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
             {{ p.nome }}
           </button>
@@ -503,7 +513,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <p v-if="erroLocal" class="faixa-erro">{{ erroLocal }}</p>
         </div>
       </ModalLateral>
-      <div class="card flex flex-col items-center gap-2 px-6 py-8 text-center">
+      <!-- celular (maquininha sem NFC): sem o cartão grande da pulseira; fica só Novo pedido / Pagar conta -->
+      <div class="card hidden flex-col items-center gap-2 px-6 py-8 text-center sm:flex">
         <div class="flex h-16 w-16 items-center justify-center rounded-full bg-acao-claro text-acao" :class="carregando ? 'animate-pulse' : ''">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
@@ -561,17 +572,17 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- CARDÁPIO -->
     <section v-else-if="tela === 'cardapio'" class="grid items-start gap-5 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
-      <div class="min-w-0 space-y-4">
-        <!-- topo: local, conta e busca -->
-        <div class="flex flex-wrap items-center gap-3">
+      <div class="min-w-0 space-y-3 sm:space-y-4">
+        <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3">
           <div class="min-w-0 flex-1">
-            <p class="titulo text-2xl font-bold">Novo pedido</p>
-            <p class="text-sm text-ink-600">{{ pontoAtual?.nome }}<span v-if="lida?.conta"> · na conta de <b>{{ lida.conta.nome }}</b> (nº {{ lida.conta.numero }})</span></p>
+            <p class="titulo hidden text-2xl font-bold sm:block">Novo pedido</p>
+            <p class="truncate text-sm text-ink-600">{{ pontoAtual?.nome }}<span v-if="lida?.conta"> · na conta de <b>{{ lida.conta.nome }}</b> (nº {{ lida.conta.numero }})</span></p>
           </div>
           <div class="flex w-full gap-2 sm:w-auto">
             <div class="relative flex-1 sm:w-64 sm:flex-none">
               <svg viewBox="0 0 24 24" class="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-              <input v-model="buscaItem" class="campo min-h-[48px] pl-10" placeholder="Buscar produto" autocomplete="off">
+              <input v-model="buscaItem" class="campo min-h-[44px] pl-10 sm:min-h-[48px]" placeholder="Buscar produto" autocomplete="off">
             </div>
             <!-- gerente cadastra produto novo sem caçar a tela -->
             <NuxtLink v-if="estado?.eu.nivel === 'gerente' && !noAppDoTablet" :to="{ path: '/admin/comandas', query: { aba: 'produtos', novo: '1' } }"
@@ -583,39 +594,39 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <!-- celular: uma fila que rola de lado; tablet pra cima: linhas iguais, sem buraco no fim -->
         <div v-if="!buscaItem.trim()" ref="faixaCategorias" class="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 sem-barra sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0" data-parte="categorias">
           <button type="button" :style="larguraDaCategoria[0]"
-                  class="flex min-h-[56px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-card border px-4 font-semibold transition sm:min-w-0 sm:basis-[var(--l-sm)] sm:justify-center"
+                  class="flex min-h-[40px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-full border px-4 text-[15px] font-semibold transition sm:min-h-[56px] sm:min-w-0 sm:basis-[var(--l-sm)] sm:justify-center sm:rounded-card sm:text-base"
                   :class="!categoria ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800 hover:border-acao'" @click="categoria = ''">
-            <ComandaIcone icone="🍽️" :tamanho="30" /> Tudo
+            <span class="hidden sm:inline-flex"><ComandaIcone icone="🍽️" :tamanho="30" /></span> Tudo
           </button>
           <button v-for="(c, i) in categoriasDoLocal" :key="c.id" type="button" :style="larguraDaCategoria[i + 1]"
-                  class="flex min-h-[56px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-card border px-4 font-semibold transition sm:min-w-0 sm:basis-[var(--l-sm)] sm:justify-center"
+                  class="flex min-h-[40px] shrink-0 items-center gap-2.5 whitespace-nowrap rounded-full border px-4 text-[15px] font-semibold transition sm:min-h-[56px] sm:min-w-0 sm:basis-[var(--l-sm)] sm:justify-center sm:rounded-card sm:text-base"
                   :class="categoria === c.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800 hover:border-acao'" @click="categoria = c.id">
-            <ComandaIcone :icone="iconeDaCategoria(c)" :tamanho="30" /> <span class="truncate">{{ c.nome }}</span>
+            <span class="hidden sm:inline-flex"><ComandaIcone :icone="iconeDaCategoria(c)" :tamanho="30" /></span> <span class="truncate">{{ c.nome }}</span>
           </button>
         </div>
 
         <!-- produtos, separados por categoria -->
         <div v-for="g in gruposVisiveis" :key="g.id" class="space-y-2">
-          <p v-if="!categoria || buscaItem.trim()" class="flex items-center gap-2 pt-1 text-sm font-bold uppercase tracking-wide text-ink-600">
-            <ComandaIcone :icone="g.icone" :tamanho="22" />{{ g.nome }}
+          <p v-if="!categoria || buscaItem.trim()" class="flex items-center gap-2 pt-1 text-xs font-bold uppercase tracking-wide text-ink-600 sm:text-sm">
+            <span class="hidden sm:inline-flex"><ComandaIcone :icone="g.icone" :tamanho="22" /></span>{{ g.nome }}
           </p>
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
+          <div class="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-3">
             <div v-for="i in g.itens" :key="i.id" class="relative">
               <button type="button" :disabled="i.esgotado" data-parte="produto"
-                      class="flex h-full w-full flex-col overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40"
+                      class="flex h-full min-h-[56px] w-full flex-col overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
-                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="h-28 w-full bg-gradient-to-b from-ink-50 to-white" />
-                <span class="flex w-full flex-1 flex-col justify-between gap-1 px-3 pb-3 pt-2">
-                  <span class="line-clamp-2 min-h-[2.5rem] font-semibold leading-tight text-ink-900">{{ i.nome }}</span>
+                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="hidden h-28 w-full bg-gradient-to-b from-ink-50 to-white sm:flex" />
+                <span class="flex w-full flex-1 flex-col justify-between gap-0.5 px-3 py-2 pr-24 sm:gap-1 sm:pb-3 sm:pr-3">
+                  <span class="line-clamp-2 font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem]">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
-                    <span class="titulo text-lg font-bold text-acao">{{ reais(i.precoCents) }}</span>
+                    <span class="titulo font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}</span>
                     <span v-if="i.esgotado" class="selo-erro">esgotado</span>
                   </span>
                 </span>
-                <span v-if="i.maior18 && !i.esgotado" class="absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha">+18</span>
+                <span v-if="i.maior18 && !i.esgotado" class="absolute left-2 top-2 hidden rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha sm:block">+18</span>
               </button>
               <!-- já no pedido: tira e põe sem sair do produto -->
-              <div v-if="qtdNoCarrinho(i.id)" class="absolute right-2 top-2 flex items-center gap-1 rounded-full bg-acao p-0.5 text-white shadow">
+              <div v-if="qtdNoCarrinho(i.id)" class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center sm:top-2 sm:translate-y-0 gap-1 rounded-full bg-acao p-0.5 text-white shadow">
                 <button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-lg font-bold hover:bg-acao-escuro" :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">−</button>
                 <span class="min-w-[1.25rem] text-center font-bold">{{ qtdNoCarrinho(i.id) }}</span>
               </div>
@@ -656,9 +667,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <div class="fixed inset-x-0 bottom-0 z-30 border-t border-linha bg-white p-3 shadow-lg lg:hidden">
         <input v-if="carrinho.length" v-model="observacao" class="campo mb-2" placeholder="Observação (ex.: sem gelo)">
         <div class="flex items-center gap-3">
-          <button type="button" class="btn-secundario min-h-[56px]" @click="voltarInicio">Cancelar</button>
-          <div class="flex-1 text-right"><p class="text-xs text-ink-600">{{ qtdCarrinho }} item(ns)</p><p class="titulo text-xl font-bold">{{ reais(totalCarrinho) }}</p></div>
-          <button type="button" class="btn-primario min-h-[56px] px-6 text-lg" :disabled="!carrinho.length" @click="continuar">Continuar</button>
+          <button type="button" class="btn-secundario min-h-[52px] px-3 sm:min-h-[56px]" @click="voltarInicio">Cancelar</button>
+          <div class="min-w-0 flex-1 text-right"><p class="text-xs text-ink-600">{{ qtdCarrinho }} item(ns)</p><p class="titulo whitespace-nowrap text-lg font-bold sm:text-xl">{{ reais(totalCarrinho) }}</p></div>
+          <button type="button" class="btn-primario min-h-[52px] px-4 text-lg sm:min-h-[56px] sm:px-6" :disabled="!carrinho.length" @click="continuar">Continuar</button>
         </div>
       </div>
     </section>
