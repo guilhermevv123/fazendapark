@@ -84,6 +84,16 @@ const salvando = ref(false)
 const recado = (e: any, padrao: string) =>
   e?.data?.statusMessage || e?.data?.message || padrao
 
+/* --------------------------------------------------- link do ingresso */
+
+const copiado = ref<string | null>(null)
+async function copiarLink(pedido: string) {
+  const url = `${location.origin}/ingressos/${encodeURIComponent(pedido)}`
+  try { await navigator.clipboard.writeText(url) } catch { window.prompt('Copie o link:', url); return }
+  copiado.value = pedido
+  setTimeout(() => { if (copiado.value === pedido) copiado.value = null }, 2000)
+}
+
 /* --------------------------------------------------------------- busca */
 
 // a busca na URL pela régua da casa (consultaNaUrl.ts): parte da última consulta pedida, não da
@@ -411,7 +421,14 @@ useHead({ title: 'Cortesias' })
             <td class="px-3 py-3">
               <span :class="SELO[t.status] ?? 'selo-neutro'">{{ ROTULO_DO_STATUS[t.status] ?? t.status }}</span>
             </td>
-            <td class="px-3 py-3 text-right">
+            <td class="px-3 py-3 text-right whitespace-nowrap">
+              <!-- O ingresso como o convidado vê: QR grande + salvar como imagem, pra mandar a quem quiser -->
+              <a v-if="t.pedido && t.status !== 'cancelado'"
+                 :href="`/ingressos/${encodeURIComponent(t.pedido)}`" target="_blank" rel="noopener"
+                 class="px-2 text-sm text-acao hover:underline" title="Abrir o ingresso com o QR">Ver QR</a>
+              <button v-if="t.pedido && t.status !== 'cancelado'" type="button"
+                      class="px-2 text-sm text-tinta-fraca hover:text-acao" title="Copiar o link do ingresso"
+                      @click="copiarLink(t.pedido)">{{ copiado === t.pedido ? 'Copiado' : 'Copiar link' }}</button>
               <!-- O rótulo acompanha o estado: um botão desabilitado escrito
                    "Cancelar" numa linha CANCELADO faz a pessoa clicar de novo
                    achando que a primeira vez não pegou. -->
