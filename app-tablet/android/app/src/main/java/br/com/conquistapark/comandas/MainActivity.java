@@ -1,10 +1,15 @@
 package br.com.conquistapark.comandas;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.CookieManager;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 
@@ -16,6 +21,31 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         // a tela não apaga no meio do atendimento
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Câmera (Ler QR do ingresso): pede a permissão do Android já ao abrir. Pedida só de dentro
+        // da página (getUserMedia), na TSG810 o "Permitir" travava e não gravava (14/12/2026).
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.CAMERA }, 41);
+        }
+        gravarSessao.run();
+    }
+
+    /*
+     * O login é um cookie do WebView, e o Android só grava cookie no disco de tempos em tempos.
+     * Se o app cai logo depois de entrar, a pessoa tinha que logar de novo (TSG810, 14/12/2026).
+     * Grava a cada 3 s e ao sair da tela.
+     */
+    private final Handler relogio = new Handler(Looper.getMainLooper());
+    private final Runnable gravarSessao = new Runnable() {
+        @Override public void run() {
+            try { CookieManager.getInstance().flush(); } catch (Exception ignorado) { }
+            relogio.postDelayed(this, 3000);
+        }
+    };
+
+    @Override
+    public void onPause() {
+        try { CookieManager.getInstance().flush(); } catch (Exception ignorado) { }
+        super.onPause();
     }
 
     /*

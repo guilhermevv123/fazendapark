@@ -184,10 +184,12 @@ main .grid > *, .card { min-width: 0; }
            ring-1 ring-inset ring-ink-200 transition-colors hover:bg-ink-50 sm:px-3 sm:py-1.5
            disabled:pointer-events-none disabled:opacity-[0.55];
   }
+  /* hover próprio: sem ele o hover:bg-ink-50 do .chip vencia e, no toque (hover gruda na
+     maquininha), o selecionado ficava claro com texto branco — ilegível (14/12/2026) */
   .chip-ativo {
     @apply inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-lg
            bg-pool-700 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm
-           ring-1 ring-inset ring-pool-700 transition-colors sm:px-3 sm:py-1.5
+           ring-1 ring-inset ring-pool-700 transition-colors hover:bg-pool-800 sm:px-3 sm:py-1.5
            disabled:pointer-events-none disabled:opacity-[0.55];
   }
 

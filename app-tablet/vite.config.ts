@@ -37,7 +37,12 @@ export default defineConfig({
   server: {
     fs: { allow: ['..'] },
     // no navegador do PC, `/api` vai pro servidor local do site (porta 3100), sem CORS
-    proxy: { '/api': 'http://localhost:3100', '/comandas/': 'http://localhost:3100' },
+    // `Origin` reescrito pro do site: sem isso o 3100 via "localhost:3200" e recusava toda
+    // mutação ("Origem não autorizada", 14/12/2026). Só vale no `vite dev`, nunca no APK.
+    proxy: {
+      '/api': { target: 'http://localhost:3100', headers: { origin: 'http://localhost:3100' } },
+      '/comandas/': 'http://localhost:3100',
+    },
   },
   build: { outDir: 'dist', emptyOutDir: true },
 })

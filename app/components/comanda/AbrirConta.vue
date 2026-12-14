@@ -123,10 +123,11 @@ async function abrir() {
     </div>
 
     <div v-if="modo === 'ingresso'" class="card space-y-3 p-5">
-      <div class="flex gap-2">
-        <input v-model="codigoIngresso" class="campo flex-1" placeholder="Código do ingresso" autocapitalize="characters" @keydown.enter.prevent="consultar()">
-        <button type="button" class="btn-secundario" :disabled="!codigoIngresso" @click="consultar()">Buscar</button>
-        <button type="button" class="btn-secundario" @click="camera = !camera">{{ camera ? 'Fechar câmera' : 'Ler QR' }}</button>
+      <!-- quebra em 2 linhas na maquininha (360px): o campo ficava com "Código do" cortado -->
+      <div class="flex flex-wrap gap-2">
+        <input v-model="codigoIngresso" class="campo min-w-[12rem] flex-1 basis-full sm:basis-0" placeholder="Código do ingresso" autocapitalize="characters" @keydown.enter.prevent="consultar()">
+        <button type="button" class="btn-secundario flex-1 sm:flex-none" :disabled="!codigoIngresso" @click="consultar()">Buscar</button>
+        <button type="button" class="btn-secundario flex-1 sm:flex-none" @click="camera = !camera">{{ camera ? 'Fechar câmera' : 'Ler QR' }}</button>
       </div>
       <LeitorCamera v-if="camera" @ler="consultar" />
       <div v-if="ingresso" class="space-y-3 rounded-card bg-fundo-cinza p-4">
@@ -172,7 +173,7 @@ async function abrir() {
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
     <div class="flex gap-3">
       <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="emit('voltar')">Voltar</button>
-      <button type="button" data-acao="abrir" class="btn-primario min-h-[56px] flex-[2] text-lg"
+      <button type="button" data-acao="abrir" class="btn-primario min-h-[56px] min-w-0 flex-[2] whitespace-normal text-base leading-tight sm:text-lg"
               :disabled="enviando || !nome || (modo === 'ingresso' ? !ingresso : (faltaManual.length > 0 || (semCodigo ? !gerente : codigo.length !== 4)))"
               @click="abrir">{{ enviando ? 'Abrindo…' : 'Abrir conta nesta pulseira' }}</button>
     </div>

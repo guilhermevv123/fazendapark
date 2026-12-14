@@ -154,7 +154,10 @@ async function varrer() {
   const Nativo = (window as any).BarcodeDetector
   let detector: any = null
   let jsQR: any = null
-  if (Nativo) {
+  // No APK (Capacitor) nunca o nativo: na TSG810 (sem Google Play Services) o WebView DERRUBA o
+  // app inteiro ao criar o BarcodeDetector (crash nativo, sem catch possível; 14/12/2026).
+  const noApk = !!(window as any).Capacitor?.isNativePlatform?.()
+  if (Nativo && !noApk) {
     try { detector = new Nativo({ formats: ['qr_code'] }) } catch { detector = null }
   }
   if (!detector) {

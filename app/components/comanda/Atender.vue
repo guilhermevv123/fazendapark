@@ -28,7 +28,11 @@ import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 
 type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
 const tela = ref<Tela>('inicio')
-watch(tela, (t) => { faixaLarga.value = t === 'cardapio' }, { immediate: true })
+watch(tela, (t) => {
+  faixaLarga.value = t === 'cardapio'
+  // o aviso "abra a conta (botão abaixo)" ficava velho em cima da tela de abrir conta (14/12/2026)
+  if (t === 'abrir') erro.value = ''
+}, { immediate: true })
 onBeforeUnmount(() => { faixaLarga.value = false })
 const erro = ref('')
 const carregando = ref(false)
@@ -566,8 +570,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="text-sm text-ink-600">para ver a conta, lançar pedido ou fechar.</p>
       </div>
       <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
-        <button type="button" data-acao="novo-pedido" class="btn-primario min-h-[64px] text-lg" :class="pontoAtual ? '' : 'opacity-50'" @click="novoPedido">
-          {{ pontoAtual ? '+ Novo pedido' : 'Escolha o local acima para fazer pedido' }}
+        <button type="button" data-acao="novo-pedido" class="btn-primario min-h-[64px] whitespace-normal text-center text-lg" :class="pontoAtual ? '' : 'opacity-50'" @click="novoPedido">
+          {{ pontoAtual ? '+ Novo pedido' : 'Escolha o local acima' }}
         </button>
         <NuxtLink :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
       </div>
@@ -722,16 +726,17 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- LER PULSEIRA (pedido primeiro) -->
     <section v-else-if="tela === 'ler'" class="space-y-4">
-      <div class="card flex flex-col items-center gap-3 p-10 text-center">
-        <div class="flex h-24 w-24 animate-pulse items-center justify-center rounded-full bg-acao-claro text-acao">
-          <svg viewBox="0 0 24 24" class="h-12 w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
+      <!-- em cima do cartão: na tela da maquininha (360x640) embaixo ele sumia da vista (14/12/2026) -->
+      <button v-if="lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
+              class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
+      <div class="card flex flex-col items-center gap-3 p-6 text-center sm:p-10">
+        <div class="flex h-16 w-16 animate-pulse items-center justify-center rounded-full bg-acao-claro text-acao sm:h-24 sm:w-24">
+          <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-12 sm:w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
-        <p class="titulo text-2xl font-bold">Agora encoste a pulseira do cliente</p>
+        <p class="titulo text-xl font-bold sm:text-2xl">Agora encoste a pulseira do cliente</p>
         <p class="text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }} — entra na conta da pulseira</p>
         <p v-if="carregando || enviando" class="titulo animate-pulse text-xl font-bold text-acao">Pulseira lida · lançando…</p>
       </div>
-      <button v-if="lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
-              class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
       <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">Voltar ao pedido</button>
     </section>
 
