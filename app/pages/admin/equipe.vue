@@ -15,7 +15,7 @@ const { data, refresh, pending, error: falha } = await useFetch<any>('/api/admin
 
 const erro = ref('')
 const salvando = ref(false)
-const senhaNaTela = ref<{ nome: string; email: string; senha: string; papel?: string } | null>(null)
+const senhaNaTela = ref<{ nome: string; email: string; senha: string; papel?: string; definitiva?: boolean } | null>(null)
 /** Duas confirmações em dois passos, cada uma com o seu estado: clicar
  *  "Desativar" numa linha não pode deixar "Nova senha" armado na mesma. */
 const confirmando = ref('')
@@ -71,7 +71,7 @@ async function mudarNivel(p: any, nivel: string) {
 }
 
 const novo = reactive({ aberto: false, nome: '', email: '', papel: 'operacao', comanda: '', senha: '' })
-/** "Nova senha" armada: a senha provisória digitada (em branco = o sistema sorteia) */
+/** "Nova senha" armada: a senha que o master digitou e já vale (em branco = o sistema sorteia uma provisória) */
 const senhaDigitada = ref('')
 function abrirNovo() {
   erro.value = ''
@@ -87,7 +87,7 @@ async function criar() {
       body: { nome: novo.nome, email: novo.email, papel: novo.papel, senha: novo.senha.trim() || undefined },
     })
     senhaNaTela.value = { nome: r.usuario.nome, email: r.usuario.email,
-                          senha: r.senhaProvisoria, papel: r.usuario.papel }
+                          senha: r.senhaProvisoria, papel: r.usuario.papel, definitiva: !!novo.senha.trim() }
     // o nível nas comandas vai junto; se falhar, o login já existe e o erro diz pra dar na lista
     if (novo.comanda && r.usuario.papel !== 'master') {
       try {
@@ -111,7 +111,8 @@ async function mudar(p: any, corpo: any) {
   try {
     const r = await $fetch<any>('/api/admin/equipe', { method: 'PATCH', body: { id: p.id, ...corpo } })
     if (r.senhaProvisoria) {
-      senhaNaTela.value = { nome: p.nome, email: p.email, senha: r.senhaProvisoria }
+      senhaNaTela.value = { nome: p.nome, email: p.email, senha: r.senhaProvisoria,
+                            definitiva: typeof corpo.novaSenha === 'string' }
     }
     await refresh()
   } catch (e: any) {
@@ -217,9 +218,12 @@ useHead({ title: 'Equipe' })
     <div v-if="senhaNaTela"
          class="mt-4 rounded-card border-2 border-acao bg-acao-fraco px-5 py-4 entra-bloco">
       <p class="titulo text-base font-semibold text-tinta">
-        Senha provisória de {{ senhaNaTela.nome }} — anote agora
+        {{ senhaNaTela.definitiva ? 'Senha' : 'Senha provisória' }} de {{ senhaNaTela.nome }} — anote agora
       </p>
-      <p class="mt-1 text-sm text-tinta-suave">
+      <p v-if="senhaNaTela.definitiva" class="mt-1 text-sm text-tinta-suave">
+        Esta senha já vale de vez: a pessoa entra com ela, sem precisar trocar.
+      </p>
+      <p v-else class="mt-1 text-sm text-tinta-suave">
         Entregue esta senha. No primeiro acesso a pessoa entra com ela e o sistema pede pra criar
         a própria — a partir daí, esta deixa de valer. Fechando este aviso, só é possível sortear outra.
       </p>
@@ -318,7 +322,7 @@ useHead({ title: 'Equipe' })
                 <!-- Na linha "você" fica travado: sortear a própria senha derrubava
                      a sessão de quem clicou. A própria se troca no menu da conta. -->
                 <input v-if="confirmandoSenha === p.id" v-model="senhaDigitada" class="campo inline-block w-36 py-1.5 text-sm"
-                       placeholder="ex.: 1234 ou vazio" aria-label="Senha provisória (vazio: o sistema sorteia)" autocomplete="off"
+                       placeholder="ex.: 1234 ou vazio" aria-label="Nova senha (vazio: o sistema sorteia uma provisória)" autocomplete="off"
                        data-parte="senha-provisoria" @keydown.enter.prevent="pedirNovaSenha(p)">
                 <button type="button" class="min-h-[40px] px-2 text-sm disabled:opacity-30"
                         data-acao="nova-senha"
@@ -392,11 +396,11 @@ useHead({ title: 'Equipe' })
             </select>
           </div>
           <div>
-            <label class="rotulo" for="senha-provisoria">Senha provisória</label>
-            <input id="senha-provisoria" v-model="novo.senha" class="campo" placeholder="Ex.: 1234 (em branco: o sistema sorteia)" autocomplete="off">
+            <label class="rotulo" for="senha-provisoria">Senha</label>
+            <input id="senha-provisoria" v-model="novo.senha" class="campo" placeholder="Ex.: 1234 (em branco: o sistema sorteia uma provisória)" autocomplete="off">
           </div>
           <p class="rounded-card bg-fundo-cinza px-3 py-2 text-xs text-tinta-suave">
-            No primeiro acesso a pessoa entra com essa senha e o sistema obriga a criar a própria.
+            A senha que você digitar já vale de vez. Em branco, o sistema sorteia uma provisória e a pessoa cria a própria no primeiro acesso.
           </p>
         </div>
         <template #acoes>

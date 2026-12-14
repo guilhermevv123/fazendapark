@@ -189,6 +189,24 @@ describe('Nova senha na equipe', () => {
     expect((await deNovo.json()).trocarSenha).toBe(false)
   }, PRAZO)
 
+  it('senha digitada pelo master (14/12) já vale de vez: entra sem pedir troca', async (ctx) => {
+    seForaDoArPula(ctx, sonda)
+    const master = await entrar(PESSOAS.master.email)
+    const criado = await q1<any>(`SELECT id FROM users WHERE email = $1`, [EMAIL_CRIADO])
+    expect(criado, 'o caso de criar acesso não rodou antes').toBeTruthy()
+    const ESCOLHIDA = `zzqa-escolhida-${marca}`
+    const r = await bater(master, '/api/admin/equipe', 'PATCH', { id: criado.id, novaSenha: ESCOLHIDA })
+    expect(r.status, r.msg).toBe(200)
+    const login = await fetch(`${BASE}/api/auth/entrar`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: EMAIL_CRIADO, senha: ESCOLHIDA }),
+    })
+    expect(login.status).toBe(200)
+    expect((await login.json()).trocarSenha).toBe(false)
+    const lista = await bater(master, '/api/admin/equipe')
+    expect(lista.json.pessoas.find((x: any) => x.id === criado.id)?.senhaProvisoria).toBe(false)
+  }, PRAZO)
+
   it('renomear alguém com espaços é recusado', async (ctx) => {
     seForaDoArPula(ctx, sonda)
     const cookie = await entrar(PESSOAS.master.email)

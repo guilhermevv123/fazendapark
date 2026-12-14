@@ -98,13 +98,13 @@ const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido,
     <div v-if="souDono" class="card space-y-3 p-5" data-parte="criar-login">
       <div>
         <p class="titulo-bloco">Criar login de funcionário</p>
-        <p class="text-sm text-ink-700">O funcionário entra no <b>app do tablet</b> com este e-mail e esta senha provisória (pode ser simples, tipo 1234). No primeiro acesso ele cria a senha dele.</p>
+        <p class="text-sm text-ink-700">O funcionário entra no <b>app do tablet</b> com este e-mail e esta senha (pode ser simples, tipo 1234).</p>
       </div>
       <form class="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto_auto]" @submit.prevent="criarLogin">
         <input v-model="novo.nome" class="campo" placeholder="Nome (ex.: João do bar)" maxlength="120" aria-label="Nome do funcionário">
         <input v-model="novo.email" type="email" class="campo" placeholder="E-mail do funcionário" autocapitalize="none" spellcheck="false" aria-label="E-mail do funcionário">
         <div class="relative">
-          <input v-model="novo.senha" :type="verSenha ? 'text' : 'password'" class="campo pr-16" placeholder="Senha provisória (ex.: 1234)" autocomplete="new-password" aria-label="Senha do funcionário">
+          <input v-model="novo.senha" :type="verSenha ? 'text' : 'password'" class="campo pr-16" placeholder="Senha (ex.: 1234)" autocomplete="new-password" aria-label="Senha do funcionário">
           <button type="button" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-acao" @click="verSenha = !verSenha">{{ verSenha ? 'Esconder' : 'Ver' }}</button>
         </div>
         <select v-model="novo.nivel" class="campo w-auto" aria-label="Nível nas comandas">
@@ -126,7 +126,7 @@ const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido,
       </form>
       <div v-if="criado" class="space-y-2 rounded-card border-l-4 border-l-acao bg-acao-fraco p-4" data-parte="login-criado">
         <p class="font-semibold text-ink-900">Login de {{ criado.nome }} criado</p>
-        <p class="text-sm text-ink-700">Ele já pode entrar no app do tablet com <b class="font-mono">{{ criado.email }}</b> e a senha que você escolheu. No primeiro acesso o app pede pra ele criar a dele.</p>
+        <p class="text-sm text-ink-700">Ele já pode entrar no app do tablet com <b class="font-mono">{{ criado.email }}</b> e a senha que você escolheu.</p>
         <button type="button" class="text-sm font-semibold text-ink-600 hover:text-ink-900" @click="criado = null">Fechar</button>
       </div>
     </div>

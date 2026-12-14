@@ -57,8 +57,8 @@ const Entrada = z.object({
   nome: z.string().trim().min(2).max(120).optional(),
   papel: z.enum(PAPEIS as [string, ...string[]]).optional(),
   ativo: z.boolean().optional(),
-  // true = sorteia; texto = a senha provisória que o master digitou (ex.: 1234). Nos dois casos a
-  // pessoa cria a própria no próximo login.
+  // true = sorteia uma provisória (a pessoa cria a própria no próximo login); texto = a senha que
+  // o master digitou (ex.: 1234), que já vale de vez.
   novaSenha: z.union([z.literal(true), z.string().trim().min(4, 'mínimo de 4 caracteres (ex.: 1234)').max(64)]).optional(),
 })
 
@@ -163,8 +163,10 @@ export default defineEventHandler(async (event) => {
       senha = typeof d.novaSenha === 'string' ? d.novaSenha : sortearSenha()
       par.push(await bcrypt.hash(senha, 10))
       set.push(`password_hash = $${par.length}`)
-      // a sorteada é provisória: no próximo login a pessoa escolhe a dela (045)
-      set.push('senha_provisoria = true')
+      // Sorteada = provisória (no próximo login a pessoa escolhe a dela, 045). Digitada pelo
+      // master = DEFINITIVA (pedido do dono 14/12/2026): login dividido, como o da portaria nas
+      // maquininhas, não pode exigir troca no 1º acesso de cada aparelho.
+      set.push(`senha_provisoria = ${typeof d.novaSenha === 'string' ? 'false' : 'true'}`)
       depois.senhaTrocada = true
     }
 
