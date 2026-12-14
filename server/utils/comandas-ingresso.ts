@@ -17,7 +17,7 @@ export async function acharIngresso(orgId: string, corpo: { qr?: string; codigo?
   if (!codigo) recusa('Leia o QR do ingresso ou digite o código dele.', 'sem_codigo')
 
   const t = await q1<any>(
-    `SELECT t.id, t.code, t.status, t.holder_name, t.order_id, t.event_id, e.name AS evento,
+    `SELECT t.id, t.code, t.status, t.holder_name, t.holder_email, t.holder_document, t.is_courtesy, t.order_id, t.event_id, e.name AS evento,
             o.status AS pedido_status, o.code AS pedido_codigo, o.customer_id,
             cu.name AS comprador, cu.phone AS telefone, cu.email, cu.document,
             (SELECT COUNT(*) FROM tickets t2 WHERE t2.order_id = t.order_id) AS no_pedido,
@@ -35,8 +35,14 @@ export async function acharIngresso(orgId: string, corpo: { qr?: string; codigo?
   if (t.order_id && !['pago', 'estornado_parcial'].includes(t.pedido_status)) {
     recusa('O pedido deste ingresso não está pago. Abra a conta à mão, com o código no WhatsApp.', 'pedido_nao_pago')
   }
+  // cortesia (e venda de balcão sem cadastro) não tem comprador: quem responde é o titular do ingresso
+  if (!t.comprador && t.holder_name) {
+    t.comprador = t.holder_name
+    t.email = t.email ?? t.holder_email
+    t.document = t.document ?? t.holder_document
+  }
   if (!t.comprador) {
-    recusa('Este ingresso não tem comprador cadastrado (cortesia ou balcão). Abra a conta à mão.', 'sem_comprador')
+    recusa('Este ingresso não tem nome cadastrado. Abra a conta à mão.', 'sem_comprador')
   }
 
   const aberta = await q1<any>(
