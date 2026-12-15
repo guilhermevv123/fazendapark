@@ -18,7 +18,6 @@ import ComandaPagar from '~/components/comanda/Pagar.vue'
 import ComandaHoje from '~/components/comanda/Hoje.vue'
 import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
-import Leitor from './Leitor.vue'
 import Historico from './Historico.vue'
 import { nfc } from './nfc'
 
@@ -154,8 +153,11 @@ const modoAtender = computed(() => aba.value === 'abrir' ? 'abrir' : nivelId.val
 const tituloDaAba = computed(() => OPCOES[aba.value]?.nome ?? '')
 // o cabeçalho acompanha a largura da tela de baixo (o cardápio é largo), pra ficar alinhado
 const coluna = computed(() => aba.value === 'pedido' && faixaLarga.value ? 'max-w-6xl' : 'max-w-4xl')
-/** tela "Leitor" (testar pulseira / acertar o NFC do tablet), no lugar do atendimento */
-const vendoLeitor = ref(false)
+/*
+ * Sem botão "Leitor" no topo (pedido do dono, 15/12/2026): a maquininha é interna e fixa numa
+ * função. Só sobra o aviso vermelho quando o NFC do aparelho está desligado.
+ */
+const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
 </script>
 
 <template>
@@ -232,23 +234,20 @@ const vendoLeitor = ref(false)
       <header class="sticky top-0 z-30 border-b border-linha bg-white/95 backdrop-blur">
         <div class="mx-auto flex items-center justify-between gap-2 px-3 py-2" :class="coluna">
           <div class="flex min-w-0 items-center gap-2">
-            <RouterLink v-if="aba !== 'menu' || vendoLeitor" :to="{ query: {} }" data-acao="menu"
-                        class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm" @click="vendoLeitor = false">
+            <RouterLink v-if="aba !== 'menu'" :to="{ query: {} }" data-acao="menu"
+                        class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm">
               <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
               Menu
             </RouterLink>
             <LogoMarca v-else class="h-7 shrink-0" />
-            <span class="truncate text-base font-semibold text-ink-900">{{ vendoLeitor ? 'Leitor' : aba === 'menu' ? 'Comandas' : tituloDaAba }}</span>
+            <span class="truncate text-base font-semibold text-ink-900">{{ aba === 'menu' ? 'Comandas' : tituloDaAba }}</span>
           </div>
-          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3 text-sm" data-acao="leitor"
-                  :class="nfc.existe.value && !nfc.ligado.value ? 'ring-danger-600 text-danger-600' : ''"
-                  @click="vendoLeitor = !vendoLeitor">{{ nfc.existe.value && !nfc.ligado.value ? 'NFC desligado' : 'Leitor' }}</button>
+          <span v-if="nfcDesligado" class="shrink-0 rounded-md border border-danger-600 px-2 py-1 text-sm font-semibold text-danger-600">NFC desligado</span>
         </div>
       </header>
 
       <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
-        <Leitor v-if="vendoLeitor" @fechar="vendoLeitor = false" />
-        <ComandaSituacao v-else discreta>
+        <ComandaSituacao discreta>
           <!-- MENU -->
           <section v-if="aba === 'menu'" class="space-y-4" data-tela="menu">
             <div class="card flex items-center gap-3 px-4 py-3">
