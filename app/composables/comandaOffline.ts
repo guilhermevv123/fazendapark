@@ -65,6 +65,18 @@ export function aparelho(): string {
   return a
 }
 
+/**
+ * O segredo da maquininha pareada (062, sem login). Ela recebe no cadastro e manda em toda
+ * chamada (`x-maquininha`); quem diz o que ela pode fazer é o gerente, no painel.
+ */
+const CHAVE_MAQUININHA = 'cp_maquininha_segredo'
+export function segredoDaMaquininha(): string {
+  try { return localStorage.getItem(CHAVE_MAQUININHA) ?? '' } catch { return '' }
+}
+export function guardarSegredoDaMaquininha(segredo: string | null) {
+  try { segredo ? localStorage.setItem(CHAVE_MAQUININHA, segredo) : localStorage.removeItem(CHAVE_MAQUININHA) } catch { /* sem storage */ }
+}
+
 export function novoIdLocal(): string {
   const r = crypto?.getRandomValues ? Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => b.toString(16).padStart(2, '0')).join('') : Math.random().toString(16).slice(2, 14)
   return `${aparelho()}-${Date.now().toString(36)}-${r}`
@@ -101,6 +113,7 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
       'x-aparelho': aparelho(),
       // o app do tablet tem sessão longa (1 ano, ver `server/utils/sessao.ts`)
       ...(noAppDoTablet.value ? { 'x-app-comandas': 'tablet' } : {}),
+      ...(noAppDoTablet.value && segredoDaMaquininha() ? { 'x-maquininha': segredoDaMaquininha() } : {}),
       ...(opcoes.headers ?? {}),
     },
   }) as Promise<T>

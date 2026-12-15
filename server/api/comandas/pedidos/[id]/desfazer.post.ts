@@ -19,7 +19,9 @@ export default defineEventHandler(async (event) => {
       `SELECT l.*, c.situacao, c.numero FROM comanda_lancamentos l JOIN comandas c ON c.id = l.comanda_id
         WHERE l.org_id = $1 AND (l.id::text = $2 OR l.id_local = $2) FOR UPDATE OF l`, [c.orgId, chave])).rows[0]
     if (!l) recusa('Pedido não encontrado. Se foi feito sem internet, espere ele ser enviado.', 'pedido')
-    const dele = c.linkId ? l.link_id === c.linkId : l.atendente_id === c.usuarioId && !l.link_id
+    // maquininha (062): "dela" é o que saiu deste aparelho — todas gravam o gerente que liberou
+    const dele = c.maquininhaId ? l.aparelho === c.aparelho
+      : c.linkId ? l.link_id === c.linkId : l.atendente_id === c.usuarioId && !l.link_id
     const noPrazo = Date.now() - new Date(l.feito_em).getTime() <= config.minutosParaDesfazer * 60_000
     let liberou = ''
     // conta já fechada (paga, não paga…) só o gerente mexe — mesma regra de `corrigir.post.ts`

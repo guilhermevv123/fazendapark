@@ -68,6 +68,35 @@ async function salvarLocais() {
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
 
+/* ---- maquininhas sem login (062): o gerente digita o código que aparece na tela dela */
+const maquininhas = ref<any[]>([])
+const parear = ref({ codigo: '', nome: '', nivel: 'atendente' })
+const pareando = ref(false)
+async function carregarMaquininhas() {
+  try { maquininhas.value = (await chamar<any>('/api/comandas/gestao/maquininhas')).maquininhas } catch (e) { erro.value = mensagemDoErro(e) }
+}
+onMounted(carregarMaquininhas)
+async function acaoMaquininha(body: Record<string, any>, ok = '') {
+  erro.value = ''
+  try {
+    await chamar('/api/comandas/gestao/maquininhas', { method: 'POST', body })
+    if (ok) aviso.value = ok
+    await carregarMaquininhas()
+    return true
+  } catch (e) { erro.value = mensagemDoErro(e); return false }
+}
+async function liberarMaquininha() {
+  pareando.value = true
+  const p = { ...parear.value }
+  if (await acaoMaquininha({ acao: 'parear', ...p }, `Maquininha ${p.nome.trim()} liberada. Ela abre sozinha em alguns segundos.`)) {
+    parear.value = { codigo: '', nome: '', nivel: p.nivel }
+  }
+  pareando.value = false
+}
+/** a maquininha cujo desligamento está esperando o "sim" (sem confirm nativo) */
+const desligando = ref<string | null>(null)
+const quando = (d: string | null) => d ? new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'nunca'
+
 const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abre conta (QR do ingresso e pulseira)', balcao: 'Balcão — só lança pedido', atendente: 'Atendente — lança pedido, vê conta, desfaz o próprio pedido', caixa: 'Caixa — fecha conta, corrige, troca pulseira', gerente: 'Gerente — tudo, inclusive desconto, perdão e cobrança' }
 </script>
 
@@ -94,6 +123,38 @@ const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abr
       <button type="button" class="btn-primario" @click="salvarConfig">Salvar regras</button>
     </div>
 
+
+    <div class="card space-y-3 p-5" data-parte="maquininhas">
+      <div>
+        <p class="titulo-bloco">Maquininhas</p>
+        <p class="text-sm text-ink-700">A maquininha não tem login. Abra o app nela: aparece um <b>código de 6 números</b>. Digite aqui, dê um nome e escolha a função. Ela abre sozinha e fica assim.</p>
+      </div>
+      <form class="grid gap-2 sm:grid-cols-[150px_1fr_auto_auto]" @submit.prevent="liberarMaquininha">
+        <input v-model="parear.codigo" class="campo font-mono text-lg tracking-[0.15em]" placeholder="000 000" inputmode="numeric" maxlength="7" aria-label="Código da tela da maquininha">
+        <input v-model="parear.nome" class="campo" placeholder="Nome (ex.: Bar da piscina 1)" maxlength="60" aria-label="Nome da maquininha">
+        <select v-model="parear.nivel" class="campo w-auto" aria-label="Função da maquininha">
+          <option v-for="(t, k) in NIVEL" :key="k" :value="k">{{ t.split(' — ')[0] }}</option>
+        </select>
+        <button type="submit" class="btn-primario" :disabled="pareando || parear.codigo.replace(/\D/g, '').length !== 6 || parear.nome.trim().length < 2">{{ pareando ? 'Liberando…' : 'Liberar' }}</button>
+      </form>
+      <p class="text-xs text-ink-600">{{ NIVEL[parear.nivel] }}</p>
+      <ul v-if="maquininhas.length" class="divide-y divide-linha">
+        <li v-for="m in maquininhas" :key="m.id" class="flex flex-wrap items-center justify-between gap-2 py-3" :class="m.ativa ? '' : 'opacity-50'">
+          <span class="min-w-0"><b>{{ m.nome }}</b>
+            <span class="block text-xs text-ink-600">{{ m.modelo || m.aparelho }} · último uso {{ quando(m.ultimoUso) }}<template v-if="!m.ativa"> · desligada</template></span></span>
+          <span v-if="m.ativa" class="flex flex-wrap items-center gap-2">
+            <select :value="m.nivel" class="campo w-auto" aria-label="Função" @change="acaoMaquininha({ acao: 'mudar', id: m.id, nivel: ($event.target as HTMLSelectElement).value }, 'Função mudada.')">
+              <option v-for="(t, k) in NIVEL" :key="k" :value="k">{{ t.split(' — ')[0] }}</option>
+            </select>
+            <template v-if="desligando === m.id">
+              <button type="button" class="btn-erro px-3 py-1.5 text-xs" @click="acaoMaquininha({ acao: 'desligar', id: m.id }, 'Maquininha desligada.'); desligando = null">Sim, desligar</button>
+              <button type="button" class="btn-secundario px-3 py-1.5 text-xs" @click="desligando = null">Não</button>
+            </template>
+            <button v-else type="button" class="text-sm font-semibold text-ink-600 hover:text-danger-700" @click="desligando = m.id">Desligar</button>
+          </span>
+        </li>
+      </ul>
+    </div>
 
     <div v-if="souDono" class="card space-y-3 p-5" data-parte="criar-login">
       <div>

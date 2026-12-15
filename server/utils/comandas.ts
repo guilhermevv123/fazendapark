@@ -59,6 +59,8 @@ export interface ContextoDaComanda {
   aparelho: string | null
   /** entrou pelo link do funcionário (não é usuário do sistema): o id do link */
   linkId?: string | null
+  /** entrou como maquininha pareada (062, sem login): o id dela */
+  maquininhaId?: string | null
   /** os locais de venda em que esta pessoa atende (056); null = todos */
   pontos?: string[] | null
 }

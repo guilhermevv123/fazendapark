@@ -3,15 +3,13 @@
  * O app do tablet das Comandas (055): login e as telas do funcionário (Atender, Pagar e as
  * contas de hoje). Substitui a página `/comanda/<link>` do navegador, que saiu.
  *
- * O login é o MESMO do sistema: o e-mail e a senha que o gerente cria em Configurações →
- * Equipe (`POST /api/auth/entrar`, a sessão de sempre, no cookie). Quem pode usar as comandas,
- * e com que nível, o gerente dá em Comandas → Configurações → Equipe e regras; sem isso o
- * porteiro (`server/middleware/04.comandas.ts`) recusa e o app diz o porquê.
+ * Sem login (062, 15/12/2026): a maquininha se pareia com o código que mostra na tela, e o
+ * gerente escolhe a função dela no painel (Comandas → Configurações → Equipe e regras →
+ * Maquininhas). O porteiro (`server/middleware/04.comandas.ts`) reconhece pelo segredo dela.
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { aparelho, chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online, pendentes } from '~/composables/comandaOffline'
-import CriarSenha from '~/components/CriarSenha.vue'
+import { aparelho, chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -26,14 +24,18 @@ noAppDoTablet.value = true
 const route = useRoute()
 const router = useRouter()
 
-/* ------------------------------------------------------------------ login */
-const CHAVE_EMAIL = 'cp_comanda_email'
-function lerEmail() { try { return localStorage.getItem(CHAVE_EMAIL) ?? '' } catch { return '' } }
+/* ------------------------------------------------------------------ maquininha sem login (062) */
+/*
+ * Sem tela de entrar (pedido do dono, 15/12/2026: "é maquininha, não precisa ter login"). Na
+ * primeira vez o app se cadastra sozinho e mostra um código de 6 números; o gerente digita esse
+ * código no painel (Comandas → Configurações → Equipe e regras → Maquininhas), dá o nome e a
+ * função, e a maquininha entra sozinha em segundos. Daí em diante abre direto, para sempre.
+ * Desligada no painel, volta a mostrar um código novo.
+ */
 /**
- * Marca de "tem alguém entrado neste tablet" (01/12). Abrindo o app SEM internet não dá pra
- * perguntar ao servidor se a sessão vale; com esta marca e a cópia guardada, o tablet entra
- * direto e atende pela cópia (os pedidos vão pra fila). Sai com o "Sair" ou quando o servidor
- * recusar a sessão — aí ninguém entra sem internet com a cópia de outra pessoa.
+ * Marca de "esta maquininha já atendia" (01/12). Abrindo o app SEM internet não dá pra perguntar
+ * ao servidor; com esta marca e a cópia guardada ela entra direto e atende pela cópia (os pedidos
+ * vão pra fila). Sai quando o servidor recusar a maquininha.
  */
 const CHAVE_DENTRO = 'cp_comanda_dentro'
 function marcarDentro(sim: boolean) {
@@ -41,86 +43,107 @@ function marcarDentro(sim: boolean) {
 }
 function estavaDentro() { try { return localStorage.getItem(CHAVE_DENTRO) === '1' } catch { return false } }
 
-/** 'conferindo': abrindo o app, vendo se a sessão do sistema ainda vale */
-const etapa = ref<'conferindo' | 'login' | 'senha_nova' | 'dentro'>('conferindo')
-const email = ref(lerEmail())
-const senha = ref('')
-/** o olhinho: mostra a senha enquanto digita (pedido do dono, 08/12) */
-const verSenha = ref(false)
-const senhaProvisoria = ref('')
+/** 'conferindo': abrindo o app; 'pareando': mostrando o código, esperando o gerente liberar */
+const etapa = ref<'conferindo' | 'pareando' | 'dentro'>('conferindo')
+const codigoDePareamento = ref('')
 const erro = ref('')
-const entrando = ref(false)
 const quem = ref('')
-const NIVEL: Record<string, string> = { abertura: 'Abertura de conta', balcao: 'Balcão', atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente' }
-const nivel = ref('')
 /** a chave do nível (abertura, balcao, atendente…): decide os botões do menu */
 const nivelId = ref('')
+let laco: ReturnType<typeof setTimeout> | undefined
 
-/** Com a sessão do sistema aberta, confere o acesso às comandas e entra. */
+const statusDe = (e: any) => Number(e?.statusCode ?? e?.status ?? e?.response?.status ?? 0)
+const codigoDe = (e: any) => String(e?.data?.data?.codigo ?? '')
+
+function entrar(eu: any) {
+  quem.value = eu?.nome ?? ''
+  nivelId.value = eu?.nivel ?? ''
+  erro.value = ''
+  codigoDePareamento.value = ''
+  marcarDentro(true)
+  etapa.value = 'dentro'
+}
+
+/** A maquininha se apresenta ao sistema e mostra o código que o gerente vai digitar. */
+async function cadastrar() {
+  clearTimeout(laco)
+  try {
+    const r = await chamar<{ segredo: string; codigo: string }>('/api/comandas/maquininha/cadastro', {
+      method: 'POST', body: { aparelho: aparelho(), modelo: navigator.userAgent.match(/;\s*([^;)]+)\sBuild/)?.[1] ?? null },
+    })
+    guardarSegredoDaMaquininha(r.segredo)
+    codigoDePareamento.value = r.codigo
+    erro.value = ''
+    etapa.value = 'pareando'
+    laco = setTimeout(perguntarSeLiberou, 4000)
+  } catch (e: any) {
+    etapa.value = 'pareando'
+    erro.value = ehFaltaDeRede(e)
+      ? 'Sem internet. Ligue o Wi-Fi da maquininha; ela tenta de novo sozinha.'
+      : mensagemDoErro(e, 'Não consegui preparar a maquininha agora. Ela tenta de novo sozinha.')
+    laco = setTimeout(cadastrar, 8000)
+  }
+}
+
+/** Enquanto mostra o código: pergunta de tempos em tempos se o gerente já liberou. */
+async function perguntarSeLiberou() {
+  clearTimeout(laco)
+  try {
+    const r = await chamar<any>('/api/comandas/maquininha')
+    erro.value = ''
+    if (r.liberada) return abrirComandas()
+    codigoDePareamento.value = r.codigo
+  } catch (e: any) {
+    if (statusDe(e) === 401) { guardarSegredoDaMaquininha(null); return cadastrar() }
+    erro.value = ehFaltaDeRede(e) ? 'Sem internet. Ligue o Wi-Fi da maquininha; ela tenta de novo sozinha.' : mensagemDoErro(e, 'Não consegui falar com o sistema. Tentando de novo…')
+  }
+  laco = setTimeout(perguntarSeLiberou, 4000)
+}
+
+/** Abre as comandas com o segredo desta maquininha (ou o cadastro, se ela ainda não tem). */
 async function abrirComandas() {
+  clearTimeout(laco)
+  if (!segredoDaMaquininha()) return cadastrar()
   try {
     const e = await chamar<any>('/api/comandas/estado')
-    quem.value = e.eu?.nome ?? ''
-    nivel.value = NIVEL[e.eu?.nivel] ?? ''
-    nivelId.value = e.eu?.nivel ?? ''
-    erro.value = ''
-    marcarDentro(true)
-    etapa.value = 'dentro'
+    entrar(e.eu)
   } catch (e: any) {
-    const status = Number(e?.statusCode ?? e?.status ?? e?.response?.status ?? 0)
-    // sem internet, com alguém já entrado e a cópia guardada: entra e atende pela cópia
+    const status = statusDe(e)
+    // sem internet, já tendo atendido antes e com a cópia guardada: entra e atende pela cópia
     const copia = ehFaltaDeRede(e) && estavaDentro() ? estadoGuardado() : null
     if (copia) {
       estado.value = copia
       online.value = false
-      quem.value = copia.eu?.nome ?? ''
-      nivel.value = NIVEL[copia.eu?.nivel] ?? ''
-      nivelId.value = copia.eu?.nivel ?? ''
-      erro.value = ''
-      etapa.value = 'dentro'
+      entrar(copia.eu)
       return
     }
-    if (status === 401 || status === 403) marcarDentro(false)
-    etapa.value = 'login'
-    // 401 ao abrir o app = não tem sessão ainda: só mostra o login, sem erro
-    if (status !== 401) erro.value = mensagemDoErro(e, 'Não consegui abrir as comandas agora. Veja a internet e tente de novo.')
+    if (status === 401) { marcarDentro(false); guardarSegredoDaMaquininha(null); return cadastrar() }
+    if (status === 403 && codigoDe(e) === 'maquininha_aguardando') {
+      marcarDentro(false)
+      codigoDePareamento.value = String(e?.data?.data?.numero ?? '')
+      erro.value = ''
+      etapa.value = 'pareando'
+      laco = setTimeout(perguntarSeLiberou, 4000)
+      return
+    }
+    // comandas desligadas, falta de rede sem cópia…: mostra o motivo e tenta de novo
+    etapa.value = 'pareando'
+    erro.value = mensagemDoErro(e, 'Não consegui abrir as comandas agora. Veja a internet; a maquininha tenta de novo sozinha.')
+    laco = setTimeout(abrirComandas, 8000)
   }
 }
 
-async function entrar() {
-  if (entrando.value) return
-  erro.value = ''
-  entrando.value = true
-  try {
-    const r = await $fetch<any>('/api/auth/entrar', { method: 'POST', headers: { 'x-app-comandas': 'tablet' }, body: { email: email.value.trim(), senha: senha.value } })
-    try { localStorage.setItem(CHAVE_EMAIL, email.value.trim()) } catch { /* sem storage */ }
-    if (r?.trocarSenha) {
-      // primeira entrada com a senha que o gerente sorteou: cria a própria antes de usar
-      senhaProvisoria.value = senha.value
-      quem.value = r.usuario?.nome ?? ''
-      etapa.value = 'senha_nova'
-    } else {
-      await abrirComandas()
-    }
-  } catch (e: any) {
-    erro.value = mensagemDoErro(e, 'Não consegui entrar agora. Veja a internet e tente de novo.')
-  } finally {
-    senha.value = ''
-    entrando.value = false
-  }
-}
+// o gerente mudou a função da maquininha no painel: o menu acompanha na próxima sincronia
+watch(() => estado.value?.eu?.nivel, (n) => { if (n && etapa.value === 'dentro') nivelId.value = n })
 
 /*
- * Sem botão "Sair" (pedido do dono, 15/12/2026): cada maquininha fica entrada para sempre num
- * acesso e numa função. Para trocar, o gerente tira o acesso no painel (Comandas → Equipe e
- * regras); o servidor recusa e o app volta sozinho pro login (`recusado`).
+ * Sem botão "Sair" (pedido do dono, 15/12/2026). Se o servidor recusar a maquininha no meio do
+ * turno (desligada no painel), ela volta sozinha a mostrar um código novo.
  */
-// o servidor recusou no meio do turno (sessão vencida, acesso tirado): volta pro login
 function recusado() {
   marcarDentro(false)
   quem.value = ''
-  etapa.value = 'login'
-  erro.value = 'Sua entrada venceu. Entre de novo com o seu e-mail e senha.'
+  abrirComandas()
 }
 
 /*
@@ -146,6 +169,7 @@ onMounted(() => {
   abrirComandas()
 })
 onBeforeUnmount(() => {
+  clearTimeout(laco)
   window.removeEventListener('comanda:sair', recusado)
   window.removeEventListener('voltarAndroid', voltarAndroid)
 })
@@ -220,7 +244,7 @@ watch(() => nfc.recusado.value, (em) => {
 
 <template>
   <div class="min-h-screen bg-fundo-cinza" style="padding-top: env(safe-area-inset-top)">
-    <!-- LOGIN: o mesmo desenho do /entrar do site (o roxo da logo de um lado, o formulário do outro) -->
+    <!-- PAREAMENTO: o mesmo desenho do /entrar do site (o roxo da logo de um lado, o código do outro) -->
     <div v-if="etapa !== 'dentro'" class="grid min-h-screen bg-white lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
       <aside class="relative isolate hidden overflow-hidden bg-grape-950 lg:block">
         <div aria-hidden="true"
@@ -247,42 +271,19 @@ watch(() => nfc.recusado.value, (em) => {
         <div class="mx-auto flex w-full max-w-[400px] flex-1 flex-col justify-center py-10">
       <div v-if="etapa === 'conferindo'" class="py-10 text-center text-ink-600">Abrindo…</div>
 
-      <CriarSenha v-else-if="etapa === 'senha_nova'" :provisoria="senhaProvisoria" :nome="quem"
-                  class="animate-rise-in" @pronto="abrirComandas" />
-
-      <form v-else class="grid animate-rise-in gap-5" data-tela="login" @submit.prevent="entrar">
+      <section v-else class="grid animate-rise-in gap-5 text-center" data-tela="pareamento">
         <div>
-          <h1 class="titulo text-[30px] font-semibold tracking-[-0.02em] text-ink-900">Entrar</h1>
-          <p class="mt-1 text-[15px] text-ink-600">Use o e-mail e a senha do seu acesso de equipe.</p>
+          <h1 class="titulo text-[28px] font-semibold tracking-[-0.02em] text-ink-900">Liberar esta maquininha</h1>
+          <p class="mt-2 text-[15px] leading-6 text-ink-600">
+            No painel, abra <b>Comandas → Configurações → Equipe e regras</b>, toque em <b>Adicionar maquininha</b> e digite o código:
+          </p>
         </div>
-
-        <p v-if="erro" class="faixa-erro" role="alert">{{ erro }}</p>
-
-        <div>
-          <label for="email" class="rotulo">E-mail</label>
-          <input id="email" v-model="email" type="email" autocomplete="username" required
-                 inputmode="email" autocapitalize="none" spellcheck="false"
-                 class="campo min-h-[52px] text-base" placeholder="voce@conquistapark.com.br">
-        </div>
-        <div>
-          <label for="senha" class="rotulo">Senha</label>
-          <div class="relative">
-          <input id="senha" v-model="senha" :type="verSenha ? 'text' : 'password'" autocomplete="current-password" required
-                 autocapitalize="none" spellcheck="false" class="campo min-h-[52px] text-base pr-14">
-          <button type="button" class="absolute inset-y-0 right-0 flex w-14 items-center justify-center text-ink-600"
-                  data-acao="ver-senha" :aria-label="verSenha ? 'Esconder a senha' : 'Mostrar a senha'" :aria-pressed="verSenha"
-                  @click="verSenha = !verSenha">
-            <svg v-if="!verSenha" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-            <svg v-else width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10.4 10.4 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.1-5.9M9.9 5.2A9.1 9.1 0 0 1 12 5c6.5 0 10 7 10 7a18.6 18.6 0 0 1-2.2 3.2M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></svg>
-          </button>
-        </div>
-        </div>
-
-        <button type="submit" class="btn-primario min-h-[56px] text-lg" :disabled="entrando || !email.trim() || !senha">
-          {{ entrando ? 'Entrando…' : 'Entrar' }}
-        </button>
-        <p class="text-[13px] text-ink-600">Não tem acesso ou esqueceu a senha? Fale com o gerente.</p>
-      </form>
+        <p v-if="codigoDePareamento" class="titulo rounded-lg border-2 border-acao bg-acao-claro py-5 text-[52px] font-bold tracking-[0.18em] text-ink-900" data-parte="codigo">
+          {{ codigoDePareamento.slice(0, 3) }} {{ codigoDePareamento.slice(3) }}
+        </p>
+        <p v-if="erro" class="faixa-erro text-left" role="alert">{{ erro }}</p>
+        <p v-else class="text-[14px] text-ink-600">Assim que o gerente liberar, ela abre sozinha. Não precisa de login.</p>
+      </section>
         </div>
       </main>
     </div>

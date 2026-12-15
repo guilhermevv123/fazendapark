@@ -30,9 +30,74 @@ const ROTAS_DO_LINK: [string, RegExp][] = [
   ['POST', /^\/api\/comandas\/conta\/[^/]+\/(pagar|corrigir)$/],
 ]
 
+/**
+ * O que a MAQUININHA pareada (062, sem login) pode chamar: as telas do app — atender, abrir
+ * conta, pedido, receber, contas de hoje e o histórico dela. Configuração, equipe, cardápio
+ * (gravar), relatórios e o pareamento de outras maquininhas ficam de fora mesmo com nível
+ * gerente: isso é do painel, com login de gente.
+ */
+const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
+  ...ROTAS_DO_LINK,
+  ['GET', /^\/api\/comandas\/cardapio$/],
+  ['GET', /^\/api\/comandas\/historico$/],
+  ['POST', /^\/api\/comandas\/ingresso$/],
+  ['POST', /^\/api\/comandas\/codigo$/],
+  ['POST', /^\/api\/comandas\/conta\/[^/]+\/cobrar$/],
+]
+
+/** O app se cadastra sem nada (ainda não tem segredo): a rota cuida do resto. */
+const CADASTRO_DA_MAQUININHA = '/api/comandas/maquininha/cadastro'
+/** O app pergunta "já fui liberada?" com o segredo, mesmo antes de ter função. */
+const SITUACAO_DA_MAQUININHA = '/api/comandas/maquininha'
+
 export default defineEventHandler(async (event) => {
   const caminho = caminhoDaRota(event)
   if (!caminho.startsWith('/api/comandas')) return
+
+  if (caminho === CADASTRO_DA_MAQUININHA && event.method === 'POST') return
+
+  // Maquininha pareada (062): entra pelo segredo que ela guarda, sem login de ninguém.
+  const segredoDaMaquininha = String(getRequestHeader(event, 'x-maquininha') ?? '').trim()
+  if (segredoDaMaquininha) {
+    if (event.method !== 'GET' && event.method !== 'HEAD' && mutacaoDeOutroSite(event)) {
+      throw createError({ statusCode: 403, statusMessage: 'Origem não autorizada' })
+    }
+    const m = await q1<any>(
+      `SELECT id, org_id, aparelho, codigo, nome, nivel, liberada_por, ultimo_uso_em
+         FROM comanda_maquininhas WHERE token_hash = $1 AND desativada_em IS NULL`, [hashDoLink(segredoDaMaquininha)])
+    if (!m) {
+      throw createError({ statusCode: 401, statusMessage: 'Esta maquininha foi desligada no painel. Ela vai pedir um código novo.', data: { codigo: 'maquininha' } })
+    }
+    if (caminho === SITUACAO_DA_MAQUININHA && event.method === 'GET') {
+      ;(event.context as any).maquininha = m
+      return
+    }
+    if (!m.nivel) {
+      throw createError({ statusCode: 403, statusMessage: 'Esta maquininha ainda não foi liberada pelo gerente.', data: { codigo: 'maquininha_aguardando', numero: m.codigo } })
+    }
+    if (!ROTAS_DA_MAQUININHA.some(([met, r]) => met === event.method && r.test(caminho))) {
+      throw createError({ statusCode: 403, statusMessage: 'A maquininha não abre esta parte. Use o painel.' })
+    }
+    const config = await configDaComanda(m.org_id)
+    if (!config.ativo) throw createError({ statusCode: 403, statusMessage: 'As comandas ainda não foram ligadas pelo gerente.' })
+    if (!m.ultimo_uso_em || Date.now() - new Date(m.ultimo_uso_em).getTime() > 60_000) {
+      q1(`UPDATE comanda_maquininhas SET ultimo_uso_em = now() WHERE id = $1 RETURNING id`, [m.id]).catch(() => {})
+    }
+    ;(event.context as any).comanda = {
+      orgId: m.org_id,
+      // as tabelas pedem um usuário: fica quem liberou; QUEM FEZ de fato é a maquininha (aparelho e nome)
+      usuarioId: m.liberada_por,
+      nome: m.nome,
+      email: '',
+      nivel: m.nivel as Nivel,
+      master: false,
+      // o aparelho vem do banco, não do cabeçalho: o histórico "desta maquininha" não se falsifica
+      aparelho: m.aparelho,
+      maquininhaId: m.id,
+      pontos: null,
+    } satisfies ContextoDaComanda
+    return
+  }
 
   // Entrada pelo link do funcionário: não usa a sessão do sistema (o funcionário não tem login).
   const segredo = String(getRequestHeader(event, 'x-comanda-link') ?? '').trim()
