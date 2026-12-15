@@ -287,6 +287,7 @@ watch(() => nfc.recusado.value, (em) => {
         </p>
         <p v-if="erro" class="faixa-erro text-left" role="alert">{{ erro }}</p>
         <p v-else class="text-[14px] text-ink-600">Assim que o gerente liberar, ela abre sozinha. Não precisa de login.</p>
+        <p class="text-xs text-ink-600" data-parte="versao">Versão {{ versaoDasTelas || 'de fábrica' }}</p>
       </section>
         </div>
       </main>
