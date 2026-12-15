@@ -275,7 +275,7 @@ watch(() => nfc.recusado.value, (em) => {
         <div>
           <h1 class="titulo text-[28px] font-semibold tracking-[-0.02em] text-ink-900">Liberar esta maquininha</h1>
           <p class="mt-2 text-[15px] leading-6 text-ink-600">
-            No painel, abra <b>Comandas → Configurações → Equipe e regras</b>, toque em <b>Adicionar maquininha</b> e digite o código:
+            No painel, abra <b>Comandas → Configurações → Equipe e regras</b> e, no quadro <b>Maquininhas</b>, digite o código:
           </p>
         </div>
         <p v-if="codigoDePareamento" class="titulo rounded-lg border-2 border-acao bg-acao-claro py-5 text-[52px] font-bold tracking-[0.18em] text-ink-900" data-parte="codigo">
