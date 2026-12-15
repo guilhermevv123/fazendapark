@@ -61,7 +61,7 @@ const dia = computed(() => {
   return t.charAt(0).toUpperCase() + t.slice(1)
 })
 const hora = computed(() => agora.value.toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' }))
-const NIVEL: Record<string, string> = { atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente' }
+const NIVEL: Record<string, string> = { abertura: 'Abertura de conta', balcao: 'Balcão', atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente' }
 const sincronizouHa = computed(() => {
   if (!ultimaSincronia.value) return ''
   const s = Math.round((agora.value.getTime() - new Date(ultimaSincronia.value).getTime()) / 1000)

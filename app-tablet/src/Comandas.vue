@@ -19,6 +19,7 @@ import ComandaHoje from '~/components/comanda/Hoje.vue'
 import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Leitor from './Leitor.vue'
+import Historico from './Historico.vue'
 import { nfc } from './nfc'
 
 noAppDoTablet.value = true
@@ -49,8 +50,10 @@ const senhaProvisoria = ref('')
 const erro = ref('')
 const entrando = ref(false)
 const quem = ref('')
-const NIVEL: Record<string, string> = { atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente' }
+const NIVEL: Record<string, string> = { abertura: 'Abertura de conta', balcao: 'Balcão', atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente' }
 const nivel = ref('')
+/** a chave do nível (abertura, balcao, atendente…): decide os botões do menu */
+const nivelId = ref('')
 
 /** Com a sessão do sistema aberta, confere o acesso às comandas e entra. */
 async function abrirComandas() {
@@ -58,6 +61,7 @@ async function abrirComandas() {
     const e = await chamar<any>('/api/comandas/estado')
     quem.value = e.eu?.nome ?? ''
     nivel.value = NIVEL[e.eu?.nivel] ?? ''
+    nivelId.value = e.eu?.nivel ?? ''
     erro.value = ''
     marcarDentro(true)
     etapa.value = 'dentro'
@@ -70,6 +74,7 @@ async function abrirComandas() {
       online.value = false
       quem.value = copia.eu?.nome ?? ''
       nivel.value = NIVEL[copia.eu?.nivel] ?? ''
+      nivelId.value = copia.eu?.nivel ?? ''
       erro.value = ''
       etapa.value = 'dentro'
       return
@@ -104,14 +109,11 @@ async function entrar() {
   }
 }
 
-async function sair() {
-  try { await $fetch('/api/auth/sair', { method: 'POST' }) } catch { /* sem rede: a sessão vence sozinha */ }
-  marcarDentro(false)
-  quem.value = ''
-  senhaProvisoria.value = ''
-  erro.value = ''
-  etapa.value = 'login'
-}
+/*
+ * Sem botão "Sair" (pedido do dono, 15/12/2026): cada maquininha fica entrada para sempre num
+ * acesso e numa função. Para trocar, o gerente tira o acesso no painel (Comandas → Equipe e
+ * regras); o servidor recusa e o app volta sozinho pro login (`recusado`).
+ */
 // o servidor recusou no meio do turno (sessão vencida, acesso tirado): volta pro login
 function recusado() {
   marcarDentro(false)
@@ -126,11 +128,32 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.removeEventListener('comanda:sair', recusado))
 
-/* ------------------------------------------------------------------ abas */
-const ABAS = [{ id: 'atender', nome: 'Atender' }, { id: 'pagar', nome: 'Pagar' }, { id: 'hoje', nome: 'Contas de hoje', curto: 'Hoje' }]
-const aba = computed(() => ABAS.find((a) => a.id === route.query.aba)?.id ?? 'atender')
+/* ------------------------------------------------------------------ menu (15/12/2026) */
+/*
+ * O app abre num MENU de botões grandes (como o da Zig): cada maquininha só vê o que o nível
+ * dela faz. Abertura de conta → Abrir conta + Histórico; Balcão → Lançar pedido + Histórico;
+ * atendente, caixa e gerente → tudo. Toda tela tem "Menu" no topo pra voltar.
+ */
+type Opcao = { id: string; nome: string; resumo: string; icone: string }
+const OPCOES: Record<string, Opcao> = {
+  abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Pulseira e QR do ingresso', icone: 'M12 5v14M5 12h14' },
+  pedido: { id: 'pedido', nome: 'Lançar pedido', resumo: 'Cardápio e pulseira', icone: 'M4 6h16M4 12h16M4 18h10' },
+  pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
+  hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+  historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
+}
+const opcoes = computed<Opcao[]>(() => {
+  const ids = nivelId.value === 'abertura' ? ['abrir', 'historico']
+    : nivelId.value === 'balcao' ? ['pedido', 'historico']
+    : ['abrir', 'pedido', 'pagar', 'hoje', 'historico']
+  return ids.map((i) => OPCOES[i])
+})
+const aba = computed(() => opcoes.value.find((o) => o.id === route.query.aba)?.id ?? 'menu')
+/** o modo da tela de atender: abrir conta, só pedido (balcão) ou tudo (atendente pra cima) */
+const modoAtender = computed(() => aba.value === 'abrir' ? 'abrir' : nivelId.value === 'balcao' ? 'pedido' : 'tudo')
+const tituloDaAba = computed(() => OPCOES[aba.value]?.nome ?? '')
 // o cabeçalho acompanha a largura da tela de baixo (o cardápio é largo), pra ficar alinhado
-const coluna = computed(() => aba.value === 'atender' && faixaLarga.value ? 'max-w-6xl' : 'max-w-4xl')
+const coluna = computed(() => aba.value === 'pedido' && faixaLarga.value ? 'max-w-6xl' : 'max-w-4xl')
 /** tela "Leitor" (testar pulseira / acertar o NFC do tablet), no lugar do atendimento */
 const vendoLeitor = ref(false)
 </script>
@@ -207,45 +230,49 @@ const vendoLeitor = ref(false)
     <!-- COMANDAS -->
     <template v-else>
       <header class="sticky top-0 z-30 border-b border-linha bg-white/95 backdrop-blur">
-        <div class="mx-auto px-4" :class="coluna">
-          <div class="flex items-center justify-between gap-3 py-2 sm:py-3">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <LogoMarca class="h-7 shrink-0 sm:h-9" />
-              <span class="hidden h-7 w-px bg-linha sm:block" aria-hidden="true" />
-              <span class="hidden text-sm font-semibold text-ink-700 sm:block">Comandas</span>
-            </div>
-            <!-- tablet: as abas ficam no meio do cabeçalho -->
-            <nav class="hidden rounded-card bg-ink-50 p-1 md:flex" aria-label="Comandas">
-              <RouterLink v-for="a in ABAS" :key="a.id" :to="{ query: a.id === 'atender' ? {} : { aba: a.id } }" @click="vendoLeitor = false"
-                          class="flex min-h-[48px] items-center whitespace-nowrap rounded-card px-6 text-base font-semibold transition"
-                          :class="aba === a.id ? 'bg-white text-acao shadow-sm' : 'text-ink-600 hover:text-ink-900'">{{ a.nome }}</RouterLink>
-            </nav>
-            <div class="flex shrink-0 items-center gap-2">
-              <span class="hidden text-right leading-tight sm:block">
-                <span class="block text-sm font-semibold text-ink-900">{{ quem }}</span>
-                <span class="block text-xs text-ink-600">{{ nivel }}</span>
-              </span>
-              <button type="button" class="btn-secundario min-h-[40px] px-3 text-sm sm:min-h-[44px]" data-acao="leitor"
-                      :class="nfc.existe.value && !nfc.ligado.value ? 'ring-danger-600 text-danger-600' : ''"
-                      @click="vendoLeitor = !vendoLeitor">{{ nfc.existe.value && !nfc.ligado.value ? 'NFC desligado' : 'Leitor' }}</button>
-              <button type="button" class="btn-secundario min-h-[40px] px-3 text-sm sm:min-h-[44px]" @click="sair">Sair</button>
-            </div>
+        <div class="mx-auto flex items-center justify-between gap-2 px-3 py-2" :class="coluna">
+          <div class="flex min-w-0 items-center gap-2">
+            <RouterLink v-if="aba !== 'menu' || vendoLeitor" :to="{ query: {} }" data-acao="menu"
+                        class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm" @click="vendoLeitor = false">
+              <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
+              Menu
+            </RouterLink>
+            <LogoMarca v-else class="h-7 shrink-0" />
+            <span class="truncate text-base font-semibold text-ink-900">{{ vendoLeitor ? 'Leitor' : aba === 'menu' ? 'Comandas' : tituloDaAba }}</span>
           </div>
-          <!-- celular: as abas ganham uma linha só delas -->
-          <nav class="mb-2 grid grid-cols-3 gap-1 rounded-card bg-ink-50 p-1 md:hidden" aria-label="Comandas">
-            <RouterLink v-for="a in ABAS" :key="a.id" :to="{ query: a.id === 'atender' ? {} : { aba: a.id } }" @click="vendoLeitor = false"
-                        class="flex min-h-[40px] items-center justify-center rounded-card text-[15px] font-semibold transition"
-                        :class="aba === a.id ? 'bg-white text-acao shadow-sm' : 'text-ink-600'">{{ a.curto ?? a.nome }}</RouterLink>
-          </nav>
+          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3 text-sm" data-acao="leitor"
+                  :class="nfc.existe.value && !nfc.ligado.value ? 'ring-danger-600 text-danger-600' : ''"
+                  @click="vendoLeitor = !vendoLeitor">{{ nfc.existe.value && !nfc.ligado.value ? 'NFC desligado' : 'Leitor' }}</button>
         </div>
       </header>
 
       <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
         <Leitor v-if="vendoLeitor" @fechar="vendoLeitor = false" />
         <ComandaSituacao v-else discreta>
-          <ComandaAtender v-if="aba === 'atender'" />
+          <!-- MENU -->
+          <section v-if="aba === 'menu'" class="space-y-4" data-tela="menu">
+            <div class="card flex items-center gap-3 px-4 py-3">
+              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-acao-claro text-lg font-bold text-acao">{{ (quem || '?').trim().charAt(0).toUpperCase() }}</div>
+              <div class="min-w-0">
+                <p class="truncate text-base font-semibold text-ink-900">{{ quem }}</p>
+                <p class="text-sm text-ink-600">{{ nivel }}</p>
+              </div>
+            </div>
+            <nav class="grid grid-cols-2 gap-3" aria-label="O que fazer">
+              <RouterLink v-for="o in opcoes" :key="o.id" :to="{ query: { aba: o.id } }" :data-acao="o.id"
+                          class="card flex min-h-[132px] flex-col items-center justify-center gap-2 p-4 text-center transition active:scale-[0.98] active:bg-acao-claro">
+                <span class="flex h-14 w-14 items-center justify-center rounded-full bg-acao-claro text-acao">
+                  <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="o.icone" /></svg>
+                </span>
+                <span class="text-lg font-bold leading-tight text-ink-900">{{ o.nome }}</span>
+                <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
+              </RouterLink>
+            </nav>
+          </section>
+          <ComandaAtender v-else-if="aba === 'abrir' || aba === 'pedido'" :key="aba" :modo="modoAtender" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
-          <ComandaHoje v-else />
+          <ComandaHoje v-else-if="aba === 'hoje'" />
+          <Historico v-else-if="aba === 'historico'" />
         </ComandaSituacao>
       </main>
     </template>

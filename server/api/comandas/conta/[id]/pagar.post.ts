@@ -12,17 +12,14 @@
  * última fecha. `nota` (opcional, até 200 letras) diz no histórico qual parte foi
  * ("Divisão em partes iguais — parte 2 de 4").
  */
-import {
-  configDaComanda, ctx, nivelCobre, reaisTexto, recusa, registrar, resumoDaComanda, soltarPulseiras,
-  SQL_PAGO, SQL_TOTAL,
-} from '../../../../utils/comandas'
+import { configDaComanda, nivelCobre, reaisTexto, recusa, registrar, resumoDaComanda, soltarPulseiras, SQL_PAGO, SQL_TOTAL, exigirFuncao } from '../../../../utils/comandas'
 import { tx } from '../../../../utils/db'
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito'] as const
 const NOME_DA_FORMA: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito' }
 
 export default defineEventHandler(async (event) => {
-  const c = ctx(event)
+  const c = exigirFuncao(event, 'receber')
   const config = await configDaComanda(c.orgId)
   if (!nivelCobre(c.nivel, 'caixa') && !config.atendenteFechaConta) {
     recusa('Fechar conta é no caixa. Peça ao cliente para passar no caixa.', 'so_caixa')

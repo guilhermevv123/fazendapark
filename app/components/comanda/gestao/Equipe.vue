@@ -68,7 +68,7 @@ async function salvarLocais() {
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
 
-const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido, vê conta, desfaz o próprio pedido', caixa: 'Caixa — fecha conta, corrige, troca pulseira', gerente: 'Gerente — tudo, inclusive desconto, perdão e cobrança' }
+const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abre conta (QR do ingresso e pulseira)', balcao: 'Balcão — só lança pedido', atendente: 'Atendente — lança pedido, vê conta, desfaz o próprio pedido', caixa: 'Caixa — fecha conta, corrige, troca pulseira', gerente: 'Gerente — tudo, inclusive desconto, perdão e cobrança' }
 </script>
 
 <template>
@@ -108,6 +108,8 @@ const NIVEL: Record<string, string> = { atendente: 'Atendente — lança pedido,
           <button type="button" class="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-semibold text-acao" @click="verSenha = !verSenha">{{ verSenha ? 'Esconder' : 'Ver' }}</button>
         </div>
         <select v-model="novo.nivel" class="campo w-auto" aria-label="Nível nas comandas">
+          <option value="abertura">Abertura de conta</option>
+          <option value="balcao">Balcão</option>
           <option value="atendente">Atendente</option>
           <option value="caixa">Caixa</option>
           <option value="gerente">Gerente</option>

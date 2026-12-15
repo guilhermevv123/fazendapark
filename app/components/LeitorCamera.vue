@@ -177,8 +177,9 @@ async function varrer() {
 
   const tela = document.createElement('canvas')
   const ctx = tela.getContext('2d', { willReadFrequently: true })
+  let volta = 0
   while (!encerrada) {
-    await new Promise((r) => setTimeout(r, 140))
+    await new Promise((r) => setTimeout(r, detector ? 140 : 60))
     const el = video.value
     // Pausada NÃO pula o quadro: ela ainda precisa renovar o "visto" do QR
     // que está na frente da lente (ver `decidirLeitura`).
@@ -189,11 +190,22 @@ async function varrer() {
       if (detector) {
         texto = (await detector.detect(el))[0]?.rawValue ?? ''
       } else if (ctx) {
-        // 640px de largura bastam pra um QR de ingresso e mantêm o celular frio.
-        const w = Math.min(640, el.videoWidth)
-        tela.width = w
-        tela.height = Math.round(el.videoHeight * (w / el.videoWidth))
-        ctx.drawImage(el, 0, 0, tela.width, tela.height)
+        // Na maquininha (TSG810, 15/12/2026) o quadro inteiro em pé dava 640x1138 e o jsQR
+        // levava quase 1 s por volta: o QR "demorava". Agora 2 de cada 3 voltas olham só o
+        // QUADRADO DO MEIO (onde fica a mira), em 480px — ~4x menos conta; a 3ª olha o quadro
+        // todo (lado maior em 640) pro QR que ficou fora da mira.
+        const vw = el.videoWidth
+        const vh = el.videoHeight
+        if (volta++ % 3 !== 2) {
+          const lado = Math.round(Math.min(vw, vh) * 0.8)
+          tela.width = tela.height = Math.min(480, lado)
+          ctx.drawImage(el, (vw - lado) / 2, (vh - lado) / 2, lado, lado, 0, 0, tela.width, tela.height)
+        } else {
+          const k = Math.min(1, 640 / Math.max(vw, vh))
+          tela.width = Math.round(vw * k)
+          tela.height = Math.round(vh * k)
+          ctx.drawImage(el, 0, 0, tela.width, tela.height)
+        }
         const img = ctx.getImageData(0, 0, tela.width, tela.height)
         texto = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? ''
       }

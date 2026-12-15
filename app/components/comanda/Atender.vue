@@ -26,6 +26,15 @@ import ComandaConta from '~/components/comanda/Conta.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 
 
+/**
+ * `modo` (15/12/2026, maquininha de uma função): 'abrir' só abre conta (encostou pulseira sem
+ * conta → vai direto pra abertura); 'pedido' só lança pedido (sem abrir conta e sem receber).
+ * 'tudo' é o de sempre (atendente, caixa, gerente e o site).
+ */
+const props = withDefaults(defineProps<{ modo?: 'tudo' | 'abrir' | 'pedido' }>(), { modo: 'tudo' })
+const soAbre = computed(() => props.modo === 'abrir')
+const soPedido = computed(() => props.modo === 'pedido')
+
 type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
 const tela = ref<Tela>('inicio')
 watch(tela, (t) => {
@@ -97,7 +106,7 @@ async function aoLer(uid: string) {
     const l = await lerPulseira(uid)
     lida.value = l
     bip(l.tipo === 'em_uso' || ['livre', 'nao_cadastrada'].includes(l.tipo) ? 'ok' : 'erro')
-    tela.value = 'menu'
+    tela.value = soAbre.value && ['livre', 'nao_cadastrada'].includes(l.tipo) && online.value ? 'abrir' : 'menu'
   } catch (e) {
     bip('erro')
     erro.value = mensagemDoErro(e)
@@ -117,7 +126,7 @@ async function lerELancar(uid: string) {
   bip('erro')
   tela.value = 'ler'
   erro.value = ['livre', 'nao_cadastrada'].includes(l.tipo)
-    ? 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.'
+    ? (soPedido.value ? 'Esta pulseira ainda não tem conta. Mande o cliente abrir a conta na entrada.' : 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.')
     : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
 }
 
@@ -483,6 +492,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- INÍCIO -->
     <section v-if="tela === 'inicio'" class="space-y-4">
+      <template v-if="!soAbre">
       <div v-if="pontoAtual && !trocandoLocal" class="card flex items-center justify-between gap-3 px-4 py-3" data-parte="ponto-de-venda">
         <div class="min-w-0">
           <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Atendendo em</p>
@@ -517,6 +527,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p v-if="!estado?.pontos.length" class="mt-3 text-sm text-ink-600">Nenhum local cadastrado. Toque em "Gerenciar locais" para criar.</p>
       </div>
 
+      </template>
       <ModalLateral v-if="gerindoLocais" titulo="Locais de venda" @fechar="gerindoLocais = false">
         <div class="space-y-6">
           <form class="space-y-2" @submit.prevent="criarLocal">
@@ -562,18 +573,18 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </div>
       </ModalLateral>
       <!-- celular (maquininha sem NFC): sem o cartão grande da pulseira; fica só Novo pedido / Pagar conta -->
-      <div class="card hidden flex-col items-center gap-2 px-6 py-8 text-center sm:flex">
+      <div class="card flex-col items-center gap-2 px-6 py-8 text-center" :class="soAbre ? 'flex' : 'hidden sm:flex'">
         <div class="flex h-16 w-16 items-center justify-center rounded-full bg-acao-claro text-acao" :class="carregando ? 'animate-pulse' : ''">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
         <p class="titulo mt-1 text-xl font-bold">Encoste a pulseira no leitor</p>
-        <p class="text-sm text-ink-600">para ver a conta, lançar pedido ou fechar.</p>
+        <p class="text-sm text-ink-600">{{ soAbre ? 'para abrir a conta do cliente (depois, o QR do ingresso).' : soPedido ? 'para lançar o pedido ou ver a conta.' : 'para ver a conta, lançar pedido ou fechar.' }}</p>
       </div>
-      <div class="grid gap-3 sm:grid-cols-[2fr_1fr]">
+      <div v-if="!soAbre" class="grid gap-3" :class="soPedido ? '' : 'sm:grid-cols-[2fr_1fr]'">
         <button type="button" data-acao="novo-pedido" class="btn-primario min-h-[64px] whitespace-normal text-center text-lg" :class="pontoAtual ? '' : 'opacity-50'" @click="novoPedido">
           {{ pontoAtual ? '+ Novo pedido' : 'Escolha o local acima' }}
         </button>
-        <NuxtLink :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
+        <NuxtLink v-if="!soPedido" :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
       </div>
     </section>
 
@@ -602,14 +613,22 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
 
       <div class="grid gap-3 sm:grid-cols-2">
-        <template v-if="lida.tipo === 'em_uso'">
+        <template v-if="lida.tipo === 'em_uso' && soAbre">
+          <div class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">Esta pulseira já tem conta aberta. Pode entregar ao cliente.</div>
+          <button type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="tela = 'conta'">Ver conta</button>
+        </template>
+        <template v-else-if="lida.tipo === 'em_uso'">
           <button type="button" data-acao="adicionar" class="btn-primario min-h-[72px] text-xl" @click="adicionarNaConta">+ Adicionar pedido</button>
           <button type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="tela = 'conta'">Ver conta</button>
-          <button v-if="lida.podeFechar" type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="irFechar()">Fechar conta</button>
+          <template v-if="soPedido" />
+          <button v-else-if="lida.podeFechar" type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="irFechar()">Fechar conta</button>
           <div v-else class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">Para fechar, mande o cliente ao caixa.</div>
         </template>
+        <div v-else-if="soPedido && ['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">
+          Esta maquininha não abre conta. Mande o cliente abrir a conta na entrada.
+        </div>
         <template v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)">
-          <button type="button" data-acao="fazer-pedido" class="btn-primario min-h-[72px] text-xl" :disabled="!online" @click="adicionarNaConta">
+          <button v-if="!soAbre" type="button" data-acao="fazer-pedido" class="btn-primario min-h-[72px] text-xl" :disabled="!online" @click="adicionarNaConta">
             {{ online ? '+ Fazer pedido' : 'Pulseira nova precisa de internet' }}
           </button>
           <button type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta pelo ingresso</button>
@@ -727,7 +746,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <!-- LER PULSEIRA (pedido primeiro) -->
     <section v-else-if="tela === 'ler'" class="space-y-4">
       <!-- em cima do cartão: na tela da maquininha (360x640) embaixo ele sumia da vista (14/12/2026) -->
-      <button v-if="lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
+      <button v-if="!soPedido && lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
               class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
       <div class="card flex flex-col items-center gap-3 p-6 text-center sm:p-10">
         <div class="flex h-16 w-16 animate-pulse items-center justify-center rounded-full bg-acao-claro text-acao sm:h-24 sm:w-24">

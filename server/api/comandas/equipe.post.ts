@@ -1,7 +1,7 @@
 /**
  * POST /api/comandas/equipe
  *
- * - `{ userId, nivel: 'atendente' | 'caixa' | 'gerente' | null }` dá ou tira o acesso (só gerente);
+ * - `{ userId, nivel: 'abertura' | 'balcao' | 'atendente' | 'caixa' | 'gerente' | null }` dá ou tira o acesso (só gerente);
  * - `{ criar: { nome, email, senha, nivel, pontos } }` cria o LOGIN de um funcionário das comandas (só o dono).
  *   É um usuário do sistema como os de Configurações → Equipe, com o papel mais curto
  *   (Portaria), e já sai com o nível na comanda. A senha é a que o DONO digita (mínimo 8) e já
@@ -10,12 +10,12 @@
  * - `{ userId, pontos: string[] }` muda os locais de uma pessoa (só o dono; [] = todos).
  */
 import bcrypt from 'bcryptjs'
-import { exigirNivel, recusa, registrar } from '../../utils/comandas'
+import { exigirNivel, NIVEIS as NIVEIS_DA_COMANDA, NOME_DO_NIVEL, recusa, registrar, type Nivel } from '../../utils/comandas'
 import { q, q1, tx } from '../../utils/db'
 import { autorDaRequisicao, registrarAuditoria } from '../../utils/auditoria'
 import { roleLegado } from '../../utils/papeis'
 
-const NIVEIS = ['atendente', 'caixa', 'gerente']
+const NIVEIS: string[] = NIVEIS_DA_COMANDA
 
 /** os ids que vieram, só os que são locais desta organização; vazio = todos (null) */
 async function pontosValidos(orgId: string, bruto: unknown): Promise<string[] | null> {
@@ -61,7 +61,7 @@ export default defineEventHandler(async (event) => {
       }, cx)
       return rows[0]
     })
-    await registrar(null, c, { acao: 'equipe', descricao: `Criou o login de ${nome} (${nivel} nas comandas)` })
+    await registrar(null, c, { acao: 'equipe', descricao: `Criou o login de ${nome} (${NOME_DO_NIVEL[nivel as Nivel]} nas comandas)` })
     return { ok: true, id: novo.id }
   }
 
@@ -81,9 +81,9 @@ export default defineEventHandler(async (event) => {
     await registrar(null, c, { acao: 'equipe', descricao: `Tirou o acesso de ${alvo.name} às comandas` })
     return { ok: true }
   }
-  if (!['atendente', 'caixa', 'gerente'].includes(b.nivel)) recusa('Nível inválido.', 'nivel')
+  if (!NIVEIS.includes(b.nivel)) recusa('Nível inválido.', 'nivel')
   await q(`INSERT INTO comanda_acessos (user_id, org_id, nivel, criado_por) VALUES ($1,$2,$3,$4)
            ON CONFLICT (user_id) DO UPDATE SET nivel = EXCLUDED.nivel`, [alvo.id, c.orgId, b.nivel, c.usuarioId])
-  await registrar(null, c, { acao: 'equipe', descricao: `${alvo.name} agora é ${b.nivel} nas comandas` })
+  await registrar(null, c, { acao: 'equipe', descricao: `${alvo.name} agora é ${NOME_DO_NIVEL[b.nivel as Nivel]} nas comandas` })
   return { ok: true }
 })

@@ -5,10 +5,10 @@
  * o tablet manda a fila inteira, na ordem em que foi feita. Cada um responde por si
  * (`ok` ou o motivo), e reenviar o mesmo `idLocal` nunca lança duas vezes.
  */
-import { ctx, gravarPedido, type PedidoDoTablet } from '../../utils/comandas'
+import { gravarPedido, type PedidoDoTablet, exigirFuncao } from '../../utils/comandas'
 
 export default defineEventHandler(async (event) => {
-  const c = ctx(event)
+  const c = exigirFuncao(event, 'pedido')
   const corpo = await readBody<{ pedidos?: PedidoDoTablet[] }>(event)
   const pedidos = Array.isArray(corpo?.pedidos) ? corpo!.pedidos.slice(0, 200) : []
   if (!pedidos.length) throw createError({ statusCode: 400, statusMessage: 'Nenhum pedido enviado.' })

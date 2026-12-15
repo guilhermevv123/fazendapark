@@ -26,8 +26,24 @@ import type { H3Event } from 'h3'
 import type { PoolClient } from 'pg'
 import { q, q1, tx } from './db'
 
-export type Nivel = 'atendente' | 'caixa' | 'gerente'
-const ORDEM: Record<Nivel, number> = { atendente: 1, caixa: 2, gerente: 3 }
+/**
+ * `abertura` e `balcao` (061, 15/12): maquininha de UMA função. Ficam abaixo do atendente na
+ * escada (não veem Contas de hoje nem caixa) e as rotas de ação conferem com `exigirFuncao`.
+ */
+export type Nivel = 'abertura' | 'balcao' | 'atendente' | 'caixa' | 'gerente'
+export const NIVEIS: Nivel[] = ['abertura', 'balcao', 'atendente', 'caixa', 'gerente']
+const ORDEM: Record<Nivel, number> = { abertura: 0, balcao: 0, atendente: 1, caixa: 2, gerente: 3 }
+export const NOME_DO_NIVEL: Record<Nivel, string> = {
+  abertura: 'Abertura de conta', balcao: 'Balcão', atendente: 'Atendente', caixa: 'Caixa', gerente: 'Gerente',
+}
+
+/** As três coisas que a maquininha faz. Quem tem nível de atendente pra cima faz todas. */
+export type Funcao = 'abrir' | 'pedido' | 'receber'
+const SO_FAZ: Partial<Record<Nivel, Funcao>> = { abertura: 'abrir', balcao: 'pedido' }
+export function nivelFaz(nivel: Nivel, funcao: Funcao): boolean {
+  const so = SO_FAZ[nivel]
+  return so ? so === funcao : ORDEM[nivel] >= 1
+}
 
 export function nivelCobre(tem: Nivel, precisa: Nivel): boolean {
   return ORDEM[tem] >= ORDEM[precisa]
@@ -93,8 +109,18 @@ export function ctx(event: H3Event): ContextoDaComanda {
 export function exigirNivel(event: H3Event, precisa: Nivel): ContextoDaComanda {
   const c = ctx(event)
   if (!nivelCobre(c.nivel, precisa)) {
-    const nome = { atendente: 'atendente', caixa: 'caixa', gerente: 'gerente' }[precisa]
+    const nome = { abertura: 'abertura de conta', balcao: 'balcão', atendente: 'atendente', caixa: 'caixa', gerente: 'gerente' }[precisa]
     throw createError({ statusCode: 403, statusMessage: `Isto é do ${nome}. Chame o gerente.` })
+  }
+  return c
+}
+
+/** Maquininha de uma função só (abertura / balcão) recusa o resto com a frase certa. */
+export function exigirFuncao(event: H3Event, funcao: Funcao): ContextoDaComanda {
+  const c = ctx(event)
+  if (!nivelFaz(c.nivel, funcao)) {
+    const frase = { abrir: 'Esta maquininha não abre conta.', pedido: 'Esta maquininha não lança pedido.', receber: 'Esta maquininha não recebe pagamento.' }[funcao]
+    throw createError({ statusCode: 403, statusMessage: `${frase} Use a maquininha certa ou chame o gerente.` })
   }
   return c
 }

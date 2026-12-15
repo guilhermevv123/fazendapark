@@ -12,10 +12,7 @@
  *
  * Abrir conta precisa de internet: é a confirmação do contato que segura a cobrança.
  */
-import {
-  configDaComanda, cpfValido, ctx, idadeEm, liberacaoDoGerente, nascimentoLimpo, recusa, registrar, resumoDaComanda,
-  telefoneLimpo, texto, uidLimpo,
-} from '../../utils/comandas'
+import { configDaComanda, cpfValido, idadeEm, liberacaoDoGerente, nascimentoLimpo, recusa, registrar, resumoDaComanda, telefoneLimpo, texto, uidLimpo, exigirFuncao } from '../../utils/comandas'
 import { acharIngresso } from '../../utils/comandas-ingresso'
 import { conferirCodigo } from '../../utils/comandas-whatsapp'
 import { tx } from '../../utils/db'
@@ -40,7 +37,7 @@ interface Corpo {
 }
 
 export default defineEventHandler(async (event) => {
-  const c = ctx(event)
+  const c = exigirFuncao(event, 'abrir')
   const b = (await readBody<Corpo>(event)) ?? {}
   const uid = uidLimpo(b.uid)
   if (!uid) recusa('Encoste a pulseira no leitor para abrir a conta.', 'sem_pulseira')

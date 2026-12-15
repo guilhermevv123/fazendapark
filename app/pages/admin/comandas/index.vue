@@ -25,7 +25,7 @@ import ComandaEquipe from '~/components/comanda/gestao/Equipe.vue'
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Comandas — Gestão' })
 
-type Nivel = 'atendente' | 'caixa' | 'gerente'
+type Nivel = 'abertura' | 'balcao' | 'atendente' | 'caixa' | 'gerente'
 type Parte = { id: string; nome: string; nivel: Nivel }
 type Secao = { id: string; nome: string; resumo: string; nivel: Nivel; partes?: Parte[] }
 /*
@@ -46,7 +46,7 @@ const SECOES: Secao[] = [
   { id: 'config', nome: 'Configurações', nivel: 'caixa', resumo: 'Locais de venda, pulseiras, equipe, regras e horário de fechamento.',
     partes: [{ id: 'locais', nome: 'Locais de venda', nivel: 'gerente' }, { id: 'pulseiras', nome: 'Pulseiras', nivel: 'caixa' }, { id: 'equipe', nome: 'Equipe e regras', nivel: 'gerente' }] },
 ]
-const ORDEM: Record<Nivel, number> = { atendente: 1, caixa: 2, gerente: 3 }
+const ORDEM: Record<Nivel, number> = { abertura: 0, balcao: 0, atendente: 1, caixa: 2, gerente: 3 }
 
 // o nível de quem está aqui (`/api/comandas/eu` nunca devolve 403: sem nível vem `null`)
 const { data: eu } = useFetch<{ nivel: Nivel | null; master: boolean }>('/api/comandas/eu', { key: 'comandas-eu', server: false })

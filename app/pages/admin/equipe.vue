@@ -52,6 +52,8 @@ const temComandas = computed(() => Array.isArray(comandas.value?.pessoas))
 const naComanda = computed(() => new Map<string, any>((comandas.value?.pessoas ?? []).map((x: any) => [x.id, x])))
 const NIVEIS_COMANDA = [
   { valor: '', rotulo: 'Sem acesso' },
+  { valor: 'abertura', rotulo: 'Abertura de conta' },
+  { valor: 'balcao', rotulo: 'Balcão' },
   { valor: 'atendente', rotulo: 'Atendente' },
   { valor: 'caixa', rotulo: 'Caixa' },
   { valor: 'gerente', rotulo: 'Gerente' },
