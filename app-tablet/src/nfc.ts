@@ -42,6 +42,19 @@ export const nfc = {
   ordem: ref<OrdemDosBytes>(ordemGuardada()),
   /** última pulseira lida pelo NFC do tablet: o hex cru e o número que foi pro sistema */
   ultima: ref<{ hex: string; numero: string; em: number } | null>(null),
+  /** último cartão recusado por ter número sorteado (cartão de banco, celular): a hora */
+  recusado: ref<number | null>(null),
+}
+
+/**
+ * Cartão de banco e celular (pagamento por aproximação) se apresentam com um número SORTEADO a
+ * cada encostada: 4 bytes começando com 08 (ISO 14443-3, "random UID"). Isso nunca é pulseira:
+ * se passasse, virava uma "pulseira nova" diferente a cada toque e prendia a tela em Abrir conta
+ * (15/12/2026, .189). Pulseira de evento tem número fixo de fábrica, que não começa com 08.
+ */
+export function ehNumeroSorteado(hex: string): boolean {
+  const limpo = hex.replace(/[^0-9a-fA-F]/g, '')
+  return limpo.length === 8 && limpo.slice(0, 2) === '08'
 }
 
 export function trocarOrdem(ordem: OrdemDosBytes) {
@@ -72,6 +85,7 @@ export async function ligarNfc() {
   // o NFC pode ser ligado com o app aberto: confere de novo quando o app volta pra frente
   document.addEventListener('visibilitychange', () => { if (!document.hidden) conferirNfc() })
   await LeitorNfc.addListener('pulseira', ({ hex }) => {
+    if (ehNumeroSorteado(hex)) { nfc.recusado.value = Date.now(); return }
     const numero = numeroDaPulseira(hex, nfc.ordem.value)
     if (!numero) return
     nfc.ultima.value = { hex, numero, em: Date.now() }

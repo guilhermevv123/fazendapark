@@ -82,7 +82,23 @@ const SITUACAO_RUIM: Record<string, string> = {
 async function aoLer(uid: string) {
   // no cardápio com itens escolhidos, encostar a pulseira já vale como "Continuar"
   const comPedido = tela.value === 'ler' || (tela.value === 'cardapio' && carrinho.value.length > 0)
-  if (!comPedido && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) return
+  /*
+   * Em Abrir conta e Ver conta (sem pedido no meio), encostar OUTRA pulseira troca pra ela. Antes
+   * a leitura era ignorada calada: um cartão de banco encostado por engano prendia a tela em
+   * "Abrir conta" e a pulseira certa "não ia" (15/12/2026). A mesma pulseira de novo não faz nada.
+   */
+  const trocaDePulseira = (tela.value === 'abrir' && !carrinho.value.length) || tela.value === 'conta'
+  if (trocaDePulseira && lida.value?.uid === uid) return
+  if (!comPedido && !trocaDePulseira && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) {
+    // fechando a conta, confirmando ou escolhendo itens: não troca no meio, mas avisa
+    if (lida.value?.uid !== uid) {
+      bip('erro')
+      erro.value = tela.value === 'cardapio'
+        ? 'Escolha os itens primeiro. Depois encoste a pulseira.'
+        : 'Termine esta tela ou volte antes de ler outra pulseira.'
+    }
+    return
+  }
   if (enviando.value || carregando.value) return
   erro.value = ''
   carregando.value = true

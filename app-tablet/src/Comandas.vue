@@ -20,6 +20,7 @@ import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import { nfc } from './nfc'
+import { bip } from '~/composables/comandaLeitor'
 
 noAppDoTablet.value = true
 const route = useRoute()
@@ -182,13 +183,24 @@ const coluna = computed(() => aba.value === 'pedido' && faixaLarga.value ? 'max-
 const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
+const avisoNfcRuim = ref(false)
 let tempoAviso: ReturnType<typeof setTimeout> | undefined
+function mostrarAvisoNfc(texto: string, ruim: boolean, ms: number) {
+  avisoNfc.value = texto
+  avisoNfcRuim.value = ruim
+  clearTimeout(tempoAviso)
+  tempoAviso = setTimeout(() => { avisoNfc.value = '' }, ms)
+}
 watch(() => nfc.ultima.value, (u) => {
   if (!u) return
   console.info('[nfc] pulseira lida', u.hex, u.numero)
-  avisoNfc.value = `Pulseira lida: ${u.numero}`
-  clearTimeout(tempoAviso)
-  tempoAviso = setTimeout(() => { avisoNfc.value = '' }, 2500)
+  mostrarAvisoNfc(`Pulseira lida: ${u.numero}`, false, 2500)
+})
+// cartão de banco ou celular encostado: não é pulseira, e a tela não muda (ver ehNumeroSorteado)
+watch(() => nfc.recusado.value, (em) => {
+  if (!em) return
+  bip('erro')
+  mostrarAvisoNfc('Cartão de banco ou celular não é pulseira. Use a pulseira do Conquista Park.', true, 4000)
 })
 </script>
 
@@ -278,7 +290,8 @@ watch(() => nfc.ultima.value, (u) => {
         </div>
       </header>
 
-      <div v-if="avisoNfc" class="fixed inset-x-0 top-16 z-40 mx-auto w-fit rounded-md bg-ink-900 px-4 py-2 text-base font-semibold text-white shadow" data-aviso="nfc">{{ avisoNfc }}</div>
+      <div v-if="avisoNfc" class="fixed inset-x-4 top-16 z-40 mx-auto max-w-md rounded-md px-4 py-2 text-center text-base font-semibold text-white shadow"
+        :class="avisoNfcRuim ? 'bg-danger-600' : 'bg-ink-900'" data-aviso="nfc">{{ avisoNfc }}</div>
       <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
         <ComandaSituacao discreta>
           <!-- MENU -->
