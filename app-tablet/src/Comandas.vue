@@ -136,6 +136,8 @@ async function abrirComandas() {
 
 // o gerente mudou a função da maquininha no painel: o menu acompanha na próxima sincronia
 watch(() => estado.value?.eu?.nivel, (n) => { if (n && etapa.value === 'dentro') nivelId.value = n })
+// …e o nome que ele deu (ex.: "Bar 1") aparece no topo do menu, acompanhando se ele renomear
+watch(() => estado.value?.eu?.nome, (n) => { if (n && etapa.value === 'dentro') quem.value = n })
 
 /*
  * Sem botão "Sair" (pedido do dono, 15/12/2026). Se o servidor recusar a maquininha no meio do
@@ -318,7 +320,7 @@ watch(() => nfc.recusado.value, (em) => {
           <section v-if="aba === 'menu'" class="space-y-5" data-tela="menu">
             <div class="card flex items-start justify-between gap-3 px-5 py-4" data-parte="maquininha">
               <div class="min-w-0">
-                <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Maquininha {{ codigoDoAparelho }}</p>
+                <p class="text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</p>
                 <p class="titulo mt-0.5 text-lg font-semibold leading-snug text-ink-900">{{ localAtual || 'Local ainda não escolhido' }}</p>
               </div>
               <div class="flex shrink-0 flex-col items-end gap-1">
