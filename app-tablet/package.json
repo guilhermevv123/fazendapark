@@ -2,6 +2,7 @@
   "name": "conquista-comandas-tablet",
   "private": true,
   "version": "1.0.0",
+  "apkMinimo": "1.17",
   "type": "module",
   "scripts": {
     "dev": "vite --port 3200",
@@ -13,6 +14,7 @@
   "dependencies": {
     "@capacitor/android": "^8.6.3",
     "@capacitor/core": "^8.6.3",
+    "@capgo/capacitor-updater": "^8.54.4",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "jsqr": "^1.4.0",

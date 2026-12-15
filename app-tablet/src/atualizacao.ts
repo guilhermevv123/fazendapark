@@ -1,0 +1,104 @@
+/**
+ * Atualização sozinha das telas do app, à distância (pedido do dono, 15/12/2026).
+ *
+ * A cada publicação do site, o build gera um pacote novo das telas em
+ * `<site>/comandas-app/versao.json` (ver `scripts/empacotar-app-comandas.mjs`). A maquininha
+ * confere isso ao abrir, ao voltar para a frente e a cada 5 minutos; se mudou, baixa em segundo
+ * plano e só troca quando está PARADA no menu, com internet e sem pedido na fila. A troca é uma
+ * recarga de ~2 s; a fila e o pareamento ficam (moram no localStorage, que não muda).
+ *
+ * Segurança da troca (plugin @capgo/capacitor-updater, modo manual, sem servidor de terceiros):
+ *  - o pacote só vale se o sha256 bater com o `checksum` do versao.json;
+ *  - se as telas novas não chegarem a avisar "estou de pé" (`notifyAppReady`, chamado quando o
+ *    menu monta) em 15 s, o próprio plugin volta para a versão anterior sozinho;
+ *  - telas que exigem uma parte nativa nova (`apkMinimo`) não vão para APK antigo.
+ * O que muda o lado Android (leitor NFC, plugin novo) ainda pede o APK novo.
+ */
+import { Capacitor } from '@capacitor/core'
+import { CapacitorUpdater } from '@capgo/capacitor-updater'
+import { ENDERECO_DO_SISTEMA } from './nuxt'
+
+const MINUTOS_ENTRE_CONFERENCIAS = 5
+
+/** versão das telas que esta maquininha roda (o hash gravado no pacote) */
+export const versaoDasTelas = ref('')
+/** versão baixada esperando a maquininha ficar parada no menu */
+export const atualizacaoPronta = ref(false)
+
+let pronto: { id: string; versao: string } | null = null
+let conferindo = false
+let podeTrocar: () => boolean = () => false
+
+/** "1.17" ≥ "1.9"? (por partes, como número) */
+function versaoApkAtende(atual: string, minimo: string) {
+  const a = atual.split('.').map(Number)
+  const m = minimo.split('.').map(Number)
+  for (let i = 0; i < Math.max(a.length, m.length); i++) {
+    const x = a[i] || 0
+    const y = m[i] || 0
+    if (x !== y) return x > y
+  }
+  return true
+}
+
+async function lerVersaoLocal() {
+  try {
+    const r = await fetch(`./versao-telas.json?t=${Date.now()}`)
+    versaoDasTelas.value = String((await r.json())?.versao ?? '')
+  } catch { versaoDasTelas.value = '' }
+}
+
+async function conferir() {
+  if (conferindo || pronto) return
+  conferindo = true
+  try {
+    const r = await fetch(`${ENDERECO_DO_SISTEMA}/comandas-app/versao.json?t=${Date.now()}`)
+    if (!r.ok) return
+    const v = await r.json() as { versao?: string; arquivo?: string; checksum?: string; apkMinimo?: string }
+    if (!v?.versao || !v.arquivo || !v.checksum || v.versao === versaoDasTelas.value) return
+    const { version: apk } = await CapacitorUpdater.getBuiltinVersion()
+    if (!versaoApkAtende(apk, String(v.apkMinimo ?? '0'))) return
+    // já baixada antes (ex.: o app fechou antes de trocar)? usa a que está guardada
+    const { bundles } = await CapacitorUpdater.list()
+    const guardada = bundles.find(b => b.version === v.versao && b.status !== 'error')
+    const bundle = guardada ?? await CapacitorUpdater.download({
+      url: `${ENDERECO_DO_SISTEMA}/comandas-app/${v.arquivo}`,
+      version: v.versao,
+      checksum: v.checksum,
+    })
+    pronto = { id: bundle.id, versao: v.versao }
+    atualizacaoPronta.value = true
+    tentarTrocar()
+  } catch (e) {
+    console.warn('[atualizacao] não conferiu agora', e)
+  } finally {
+    conferindo = false
+  }
+}
+
+function tentarTrocar() {
+  if (!pronto || !podeTrocar()) return
+  const id = pronto.id
+  pronto = null
+  CapacitorUpdater.set({ id }).catch((e) => {
+    console.warn('[atualizacao] não trocou', e)
+    atualizacaoPronta.value = false
+  })
+}
+
+/**
+ * Liga a atualização sozinha. `podeTrocarAgora` diz quando a maquininha está parada (menu,
+ * internet, fila vazia). Chamar quando o menu já montou: é isso que confirma que as telas
+ * novas funcionam.
+ */
+export async function ligarAtualizacao(podeTrocarAgora: () => boolean) {
+  if (!Capacitor.isNativePlatform()) return
+  podeTrocar = podeTrocarAgora
+  CapacitorUpdater.notifyAppReady().catch(() => {})
+  await lerVersaoLocal()
+  conferir()
+  setInterval(conferir, MINUTOS_ENTRE_CONFERENCIAS * 60_000)
+  // pronta e esperando: confere a cada 15 s se já dá para trocar
+  setInterval(tentarTrocar, 15_000)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) conferir() })
+}

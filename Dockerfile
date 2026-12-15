@@ -7,6 +7,11 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Telas do app das maquininhas → public/comandas-app (elas baixam sozinhas a cada publicação,
+# ver scripts/empacotar-app-comandas.mjs). Se falhar, o site sobe igual: só as maquininhas não
+# se atualizam desta vez.
+RUN (cd app-tablet && npm ci --no-audit --no-fund && npx vite build && node ../scripts/empacotar-app-comandas.mjs) \
+    || (rm -rf public/comandas-app && echo "AVISO: pacote do app das comandas NAO gerado")
 RUN npm run build
 
 FROM node:24-bookworm-slim

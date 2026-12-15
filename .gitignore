@@ -19,3 +19,6 @@ test-results
 # grafo local do graphify (não vai pro GitHub público)
 graphify-out/
 .graphifyignore
+
+# pacote de atualização das telas das maquininhas (gerado no build: scripts/empacotar-app-comandas.mjs)
+public/comandas-app/

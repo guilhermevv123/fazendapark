@@ -7,4 +7,7 @@ node_modules
 !.env.example
 *.log
 coverage
-app-tablet
+# app das maquininhas: entra só o código das telas (vira o pacote de atualização sozinha)
+**/node_modules
+app-tablet/android
+app-tablet/dist

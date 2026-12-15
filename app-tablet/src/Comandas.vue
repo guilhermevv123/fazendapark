@@ -18,6 +18,7 @@ import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import { nfc } from './nfc'
+import { atualizacaoPronta, ligarAtualizacao, versaoDasTelas } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
 
 noAppDoTablet.value = true
@@ -167,6 +168,9 @@ onMounted(() => {
   window.addEventListener('comanda:sair', recusado)
   window.addEventListener('voltarAndroid', voltarAndroid)
   abrirComandas()
+  // telas novas sozinhas, à distância: só troca parada (menu ou código), com internet e fila vazia
+  ligarAtualizacao(() => (etapa.value === 'pareando' || (etapa.value === 'dentro' && aba.value === 'menu'))
+    && online.value && !pendentes.value && !document.hidden)
 })
 onBeforeUnmount(() => {
   clearTimeout(laco)
@@ -331,6 +335,9 @@ watch(() => nfc.recusado.value, (em) => {
                 <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
               </RouterLink>
             </nav>
+            <p class="text-center text-xs text-ink-600" data-parte="versao">
+              Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
+            </p>
           </section>
           <ComandaAtender v-else-if="aba === 'abrir' || aba === 'pedido'" :key="aba" :modo="modoAtender" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
