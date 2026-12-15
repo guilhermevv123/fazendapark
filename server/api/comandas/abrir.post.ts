@@ -46,7 +46,7 @@ export default defineEventHandler(async (event) => {
   // idade de quem vai usar a pulseira: pela data de nascimento (sem ela, vale a marcação "menor")
   const nascimento = b.nascimento ? nascimentoLimpo(b.nascimento) : null
   if (b.nascimento && !nascimento) recusa('Data de nascimento inválida. Use dia/mês/ano, ex.: 25/03/1990.', 'nascimento')
-  if (b.modo === 'manual' && !nascimento) recusa('Digite a data de nascimento do cliente.', 'nascimento')
+  // a data de nascimento deixou de ser pedida (15/12/2026): vale a marcação "menor" do atendente
   const menor = nascimento ? idadeEm(nascimento) < 18 : !!b.menor
 
   let dados: {

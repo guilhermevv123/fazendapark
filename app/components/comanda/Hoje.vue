@@ -3,6 +3,10 @@
  * Contas de hoje (055) — o que o atendente vê para resolver sozinho: achar o cliente pelo nome,
  * número ou pulseira, abrir a conta, receber e trocar pulseira perdida. Sem total vendido do dia
  * e sem outros dias.
+ *
+ * Filtros (15/12/2026, pedido do dono): saíram "Pagas" e "Todas". Ficaram "Abertas" (as de
+ * todas as maquininhas, ao mesmo tempo — atualiza sozinho a cada 20 s) e "Desta maquininha"
+ * (as contas que ESTE aparelho abriu hoje, abertas ou já pagas).
  */
 import { chamar, estado, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
 import { bip } from '~/composables/comandaLeitor'
@@ -14,7 +18,8 @@ const SITUACAO: Record<string, [string, string]> = {
   aberta: ['Aberta', 'selo-alerta'], paga: ['Paga', 'selo-ok'], paga_depois: ['Pagou depois', 'selo-ok'],
   nao_paga: ['Saiu sem pagar', 'selo-erro'], cobrada: ['Cobrada', 'selo-erro'], perdoada: ['Perdoada', 'selo-neutro'],
 }
-const FILTROS = [{ id: 'abertas', nome: 'Abertas' }, { id: 'pagas', nome: 'Pagas' }, { id: 'todas', nome: 'Todas' }]
+const FILTROS = [{ id: 'abertas', nome: 'Abertas' }, { id: 'daqui', nome: 'Desta maquininha' }]
+const passa = (id: string, c: any) => id === 'daqui' ? !!c.daqui : c.situacao === 'aberta'
 
 const contas = ref<any[]>([])
 const busca = ref('')
@@ -33,9 +38,8 @@ let laco: ReturnType<typeof setInterval> | undefined
 onMounted(() => { carregar(); laco = setInterval(() => { if (!contaId.value) carregar() }, 20_000) })
 onBeforeUnmount(() => { clearInterval(laco); clearTimeout(espera) })
 
-const visiveis = computed(() => contas.value.filter((c) =>
-  filtro.value === 'todas' || (filtro.value === 'abertas' ? c.situacao === 'aberta' : c.situacao !== 'aberta')))
-const qtd = (id: string) => contas.value.filter((c) => id === 'todas' || (id === 'abertas' ? c.situacao === 'aberta' : c.situacao !== 'aberta')).length
+const visiveis = computed(() => contas.value.filter((c) => passa(filtro.value, c)))
+const qtd = (id: string) => contas.value.filter((c) => passa(id, c)).length
 const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' })
 
 /* uma conta aberta na tela, e o pagamento dela */
@@ -81,14 +85,11 @@ function voltar() { contaId.value = null; aPagar.value = null; pago.value = ''; 
     </template>
 
     <template v-else>
-      <div class="card space-y-3 p-5">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p class="titulo-bloco">Contas de hoje</p>
-            <p class="text-sm text-ink-600">Toque numa conta para ver o consumo, receber ou trocar a pulseira.</p>
-          </div>
-          <div class="grid w-full grid-cols-3 rounded-card border border-linha bg-white p-1 sm:inline-flex sm:w-auto">
-            <button v-for="f in FILTROS" :key="f.id" type="button" class="min-h-[40px] rounded-card px-3 text-sm font-semibold transition"
+      <div class="card space-y-4 p-5">
+        <p class="text-sm text-ink-600">Toque numa conta para ver o consumo, receber ou trocar a pulseira.</p>
+        <div>
+          <div class="grid w-full grid-cols-2 rounded-card border border-linha bg-white p-1">
+            <button v-for="f in FILTROS" :key="f.id" type="button" class="min-h-[44px] rounded-card px-3 text-sm font-semibold transition"
                     :class="filtro === f.id ? 'bg-acao text-white' : 'text-ink-700 hover:bg-ink-50'" @click="filtro = f.id">
               {{ f.nome }} <span class="opacity-75">({{ qtd(f.id) }})</span>
             </button>
@@ -99,21 +100,22 @@ function voltar() { contaId.value = null; aPagar.value = null; pago.value = ''; 
 
       <div class="card overflow-hidden">
         <p v-if="carregando" class="p-6 text-center text-ink-600">Carregando…</p>
-        <p v-else-if="!visiveis.length" class="p-6 text-center text-ink-600">Nenhuma conta {{ filtro === 'abertas' ? 'aberta' : '' }} {{ busca ? 'com essa busca' : 'hoje' }}.</p>
+        <p v-else-if="!visiveis.length" class="p-8 text-center text-ink-600">
+          {{ filtro === 'abertas' ? 'Nenhuma conta aberta' : 'Esta maquininha não abriu conta' }} {{ busca ? 'com essa busca' : 'hoje' }}.
+        </p>
         <ul v-else class="divide-y divide-linha">
           <li v-for="c in visiveis" :key="c.id">
-            <button type="button" class="flex w-full items-center justify-between gap-3 px-5 py-3 text-left transition hover:bg-ink-50"
+            <!-- duas linhas largas (15/12/2026): na maquininha em pé as três colunas espremiam o texto -->
+            <button type="button" class="block min-h-[68px] w-full px-4 py-3.5 text-left transition hover:bg-ink-50"
                     @click="contaId = c.id; pago = ''">
-              <span class="min-w-0">
-                <span class="block truncate font-semibold text-ink-900">{{ c.nome }}</span>
-                <span class="block text-xs text-ink-600">Conta nº {{ c.numero }} · pulseira {{ c.pulseira ?? '—' }} · aberta às {{ hora(c.abertaEm) }}</span>
+              <span class="flex items-baseline justify-between gap-3">
+                <span class="min-w-0 truncate font-semibold text-ink-900">{{ c.nome }}</span>
+                <span class="shrink-0 font-semibold tabular-nums">{{ reais(c.totalCents) }}</span>
               </span>
-              <span class="flex shrink-0 items-center gap-3">
-                <span class="text-right">
-                  <span class="block font-semibold tabular-nums">{{ reais(c.totalCents) }}</span>
-                  <span v-if="c.faltaCents > 0" class="block text-xs text-danger-600">falta {{ reais(c.faltaCents) }}</span>
-                </span>
-                <span :class="SITUACAO[c.situacao]?.[1] ?? 'selo-neutro'">{{ SITUACAO[c.situacao]?.[0] ?? c.situacao }}</span>
+              <span class="mt-1 flex items-center justify-between gap-3">
+                <span class="min-w-0 text-xs leading-snug text-ink-600">Conta nº {{ c.numero }} · pulseira {{ c.pulseira ?? '—' }} · {{ hora(c.abertaEm) }}</span>
+                <span v-if="c.faltaCents > 0 && c.situacao === 'aberta'" class="shrink-0 text-xs font-semibold text-danger-600">falta {{ reais(c.faltaCents) }}</span>
+                <span v-else :class="SITUACAO[c.situacao]?.[1] ?? 'selo-neutro'" class="shrink-0">{{ SITUACAO[c.situacao]?.[0] ?? c.situacao }}</span>
               </span>
             </button>
           </li>

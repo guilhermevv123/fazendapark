@@ -138,12 +138,15 @@ async function lerELancar(uid: string) {
     bip('erro'); erro.value = mensagemDoErro(e); return
   } finally { carregando.value = false }
   lida.value = l
-  if (l.conta && l.tipo === 'em_uso') { await lancarNaConta(); return }
+  // pulseira sem conta (ou sem internet e fora da cópia): o pedido vai mesmo assim e o servidor
+  // abre a conta dela na hora (15/12/2026: toda pulseira já vale como comanda)
+  // o Balcão continua sem abrir conta de pulseira livre (a conta nasce na entrada); sem internet
+  // e fora da cópia ("desconhecida") não dá pra saber, então o pedido vai e o servidor resolve
+  const livre = ['livre', 'nao_cadastrada'].includes(l.tipo)
+  if ((l.conta && l.tipo === 'em_uso') || l.tipo === 'desconhecida' || (livre && !soPedido.value)) { await lancarNaConta(); return }
   bip('erro')
   tela.value = 'ler'
-  erro.value = ['livre', 'nao_cadastrada'].includes(l.tipo)
-    ? (soPedido.value ? 'Esta pulseira ainda não tem conta. Mande o cliente abrir a conta na entrada.' : 'Esta pulseira ainda não tem conta. Abra a conta dela (botão abaixo) e o pedido entra em seguida.')
-    : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
+  erro.value = livre ? 'Esta pulseira ainda não tem conta. Mande o cliente abrir a conta na entrada.' : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
 }
 
 
@@ -156,6 +159,8 @@ const clienteNome = ref('')
 /** "12" vira "Mesa 12"; "Quiosque 3" fica como está */
 const mesaTexto = computed(() => /^\d+$/.test(mesa.value.trim()) ? `Mesa ${mesa.value.trim()}` : mesa.value.trim())
 const observacao = ref('')
+/** a barra de baixo do celular só mostra o campo de observação quando tocam em "+ Observação" */
+const vendoObservacao = ref(false)
 const pontoId = ref<string>('')
 onMounted(() => {
   try { pontoId.value = localStorage.getItem('dt_comanda_ponto') ?? '' } catch { /* sem storage */ }
@@ -283,6 +288,7 @@ function limparPedido() {
   mesa.value = ''
   clienteNome.value = ''
   observacao.value = ''
+  vendoObservacao.value = false
   buscaItem.value = ''
 }
 
@@ -377,36 +383,21 @@ async function confirmar() {
   if (!l || !carrinho.value.length || enviando.value) return
   erro.value = ''
   enviando.value = true
-  if (!l.conta) {
-    if (!online.value || l.daCopia) {
-      enviando.value = false
-      erro.value = 'Sem internet: pulseira nova só abre conta com internet. Use uma pulseira que já tem conta ou espere a internet voltar.'
-      return
-    }
-    try {
-      const r = await chamar<any>('/api/comandas/abrir', { method: 'POST', body: { modo: 'rapido', uid: l.uid, nome: clienteNome.value.trim(), pontoId: pontoId.value || null } })
-      l.conta = r.conta
-      l.tipo = 'em_uso'
-    } catch (e) {
-      enviando.value = false
-      bip('erro')
-      erro.value = mensagemDoErro(e)
-      return
-    }
-  }
+  // pulseira sem conta: não precisa abrir antes — o servidor abre junto com o pedido (15/12/2026)
+  const nomeDaConta = l.conta?.nome ?? (clienteNome.value.trim() || `Pulseira ${l.uid}`)
   const pedido = {
     // no caminho rápido a conta vem da cópia: o servidor acha a conta ATUAL pela pulseira
-    idLocal: novoIdLocal(), uid: l.uid, comandaId: l.rapida ? null : l.conta.id,
+    idLocal: novoIdLocal(), uid: l.uid, comandaId: l.rapida || !l.conta ? null : l.conta.id,
     itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade })),
     mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
     feitoEm: new Date().toISOString(), pin: pin.value || null,
   }
   const guardarNaFila = () => {
     enfileirar({
-      pedido: { ...pedido, pin: undefined, semInternet: true } as any, nome: l.conta!.nome, valorCents: totalCarrinho.value,
+      pedido: { ...pedido, pin: undefined, semInternet: true } as any, nome: nomeDaConta, valorCents: totalCarrinho.value,
       resumo: carrinho.value.map((i) => `${i.quantidade}× ${i.nome}`).join(', '), tentativas: 0,
     })
-    feito.value = { idLocal: pedido.idLocal, nome: l.conta!.nome, valorCents: totalCarrinho.value, naFila: true, em: new Date(), resumo: resumoCarrinho() }
+    feito.value = { idLocal: pedido.idLocal, nome: nomeDaConta, valorCents: totalCarrinho.value, naFila: true, em: new Date(), resumo: resumoCarrinho() }
     cancelando.value = false
     bip('ok')
     tela.value = 'feito'
@@ -529,13 +520,10 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <!-- INÍCIO -->
     <section v-if="tela === 'inicio'" class="space-y-4">
       <template v-if="!soAbre">
-      <div v-if="pontoAtual && !trocandoLocal" class="card flex items-center justify-between gap-3 px-4 py-3" data-parte="ponto-de-venda">
-        <div class="min-w-0">
-          <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Atendendo em</p>
-          <p class="titulo truncate text-lg font-semibold">{{ pontoAtual.nome }}</p>
-        </div>
+      <div v-if="pontoAtual && !trocandoLocal" class="flex min-h-[52px] items-center justify-between gap-3 rounded-card border border-linha bg-white px-4" data-parte="ponto-de-venda">
+        <p class="min-w-0 truncate text-base"><span class="text-ink-600">Local:</span> <b class="text-ink-900">{{ pontoAtual.nome }}</b></p>
         <button v-if="!pontoFixo || (estado?.pontos.length ?? 0) > 1 || estado?.eu.nivel === 'gerente'" type="button" data-acao="trocar-local"
-                class="btn-secundario shrink-0 px-4 py-2 text-sm" @click="trocandoLocal = true">Trocar</button>
+                class="shrink-0 rounded-card px-3 py-2 text-sm font-semibold text-acao" @click="trocandoLocal = true">Trocar</button>
       </div>
       <div v-else class="card p-5" data-parte="ponto-de-venda">
         <div class="flex flex-wrap items-start justify-between gap-3">
@@ -608,19 +596,19 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <p v-if="erroLocal" class="faixa-erro">{{ erroLocal }}</p>
         </div>
       </ModalLateral>
-      <!-- celular (maquininha sem NFC): sem o cartão grande da pulseira; fica só Novo pedido / Pagar conta -->
-      <div class="card flex-col items-center gap-2 px-6 py-8 text-center" :class="soAbre ? 'flex' : 'hidden sm:flex'">
+      <!-- o cartão da pulseira aparece sempre: a maquininha em pé tem NFC (15/12/2026) -->
+      <div class="card flex flex-col items-center gap-2 px-6 py-10 text-center">
         <div class="flex h-16 w-16 items-center justify-center rounded-full bg-acao-claro text-acao" :class="carregando ? 'animate-pulse' : ''">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
         <p class="titulo mt-1 text-xl font-bold">Encoste a pulseira no leitor</p>
         <p class="text-sm text-ink-600">{{ soAbre ? 'para abrir a conta do cliente (depois, o QR do ingresso).' : soPedido ? 'para lançar o pedido ou ver a conta.' : 'para ver a conta, lançar pedido ou fechar.' }}</p>
       </div>
-      <div v-if="!soAbre" class="grid gap-3" :class="soPedido ? '' : 'sm:grid-cols-[2fr_1fr]'">
+      <div v-if="!soAbre" class="grid gap-3" :class="soPedido || noAppDoTablet ? '' : 'sm:grid-cols-[2fr_1fr]'">
         <button type="button" data-acao="novo-pedido" class="btn-primario min-h-[64px] whitespace-normal text-center text-lg" :class="pontoAtual ? '' : 'opacity-50'" @click="novoPedido">
-          {{ pontoAtual ? '+ Novo pedido' : 'Escolha o local acima' }}
+          {{ pontoAtual ? '+ Novo pedido (escolher itens)' : 'Escolha o local acima' }}
         </button>
-        <NuxtLink v-if="!soPedido" :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
+        <NuxtLink v-if="!soPedido && !noAppDoTablet" :to="noAppDoTablet ? { query: { aba: 'pagar' } } : '/admin/comandas/pagar'" data-acao="pagar" class="btn-secundario flex min-h-[64px] items-center justify-center text-lg">Pagar conta</NuxtLink>
       </div>
     </section>
 
@@ -638,9 +626,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
       <div v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card p-6 text-center">
         <p class="text-sm font-semibold text-ink-600">Pulseira {{ lida.uid }}</p>
-        <p class="titulo mt-1 text-3xl font-bold">Pulseira sem conta</p>
-        <p class="mt-2 text-ink-600">{{ lida.nova ? 'Pulseira nova: foi cadastrada agora, na primeira leitura.' : 'Livre para abrir uma conta nova.' }}</p>
-        <p v-if="carrinho.length" class="faixa-aviso mt-3">O pedido de {{ reais(totalCarrinho) }} está guardado: abra a conta e ele é lançado em seguida.</p>
+        <p class="titulo mt-1 text-3xl font-bold">Pulseira livre</p>
+        <p class="mt-2 text-ink-600">Ainda sem consumo. O primeiro pedido já abre a conta dela.</p>
       </div>
       <div v-else class="card p-6 text-center">
         <p class="titulo text-2xl font-bold text-erro">Não dá para usar esta pulseira</p>
@@ -664,10 +651,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           Esta maquininha não abre conta. Mande o cliente abrir a conta na entrada.
         </div>
         <template v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)">
-          <button v-if="!soAbre" type="button" data-acao="fazer-pedido" class="btn-primario min-h-[72px] text-xl" :disabled="!online" @click="adicionarNaConta">
-            {{ online ? '+ Fazer pedido' : 'Pulseira nova precisa de internet' }}
-          </button>
-          <button type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta pelo ingresso</button>
+          <button v-if="!soAbre" type="button" data-acao="fazer-pedido" class="btn-primario min-h-[72px] text-xl" @click="adicionarNaConta">+ Fazer pedido</button>
+          <button v-if="!soPedido" type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Ligar ao ingresso</button>
         </template>
         <button type="button" data-acao="voltar" class="btn-secundario min-h-[72px] text-xl" @click="voltarInicio">Voltar</button>
       </div>
@@ -770,7 +755,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
       <!-- celular/tablet em pé: o pedido vira uma barra embaixo -->
       <div class="fixed inset-x-0 bottom-0 z-30 border-t border-linha bg-white p-3 shadow-lg lg:hidden">
-        <input v-if="carrinho.length" v-model="observacao" class="campo mb-2" placeholder="Observação (ex.: sem gelo)">
+        <input v-if="carrinho.length && (vendoObservacao || observacao)" v-model="observacao" class="campo mb-2" placeholder="Observação (ex.: sem gelo)">
+        <button v-else-if="carrinho.length" type="button" data-acao="observacao" class="mb-2 text-sm font-semibold text-acao" @click="vendoObservacao = true">+ Observação</button>
         <div class="flex items-center gap-3">
           <button type="button" class="btn-secundario min-h-[52px] px-3 sm:min-h-[56px]" @click="voltarInicio">Cancelar</button>
           <div class="min-w-0 flex-1 text-right"><p class="text-xs text-ink-600">{{ qtdCarrinho }} item(ns)</p><p class="titulo whitespace-nowrap text-lg font-bold sm:text-xl">{{ reais(totalCarrinho) }}</p></div>
@@ -782,8 +768,6 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <!-- LER PULSEIRA (pedido primeiro) -->
     <section v-else-if="tela === 'ler'" class="space-y-4">
       <!-- em cima do cartão: na tela da maquininha (360x640) embaixo ele sumia da vista (14/12/2026) -->
-      <button v-if="!soPedido && lida && !lida.conta && ['livre', 'nao_cadastrada'].includes(lida.tipo)" type="button" data-acao="abrir-conta-da-pulseira"
-              class="btn-primario min-h-[60px] w-full text-lg" :disabled="!online" @click="tela = 'abrir'">Abrir conta nesta pulseira</button>
       <div class="card flex flex-col items-center gap-3 p-6 text-center sm:p-10">
         <div class="flex h-16 w-16 animate-pulse items-center justify-center rounded-full bg-acao-claro text-acao sm:h-24 sm:w-24">
           <svg viewBox="0 0 24 24" class="h-8 w-8 sm:h-12 sm:w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
@@ -805,7 +789,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </p>
         <p v-if="grupoDe(lida)" class="text-lg text-ink-700">grupo de <b>{{ grupoDe(lida) }}</b></p>
         <p v-if="lida.conta" class="mt-1 text-sm text-ink-600">Pulseira {{ lida.uid }} · conta nº {{ lida.conta.numero }}</p>
-        <p v-else class="mt-2 selo-ok">Pulseira {{ lida.uid }} · nova — a conta abre agora, no nome de {{ clienteNome }}</p>
+        <p v-else class="mt-2 selo-ok">Pulseira {{ lida.uid }} · a conta abre junto com este pedido</p>
       </div>
       <div class="grid gap-4 lg:grid-cols-[3fr_2fr]">
         <!-- o pedido -->

@@ -23,10 +23,14 @@ export default defineEventHandler(async (event) => {
                OR EXISTS (SELECT 1 FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
                            WHERE v.comanda_id = c.id AND (pu.uid = $${b} OR lower(pu.uid) LIKE $${a})))`)
   }
+  // "desta maquininha" (15/12/2026): a conta foi aberta por este aparelho (x-aparelho)
+  par.push(c.aparelho ?? '')
+  const ap = par.length
   const linhas = await q<any>(
-    `SELECT r.*, (SELECT pu.uid FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
+    `SELECT r.*, EXISTS (SELECT 1 FROM comanda_historico h WHERE h.comanda_id = r.id AND h.acao = 'abrir' AND h.aparelho = $${ap}) AS daqui,
+            (SELECT pu.uid FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
                    WHERE v.comanda_id = r.id ORDER BY v.inicio_em DESC LIMIT 1) AS ultima_pulseira
        FROM (${SQL_RESUMO} WHERE ${onde.join(' AND ')}) r
       ORDER BY (r.situacao = 'aberta') DESC, r.aberta_em DESC LIMIT 300`, par)
-  return { contas: linhas.map((r) => ({ ...resumoDaLinha(r), pulseira: r.pulseira ?? r.ultima_pulseira ?? null })) }
+  return { contas: linhas.map((r) => ({ ...resumoDaLinha(r), pulseira: r.pulseira ?? r.ultima_pulseira ?? null, daqui: !!r.daqui })) }
 })

@@ -10,7 +10,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online } from '~/composables/comandaOffline'
+import { aparelho, chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online, pendentes } from '~/composables/comandaOffline'
 import CriarSenha from '~/components/CriarSenha.vue'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
@@ -181,6 +181,20 @@ const coluna = computed(() => aba.value === 'pedido' && faixaLarga.value ? 'max-
  * função. Só sobra o aviso vermelho quando o NFC do aparelho está desligado.
  */
 const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
+/*
+ * O cartão do menu (15/12/2026, pedido do dono): antes mostrava "Portaria · Gerente" — o nome
+ * e o nível de quem entrou, que em toda maquininha dava "Gerente" e não dizia nada. Agora diz
+ * o que importa pra quem está com a maquininha na mão: ONDE ela atende, se está com internet e
+ * quantos pedidos feitos sem internet ainda esperam pra subir.
+ */
+const localAtual = computed(() => {
+  if (!estado.value) return ''
+  // o local que a tela de atender escolheu (ela guarda aqui; com local fixo, é o fixo)
+  let id = ''
+  try { id = localStorage.getItem('dt_comanda_ponto') ?? '' } catch { /* sem storage */ }
+  return estado.value.pontos.find((p) => p.id === id)?.nome ?? ''
+})
+const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
 const avisoNfcRuim = ref(false)
@@ -276,7 +290,7 @@ watch(() => nfc.recusado.value, (em) => {
     <!-- COMANDAS -->
     <template v-else>
       <header class="sticky top-0 z-30 border-b border-linha bg-white/95 backdrop-blur">
-        <div class="mx-auto flex items-center justify-between gap-2 px-3 py-2" :class="coluna">
+        <div class="mx-auto flex min-h-[60px] items-center justify-between gap-2 px-4 py-2" :class="coluna">
           <div class="flex min-w-0 items-center gap-2">
             <RouterLink v-if="aba !== 'menu'" :to="{ query: {} }" data-acao="menu"
                         class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm">
@@ -292,21 +306,24 @@ watch(() => nfc.recusado.value, (em) => {
 
       <div v-if="avisoNfc" class="fixed inset-x-4 top-16 z-40 mx-auto max-w-md rounded-md px-4 py-2 text-center text-base font-semibold text-white shadow"
         :class="avisoNfcRuim ? 'bg-danger-600' : 'bg-ink-900'" data-aviso="nfc">{{ avisoNfc }}</div>
-      <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
+      <main class="mx-auto px-4 py-4 sm:px-5 sm:py-6" :class="coluna">
         <ComandaSituacao discreta>
           <!-- MENU -->
-          <section v-if="aba === 'menu'" class="space-y-4" data-tela="menu">
-            <div class="card flex items-center gap-3 px-4 py-3">
-              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-acao-claro text-lg font-bold text-acao">{{ (quem || '?').trim().charAt(0).toUpperCase() }}</div>
+          <section v-if="aba === 'menu'" class="space-y-5" data-tela="menu">
+            <div class="card flex items-start justify-between gap-3 px-5 py-4" data-parte="maquininha">
               <div class="min-w-0">
-                <p class="truncate text-base font-semibold text-ink-900">{{ quem }}</p>
-                <p class="text-sm text-ink-600">{{ nivel }}</p>
+                <p class="text-xs font-bold uppercase tracking-wider text-ink-600">Maquininha {{ codigoDoAparelho }}</p>
+                <p class="titulo mt-0.5 text-lg font-semibold leading-snug text-ink-900">{{ localAtual || 'Local ainda não escolhido' }}</p>
+              </div>
+              <div class="flex shrink-0 flex-col items-end gap-1">
+                <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
+                <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
               </div>
             </div>
             <nav class="grid grid-cols-2 gap-3" aria-label="O que fazer">
-              <RouterLink v-for="o in opcoes" :key="o.id" :to="{ query: { aba: o.id } }" :data-acao="o.id"
-                          class="card flex min-h-[132px] flex-col items-center justify-center gap-2 p-4 text-center transition active:scale-[0.98] active:bg-acao-claro">
-                <span class="flex h-14 w-14 items-center justify-center rounded-full bg-acao-claro text-acao">
+              <RouterLink v-for="(o, i) in opcoes" :key="o.id" :class="opcoes.length % 2 && i === opcoes.length - 1 ? 'col-span-2' : ''" :to="{ query: { aba: o.id } }" :data-acao="o.id"
+                          class="card flex min-h-[124px] flex-col items-center justify-center gap-2 px-3 py-4 text-center transition active:scale-[0.98] active:bg-acao-claro">
+                <span class="flex h-12 w-12 items-center justify-center rounded-full bg-acao-claro text-acao">
                   <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="o.icone" /></svg>
                 </span>
                 <span class="text-lg font-bold leading-tight text-ink-900">{{ o.nome }}</span>

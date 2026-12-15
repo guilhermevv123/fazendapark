@@ -382,6 +382,40 @@ const ID_LOCAL = /^[0-9A-Za-z_-]{8,80}$/
  * e o que fugiu da regra vira linha do tempo / pendência pro gerente olhar. Recusar um
  * pedido offline seria o pior dos dois mundos: o produto já saiu e a conta não registra.
  */
+/**
+ * Abre a conta de uma pulseira que ainda não tem (15/12/2026): cadastra a pulseira se for nova,
+ * trava ela (dois aparelhos na mesma pulseira → um abre, o outro acha a conta aberta) e abre a
+ * conta "pela pulseira" — sem nome de cliente (fica "Pulseira <número>") e com os dados não
+ * confirmados; o caixa completa quando o cliente for pagar.
+ */
+async function abrirContaDaPulseira(cl: PoolClient, c: ContextoDaComanda, uid: string, p: PedidoDoTablet):
+  Promise<{ id: string } | { erro: string; codigo: string }> {
+  await cl.query(`INSERT INTO comanda_pulseiras (org_id, uid, criado_por) VALUES ($1,$2,$3) ON CONFLICT (org_id, uid) DO NOTHING`,
+    [c.orgId, uid, c.usuarioId])
+  const pu = (await cl.query(`SELECT * FROM comanda_pulseiras WHERE org_id = $1 AND uid = $2 FOR UPDATE`, [c.orgId, uid])).rows[0]
+  if (pu.descartada) return { erro: 'Esta pulseira foi descartada. Use outra.', codigo: 'descartada' }
+  if (pu.bloqueada) return { erro: 'Esta pulseira está bloqueada. Chame o gerente.', codigo: 'bloqueada' }
+  // outro aparelho pode ter aberto enquanto este esperava a trava: usa a conta dele
+  const ja = (await cl.query(`SELECT comanda_id FROM comanda_vinculos WHERE pulseira_id = $1 AND fim_em IS NULL`, [pu.id])).rows[0]
+  if (ja) return { id: ja.comanda_id }
+  const config = await configDaComanda(c.orgId)
+  const nome = texto(p.cliente, 60) || `Pulseira ${uid}`
+  const nova = (await cl.query(
+    `INSERT INTO comandas (org_id, nome, responsavel_nome, origem, dados_confirmados, limite_cents, menor_de_idade,
+                           aberta_por, aberta_no_ponto)
+     VALUES ($1,$2,$2,'atendimento',false,$3,false,$4,(SELECT id FROM comanda_pontos WHERE org_id = $1 AND id::text = $5))
+     RETURNING id, numero`,
+    [c.orgId, nome, config.limitePadraoCents, c.usuarioId, String(p.pontoId ?? '')])).rows[0]
+  await cl.query(`INSERT INTO comanda_vinculos (org_id, comanda_id, pulseira_id, inicio_por) VALUES ($1,$2,$3,$4)`,
+    [c.orgId, nova.id, pu.id, c.usuarioId])
+  await registrar(cl, c, {
+    comandaId: nova.id, acao: 'abrir',
+    descricao: `Conta ${nova.numero} aberta sozinha no primeiro pedido da pulseira ${uid}` + (p.semInternet ? ' (feito sem internet)' : ''),
+    detalhes: { uid, origem: 'atendimento', automatica: true, limiteCents: config.limitePadraoCents },
+  })
+  return { id: nova.id }
+}
+
 export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Promise<ResultadoDoPedido> {
   const idLocal = String(p.idLocal ?? '')
   const falha = (codigo: string, mensagem: string, extra?: Record<string, unknown>): ResultadoDoPedido =>
@@ -439,7 +473,15 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
             WHERE pu.org_id = $1 AND pu.uid = $2 AND v.fim_em IS NULL`, [c.orgId, uid])).rows[0]
         comandaId = r?.comanda_id ?? null
       }
-      if (!comandaId) return falha('sem_conta', 'Esta pulseira não tem conta aberta. Abra a conta antes de lançar.')
+      if (!comandaId && uid) {
+        // Pulseira sem conta (pedido do dono, 15/12/2026): toda pulseira já vale como comanda.
+        // No primeiro pedido a conta abre sozinha, aqui mesmo, na mesma gravação — com ou sem
+        // internet (o pedido da fila também abre). Só zera quando a conta for paga.
+        const aberta = await abrirContaDaPulseira(cl, c, uid, p)
+        if ('erro' in aberta) return falha(aberta.codigo, aberta.erro)
+        comandaId = aberta.id
+      }
+      if (!comandaId) return falha('sem_conta', 'Esta pulseira não tem conta aberta. Encoste a pulseira de novo.')
       comandaId = await contaFinal(cl, c.orgId, comandaId)
 
       // trava a conta: dois tablets lançando pro mesmo cliente somam certo, um depois do outro
