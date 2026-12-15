@@ -312,6 +312,26 @@ function voltarInicio() {
   tela.value = 'inicio'
 }
 
+/*
+ * Botão de voltar do Android no app da maquininha (15/12/2026): volta um passo DENTRO desta tela
+ * (o mesmo que os botões "Voltar" daqui fazem). Na tela inicial não trata: o app vai pro menu.
+ * Durante o envio do pedido não faz nada, pra não sair com o lançamento no meio.
+ */
+function voltarUmPasso(e: Event) {
+  if (enviando.value) { e.preventDefault(); return }
+  const t = tela.value
+  if (t === 'inicio') return
+  e.preventDefault()
+  if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
+  else if (t === 'conta' || t === 'fechar') tela.value = 'menu'
+  else if (t === 'abrir' && carrinho.value.length) tela.value = 'ler'
+  else if (t === 'abrir' && !soAbre.value) tela.value = 'menu'
+  else if (t === 'cardapio' && lida.value && !soPedido.value) tela.value = 'menu'
+  else voltarInicio()
+}
+onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso))
+
 /* ------------------------------------------------------------------ confirmar */
 
 const pin = ref('')

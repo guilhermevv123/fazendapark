@@ -10,6 +10,7 @@ import android.view.WindowManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.CookieManager;
+import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.PluginHandle;
 
@@ -27,6 +28,16 @@ public class MainActivity extends BridgeActivity {
             requestPermissions(new String[] { Manifest.permission.CAMERA }, 41);
         }
         gravarSessao.run();
+        /*
+         * Botão de voltar do Android (15/12/2026, pedido do dono): fechava o app. Agora ele só avisa
+         * a página ("voltarAndroid") e ela volta um passo: fecha janela aberta → passo anterior da
+         * tela → menu. No menu (e no login) não faz nada: a maquininha é interna e fica no app.
+         */
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                try { getBridge().triggerWindowJSEvent("voltarAndroid"); } catch (Exception ignorado) { }
+            }
+        });
     }
 
     /*

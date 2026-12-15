@@ -23,6 +23,7 @@ import { nfc } from './nfc'
 
 noAppDoTablet.value = true
 const route = useRoute()
+const router = useRouter()
 
 /* ------------------------------------------------------------------ login */
 const CHAVE_EMAIL = 'cp_comanda_email'
@@ -121,11 +122,32 @@ function recusado() {
   erro.value = 'Sua entrada venceu. Entre de novo com o seu e-mail e senha.'
 }
 
+/*
+ * Botão de voltar do Android (15/12/2026): o MainActivity não fecha mais o app, manda o evento
+ * "voltarAndroid". Ordem: janela aberta (ModalLateral fecha no Escape) → passo anterior dentro
+ * da tela (quem tratar chama preventDefault no "comanda:voltar") → menu. No menu e no login fica.
+ */
+function voltarAndroid() {
+  if (etapa.value !== 'dentro') return
+  if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    return
+  }
+  const passo = new Event('comanda:voltar', { cancelable: true })
+  window.dispatchEvent(passo)
+  if (passo.defaultPrevented) return
+  if (aba.value !== 'menu') router.replace({ query: {} })
+}
+
 onMounted(() => {
   window.addEventListener('comanda:sair', recusado)
+  window.addEventListener('voltarAndroid', voltarAndroid)
   abrirComandas()
 })
-onBeforeUnmount(() => window.removeEventListener('comanda:sair', recusado))
+onBeforeUnmount(() => {
+  window.removeEventListener('comanda:sair', recusado)
+  window.removeEventListener('voltarAndroid', voltarAndroid)
+})
 
 /* ------------------------------------------------------------------ menu (15/12/2026) */
 /*
@@ -158,6 +180,16 @@ const coluna = computed(() => aba.value === 'pedido' && faixaLarga.value ? 'max-
  * função. Só sobra o aviso vermelho quando o NFC do aparelho está desligado.
  */
 const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
+/* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
+const avisoNfc = ref('')
+let tempoAviso: ReturnType<typeof setTimeout> | undefined
+watch(() => nfc.ultima.value, (u) => {
+  if (!u) return
+  console.info('[nfc] pulseira lida', u.hex, u.numero)
+  avisoNfc.value = `Pulseira lida: ${u.numero}`
+  clearTimeout(tempoAviso)
+  tempoAviso = setTimeout(() => { avisoNfc.value = '' }, 2500)
+})
 </script>
 
 <template>
@@ -246,6 +278,7 @@ const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
         </div>
       </header>
 
+      <div v-if="avisoNfc" class="fixed inset-x-0 top-16 z-40 mx-auto w-fit rounded-md bg-ink-900 px-4 py-2 text-base font-semibold text-white shadow" data-aviso="nfc">{{ avisoNfc }}</div>
       <main class="mx-auto px-3 py-3 sm:px-4 sm:py-5" :class="coluna">
         <ComandaSituacao discreta>
           <!-- MENU -->

@@ -4,7 +4,8 @@ const config: CapacitorConfig = {
   appId: 'br.com.conquistapark.comandas',
   appName: 'Conquista Park',
   webDir: 'dist',
-  android: { allowMixedContent: false },
+  // inspeção pelo cabo/ADB (chrome://inspect): só quem já tem a depuração do aparelho entra
+  android: { allowMixedContent: false, webContentsDebuggingEnabled: true },
   plugins: {
     // as chamadas pro sistema saem pelo Android (não pelo navegador do app): sem CORS e sem
     // cabeçalho Origin, que o porteiro de /api/comandas aceita (`mutacaoDeOutroSite`)

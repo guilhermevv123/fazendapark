@@ -3,6 +3,7 @@ package br.com.conquistapark.comandas;
 import android.nfc.NfcAdapter;
 import android.nfc.Tag;
 import android.os.Bundle;
+import android.util.Log;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -76,6 +77,7 @@ public class LeitorNfcPlugin extends Plugin {
         if (id == null || id.length == 0) return;
         StringBuilder hex = new StringBuilder();
         for (byte b : id) hex.append(String.format("%02X", b));
+        Log.i("LeitorNfc", "pulseira " + hex + " ouvintes=" + hasListeners("pulseira"));
         JSObject dado = new JSObject();
         dado.put("hex", hex.toString());
         notifyListeners("pulseira", dado);
