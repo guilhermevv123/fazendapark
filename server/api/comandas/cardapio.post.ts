@@ -42,18 +42,18 @@ export default defineEventHandler(async (event) => {
         const antes = await q1<any>(`SELECT nome, preco_cents FROM comanda_itens WHERE org_id = $1 AND id::text = $2`, [c.orgId, id])
         if (!antes) recusa('Item não encontrado.', 'item')
         await q1(`UPDATE comanda_itens SET nome = $3, preco_cents = $4, categoria_id = $5, maior_18 = $6, esgotado = $7, ativo = $8,
-                         ordem = COALESCE($9, ordem), icone = $10, foto = $11, atualizado_em = now() WHERE org_id = $1 AND id::text = $2 RETURNING id`,
-        [c.orgId, id, nome, preco, (cat as any).id, !!b.maior18, !!b.esgotado, b.ativo !== false, num(b.ordem), icone(b.icone), foto(b.foto)])
+                         ordem = COALESCE($9, ordem), icone = $10, foto = $11, por_peso = $12, atualizado_em = now() WHERE org_id = $1 AND id::text = $2 RETURNING id`,
+        [c.orgId, id, nome, preco, (cat as any).id, !!b.maior18, !!b.esgotado, b.ativo !== false, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso])
         await registrar(null, c, { acao: 'cardapio',
           descricao: `Editou ${antes.nome}` + (Number(antes.preco_cents) !== preco ? ` — preço ${reaisTexto(Number(antes.preco_cents))} → ${reaisTexto(preco)}` : '')
             + (b.esgotado ? ' (esgotado)' : '') + (b.ativo === false ? ' (desativado)' : '') })
         return { id }
       }
       const r = await q1<any>(
-        `INSERT INTO comanda_itens (org_id, categoria_id, nome, preco_cents, maior_18, esgotado, ordem, icone, foto)
-         VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7, (SELECT COALESCE(MAX(ordem),0)+1 FROM comanda_itens WHERE org_id = $1)), $8, $9) RETURNING id`,
-        [c.orgId, (cat as any).id, nome, preco, !!b.maior18, !!b.esgotado, num(b.ordem), icone(b.icone), foto(b.foto)])
-      await registrar(null, c, { acao: 'cardapio', descricao: `Criou o item ${nome} (${reaisTexto(preco)})` })
+        `INSERT INTO comanda_itens (org_id, categoria_id, nome, preco_cents, maior_18, esgotado, ordem, icone, foto, por_peso)
+         VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7, (SELECT COALESCE(MAX(ordem),0)+1 FROM comanda_itens WHERE org_id = $1)), $8, $9, $10) RETURNING id`,
+        [c.orgId, (cat as any).id, nome, preco, !!b.maior18, !!b.esgotado, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso])
+      await registrar(null, c, { acao: 'cardapio', descricao: `Criou o item ${nome} (${reaisTexto(preco)}${b.porPeso ? ' o kg' : ''})` })
       return { id: r.id }
     }
     if (b.tipo === 'ponto' && b.excluir) {

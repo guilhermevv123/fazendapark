@@ -153,7 +153,8 @@ async function lerELancar(uid: string) {
 /* ------------------------------------------------------------------ o carrinho */
 
 const categoria = ref<string>('')
-const carrinho = ref<{ itemId: string; nome: string; precoCents: number; quantidade: number; maior18: boolean }[]>([])
+/** linha do pedido. Item ao peso (063): uma linha por prato, com o peso e o valor já calculado; `chave` separa os pratos */
+const carrinho = ref<{ chave: string; itemId: string; nome: string; precoCents: number; quantidade: number; maior18: boolean; pesoGramas?: number | null }[]>([])
 const mesa = ref('')
 const clienteNome = ref('')
 /** "12" vira "Mesa 12"; "Quiosque 3" fica como está */
@@ -271,17 +272,48 @@ const excluirLocal = () => excluindo.value && salvarLocal({ id: excluindo.value.
 const totalCarrinho = computed(() => carrinho.value.reduce((s, i) => s + i.precoCents * i.quantidade, 0))
 const qtdCarrinho = computed(() => carrinho.value.reduce((s, i) => s + i.quantidade, 0))
 
-function por(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado: boolean }) {
+function por(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado: boolean; porPeso?: boolean }) {
   if (item.esgotado) return
-  const l = carrinho.value.find((c) => c.itemId === item.id)
+  if (item.porPeso) { abrirPeso(item); return }
+  const l = carrinho.value.find((c) => c.itemId === item.id && !c.pesoGramas)
   if (l) l.quantidade++
-  else carrinho.value.push({ itemId: item.id, nome: item.nome, precoCents: item.precoCents, quantidade: 1, maior18: item.maior18 })
+  else carrinho.value.push({ chave: item.id, itemId: item.id, nome: item.nome, precoCents: item.precoCents, quantidade: 1, maior18: item.maior18 })
 }
+/** tira um do produto (o último prato, se for ao peso) */
 function tirar(itemId: string) {
-  const l = carrinho.value.find((c) => c.itemId === itemId)
+  const l = [...carrinho.value].reverse().find((c) => c.itemId === itemId)
+  if (l) tirarLinha(l.chave)
+}
+function tirarLinha(chave: string) {
+  const l = carrinho.value.find((c) => c.chave === chave)
   if (!l) return
   l.quantidade--
-  if (l.quantidade <= 0) carrinho.value = carrinho.value.filter((c) => c.itemId !== itemId)
+  if (l.quantidade <= 0 || l.pesoGramas) carrinho.value = carrinho.value.filter((c) => c.chave !== chave)
+}
+
+/* ---- refeição ao peso (17/12/2026): o atendente digita o peso da balança e o valor sai na hora.
+   Os números entram como na balança: 4-5-2 = 0,452 kg. O servidor refaz a conta com o preço dele. */
+const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean } | null>(null)
+const pesoDigitado = ref('')
+const pesoGramas = computed(() => Number(pesoDigitado.value || '0'))
+const pesoEmKg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
+const valorDoPeso = computed(() => pesando.value ? Math.round((pesando.value.precoCents * pesoGramas.value) / 1000) : 0)
+function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean }) {
+  pesando.value = item
+  pesoDigitado.value = ''
+}
+function teclaPeso(t: string) {
+  if (t === 'apagar') pesoDigitado.value = pesoDigitado.value.slice(0, -1)
+  else if (t === 'limpar') pesoDigitado.value = ''
+  else if (pesoDigitado.value.length < 5) pesoDigitado.value = (pesoDigitado.value + t).replace(/^0+/, '')
+}
+function confirmarPeso() {
+  const it = pesando.value
+  const g = pesoGramas.value
+  if (!it || g <= 0) return
+  carrinho.value.push({ chave: `${it.id}#${Date.now()}`, itemId: it.id, nome: `${it.nome} (${pesoEmKg(g)})`,
+    precoCents: valorDoPeso.value, quantidade: 1, maior18: it.maior18, pesoGramas: g })
+  pesando.value = null
 }
 function limparPedido() {
   carrinho.value = []
@@ -341,6 +373,7 @@ function voltarInicio() {
  */
 function voltarUmPasso(e: Event) {
   if (enviando.value) { e.preventDefault(); return }
+  if (pesando.value) { e.preventDefault(); pesando.value = null; return }
   const t = tela.value
   if (t === 'inicio') return
   e.preventDefault()
@@ -388,7 +421,7 @@ async function confirmar() {
   const pedido = {
     // no caminho rápido a conta vem da cópia: o servidor acha a conta ATUAL pela pulseira
     idLocal: novoIdLocal(), uid: l.uid, comandaId: l.rapida || !l.conta ? null : l.conta.id,
-    itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade })),
+    itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, pesoGramas: i.pesoGramas ?? null })),
     mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
     feitoEm: new Date().toISOString(), pin: pin.value || null,
   }
@@ -709,7 +742,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                 <span class="flex min-w-0 flex-1 flex-col justify-between gap-0.5 py-2 pl-3 pr-24 sm:w-full sm:gap-1 sm:px-3 sm:pb-3">
                   <span class="line-clamp-2 font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem]">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
-                    <span class="titulo font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}</span>
+                    <span class="titulo font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}<span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
                     <span v-if="i.esgotado" class="selo-erro">esgotado</span>
                   </span>
                 </span>
@@ -736,15 +769,17 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </div>
         <p v-if="!carrinho.length" class="rounded-card bg-ink-50 p-4 text-center text-sm text-ink-600">Toque nos produtos para adicionar.</p>
         <ul class="max-h-[50vh] space-y-2 overflow-y-auto">
-          <li v-for="c in carrinho" :key="c.itemId" class="flex items-center gap-2 rounded-card bg-ink-50 p-2">
+          <li v-for="c in carrinho" :key="c.chave" class="flex items-center gap-2 rounded-card bg-ink-50 p-2">
             <FotoDoItem :item="estado!.itens.find((x) => x.id === c.itemId) ?? { nome: c.nome }" :categoria="catDoItem(estado!.itens.find((x) => x.id === c.itemId)?.categoriaId ?? '')" :tamanho="34" class="h-10 w-10 shrink-0 rounded-card" />
             <span class="min-w-0 flex-1">
               <span class="block truncate text-sm font-semibold leading-tight">{{ c.nome }}</span>
               <span class="text-xs text-ink-600">{{ reais(c.precoCents * c.quantidade) }}</span>
             </span>
-            <button type="button" class="flex h-9 w-9 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold" :aria-label="`Tirar um ${c.nome}`" @click="tirar(c.itemId)">−</button>
-            <span class="w-6 text-center font-bold">{{ c.quantidade }}</span>
-            <button type="button" class="flex h-9 w-9 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold" :aria-label="`Mais um ${c.nome}`" @click="c.quantidade++">+</button>
+            <button type="button" class="flex h-9 w-9 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold" :aria-label="`Tirar um ${c.nome}`" @click="tirarLinha(c.chave)">−</button>
+            <template v-if="!c.pesoGramas">
+              <span class="w-6 text-center font-bold">{{ c.quantidade }}</span>
+              <button type="button" class="flex h-9 w-9 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold" :aria-label="`Mais um ${c.nome}`" @click="c.quantidade++">+</button>
+            </template>
           </li>
         </ul>
         <input v-model="observacao" class="campo" placeholder="Observação (ex.: sem gelo, bem passado)">
@@ -803,7 +838,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
               <tr><th class="px-5 py-2">Produto</th><th class="text-right">Qtd.</th><th class="text-right">Preço un.</th><th class="px-5 text-right">Subtotal</th></tr>
             </thead>
             <tbody class="divide-y divide-linha">
-              <tr v-for="c in carrinho" :key="c.itemId" class="text-base">
+              <tr v-for="c in carrinho" :key="c.chave" class="text-base">
                 <td class="px-5 py-2.5 font-semibold">{{ c.nome }}</td>
                 <td class="text-right tabular-nums">{{ c.quantidade }}</td>
                 <td class="text-right tabular-nums text-ink-600">{{ reais(c.precoCents) }}</td>
@@ -941,5 +976,30 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
       <button type="button" class="btn-primario min-h-[72px] w-full text-xl" @click="voltarInicio">Início</button>
     </section>
+
+    <!-- PESO: item vendido ao quilo (17/12/2026) -->
+    <div v-if="pesando" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" data-parte="peso" @click.self="pesando = null">
+      <div class="w-full max-w-sm space-y-3 rounded-t-card bg-white p-4 shadow-xl sm:rounded-card">
+        <div>
+          <p class="titulo text-lg font-bold leading-tight">{{ pesando.nome }}</p>
+          <p class="text-sm text-ink-600">{{ reais(pesando.precoCents) }} o kg · digite o peso da balança</p>
+        </div>
+        <div class="rounded-card bg-ink-50 px-4 py-3 text-right">
+          <p class="titulo text-4xl font-bold tabular-nums" data-parte="peso-kg">{{ pesoEmKg(pesoGramas) }}</p>
+          <p class="titulo text-2xl font-bold text-acao tabular-nums" data-parte="peso-valor">{{ reais(valorDoPeso) }}</p>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button v-for="t in ['1','2','3','4','5','6','7','8','9']" :key="t" type="button"
+                  class="btn-secundario min-h-[56px] text-2xl font-bold" @click="teclaPeso(t)">{{ t }}</button>
+          <button type="button" class="btn-secundario min-h-[56px] text-base font-semibold" @click="teclaPeso('limpar')">Limpar</button>
+          <button type="button" class="btn-secundario min-h-[56px] text-2xl font-bold" @click="teclaPeso('0')">0</button>
+          <button type="button" class="btn-secundario min-h-[56px] text-2xl font-bold" aria-label="Apagar" @click="teclaPeso('apagar')">⌫</button>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="pesando = null">Cancelar</button>
+          <button type="button" class="btn-primario min-h-[56px] flex-[2] text-lg" :disabled="pesoGramas <= 0" data-acao="peso-ok" @click="confirmarPeso">Adicionar</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>

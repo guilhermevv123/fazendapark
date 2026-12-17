@@ -352,7 +352,12 @@ export async function grupoDaConta(orgId: string, conta: { id: string; orderId: 
 
 /* ------------------------------------------------------------------ lançamento */
 
-export interface ItemPedido { itemId: string; quantidade: number }
+export interface ItemPedido { itemId: string; quantidade: number; pesoGramas?: number | null }
+
+/** Peso em texto: 452 → "0,452 kg". */
+export const pesoTexto = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
+/** Valor de um prato ao peso: preço do quilo × gramas ÷ 1000, arredondado no centavo. */
+export const valorPorPeso = (precoKgCents: number, gramas: number) => Math.round((precoKgCents * gramas) / 1000)
 
 export interface PedidoDoTablet {
   idLocal: string
@@ -436,13 +441,17 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
   }
 
   const itensPedidos = (Array.isArray(p.itens) ? p.itens : [])
-    .map((i) => ({ itemId: String(i?.itemId ?? ''), quantidade: Math.trunc(Number(i?.quantidade)) }))
+    .map((i) => {
+      const g = Math.trunc(Number((i as any)?.pesoGramas))
+      return { itemId: String(i?.itemId ?? ''), quantidade: Math.trunc(Number(i?.quantidade)), pesoGramas: g > 0 ? g : null }
+    })
     .filter((i) => i.itemId && i.quantidade > 0)
   if (!itensPedidos.length) return falha('sem_itens', 'O pedido está vazio. Escolha pelo menos um item.')
   // id que não é uuid daria erro 500 no banco e travaria a fila inteira do tablet
   if (itensPedidos.some((i) => !EH_UUID.test(i.itemId))) return falha('item_sumiu', 'Um item do pedido não existe mais no cardápio. Refaça o pedido.')
   if (p.comandaId && !EH_UUID.test(String(p.comandaId))) return falha('sem_conta', 'Conta inválida. Encoste a pulseira de novo.')
   if (itensPedidos.some((i) => i.quantidade > 999)) return falha('quantidade', 'Quantidade alta demais num item.')
+  if (itensPedidos.some((i) => i.pesoGramas && i.pesoGramas > 50000)) return falha('peso', 'Peso alto demais (máximo 50 kg).')
 
   const feitoEm = paraDataValida(p.feitoEm) ?? new Date()
   // "Sem internet": o tablet não tinha como pedir o PIN do gerente nem saber que a conta fechou.
@@ -497,11 +506,21 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       // o cardápio de agora (preço do servidor, sempre)
       const ids = [...new Set(itensPedidos.map((i) => i.itemId))]
       const cardapio = (await cl.query(
-        `SELECT id, nome, preco_cents, maior_18, esgotado, ativo FROM comanda_itens WHERE org_id = $1 AND id = ANY($2::uuid[])`,
+        `SELECT id, nome, preco_cents, maior_18, esgotado, ativo, por_peso FROM comanda_itens WHERE org_id = $1 AND id = ANY($2::uuid[])`,
         [c.orgId, ids])).rows
       const porId = new Map(cardapio.map((r: any) => [r.id, r]))
       const faltando = ids.filter((id) => !porId.has(id))
       if (faltando.length) return falha('item_sumiu', 'Um item do pedido não existe mais no cardápio. Refaça o pedido.')
+      // item ao peso: sem o peso não tem como cobrar (o tablet antigo não manda) → recusa clara
+      const semPeso = itensPedidos.filter((i) => porId.get(i.itemId).por_peso && !i.pesoGramas)
+      if (semPeso.length) return falha('peso', `Falta o peso de ${porId.get(semPeso[0].itemId).nome}. Atualize o app e digite o peso.`)
+      // valor e nome de cada linha: ao peso vira 1 prato com o valor calculado aqui (preço do servidor)
+      const linha = (i: { itemId: string; quantidade: number; pesoGramas: number | null }) => {
+        const it = porId.get(i.itemId)
+        if (!it.por_peso) return { precoCents: Number(it.preco_cents), quantidade: i.quantidade, nome: it.nome, pesoGramas: null }
+        return { precoCents: valorPorPeso(Number(it.preco_cents), i.pesoGramas!), quantidade: 1,
+          nome: `${it.nome} (${pesoTexto(i.pesoGramas!)})`, pesoGramas: i.pesoGramas }
+      }
 
       let gerenteQueLiberou: { id: string; nome: string } | null = null
       const precisaLiberar = async (motivo: string, codigo: string, extra: Record<string, unknown> = {}) => {
@@ -523,7 +542,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
         avisos.push(`item +18 (${nomes}) em pulseira de menor`)
       }
 
-      const novoCents = itensPedidos.reduce((s, i) => s + Number(porId.get(i.itemId).preco_cents) * i.quantidade, 0)
+      const novoCents = itensPedidos.reduce((s, i) => { const l = linha(i); return s + l.precoCents * l.quantidade }, 0)
       const atual = Number((await cl.query(`SELECT ${SQL_TOTAL} AS t FROM comandas c WHERE c.id = $1`, [comandaId])).rows[0].t)
       const limite = Number(conta.limite_cents)
       if (limite > 0 && atual + novoCents > limite) {
@@ -554,12 +573,13 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
 
       for (const i of itensPedidos) {
         const it = porId.get(i.itemId)
+        const l = linha(i)
         await cl.query(
-          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`, [c.orgId, lanc.id, comandaId, it.id, it.nome, it.preco_cents, i.quantidade])
+          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, peso_gramas)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [c.orgId, lanc.id, comandaId, it.id, l.nome, l.precoCents, l.quantidade, l.pesoGramas])
       }
 
-      const resumoItens = itensPedidos.map((i) => `${i.quantidade}× ${porId.get(i.itemId).nome}`).join(', ')
+      const resumoItens = itensPedidos.map((i) => { const l = linha(i); return `${l.quantidade}× ${l.nome}` }).join(', ')
       await registrar(cl, c, {
         comandaId,
         acao: pendente ? 'pedido_apos_fechar' : 'pedido',

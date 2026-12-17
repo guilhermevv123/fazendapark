@@ -48,7 +48,7 @@ const editando = ref<any>(null)
 const erroForm = ref('')
 function novoProduto() {
   erroForm.value = ''
-  editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, esgotado: false, ativo: true }
+  editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, porPeso: false, esgotado: false, ativo: true }
 }
 function editarProduto(i: any) { erroForm.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', foto: i.foto ?? null } }
 
@@ -154,10 +154,11 @@ async function usarPadrao() {
             <FotoDoItem :item="i" :categoria="catDe(i.categoriaId)" :tamanho="48" class="h-16 w-16 shrink-0 rounded-card bg-gradient-to-b from-ink-50 to-white ring-1 ring-linha" />
             <div class="min-w-0 flex-1">
               <p class="truncate font-semibold">{{ i.nome }}</p>
-              <p class="titulo text-lg font-bold text-acao">{{ reais(i.precoCents) }}</p>
+              <p class="titulo text-lg font-bold text-acao">{{ reais(i.precoCents) }}<span v-if="i.porPeso" class="text-sm font-semibold"> o kg</span></p>
               <p class="text-xs text-ink-600">{{ catDe(i.categoriaId)?.nome }} · {{ i.vendidos }} vendido(s)</p>
               <div class="mt-1 flex flex-wrap gap-1">
                 <span v-if="i.maior18" class="selo-neutro">+18</span>
+                <span v-if="i.porPeso" class="selo-neutro">ao peso</span>
                 <span v-if="i.esgotado" class="selo-erro">esgotado</span>
               </div>
               <div class="mt-2 flex gap-1.5">
@@ -184,14 +185,19 @@ async function usarPadrao() {
           </div>
           <div class="min-w-0 space-y-1">
             <p class="truncate font-semibold">{{ editando.nome || (editando.tipo === 'item' ? 'Novo produto' : 'Nova categoria') }}</p>
-            <p v-if="editando.tipo === 'item'" class="titulo font-bold text-acao">{{ reais(editando.precoCents || 0) }}</p>
+            <p v-if="editando.tipo === 'item'" class="titulo font-bold text-acao">{{ reais(editando.precoCents || 0) }}<span v-if="editando.porPeso" class="text-sm font-semibold"> o kg</span></p>
             <p class="text-xs text-ink-600">{{ editando.icone ? `Ícone: ${nomeDoIcone(editando.icone) || 'escolhido'}` : 'Ícone automático, pelo nome.' }}</p>
           </div>
         </div>
         <label class="block"><span class="rotulo">Nome</span>
           <input v-model="editando.nome" class="campo text-lg" :placeholder="editando.tipo === 'item' ? 'Ex.: Batata frita' : 'Ex.: Porções'" :maxlength="editando.tipo === 'item' ? 60 : 40" required></label>
         <template v-if="editando.tipo === 'item'">
-          <label class="block"><span class="rotulo">Preço</span><CampoMoeda v-model="editando.precoCents" /></label>
+          <label class="flex items-start gap-2 rounded-card border border-linha p-3" data-parte="por-peso">
+            <input v-model="editando.porPeso" type="checkbox" class="mt-0.5 h-5 w-5">
+            <span><b>Vendido por peso</b> (refeição ao quilo)
+              <span class="block text-xs text-ink-600">Na maquininha o atendente digita o peso do prato e o valor sai sozinho.</span></span>
+          </label>
+          <label class="block"><span class="rotulo">{{ editando.porPeso ? 'Preço do quilo (kg)' : 'Preço' }}</span><CampoMoeda v-model="editando.precoCents" /></label>
           <label class="block"><span class="rotulo">Categoria</span>
             <select v-model="editando.categoriaId" class="campo" required>
               <option v-for="c in d.categorias" :key="c.id" :value="c.id">{{ c.nome }}</option>
