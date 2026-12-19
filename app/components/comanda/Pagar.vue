@@ -47,7 +47,10 @@ const conta = computed(() => dados.value?.conta)
 const itens = computed(() => (dados.value?.itens ?? []).filter((i: any) => !i.cancelado))
 const grupoAberto = computed(() => (dados.value?.grupo ?? []).filter((g: any) => g.id !== conta.value?.id && g.situacao === 'aberta' && g.faltaCents > 0))
 
-function irPagar(junto = false) {
+/** como vai pagar: tudo de uma vez, dividido igual entre N pessoas, ou cada um paga um valor */
+const inicio = ref<'junto' | 'iguais' | 'valor'>('junto')
+function irPagar(junto = false, como: 'junto' | 'iguais' | 'valor' = 'junto') {
+  inicio.value = como
   const c = conta.value
   aPagar.value = [{ id: c.id, numero: c.numero, nome: c.nome, faltaCents: c.faltaCents },
     ...(junto ? grupoAberto.value.map((g: any) => ({ id: g.id, numero: g.numero, nome: g.nome, faltaCents: g.faltaCents })) : [])]
@@ -167,10 +170,20 @@ function proximo() {
       <template v-if="conta.situacao === 'aberta'">
         <div v-if="!dados.pode.fechar" class="faixa-aviso">Para fechar, mande o cliente ao caixa.</div>
         <div v-else class="grid gap-3 sm:grid-cols-2">
-          <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="proximo">Voltar</button>
           <button v-if="conta.faltaCents > 0" type="button" data-acao="pagar" class="btn-primario min-h-[64px] text-xl" @click="irPagar(false)">Pagar {{ reais(conta.faltaCents) }}</button>
           <button v-else type="button" class="btn-primario min-h-[64px] text-lg" @click="fecharSemValor">Fechar conta (nada a pagar)</button>
+          <template v-if="conta.faltaCents > 0">
+            <button type="button" data-acao="dividir-iguais" class="btn-secundario min-h-[64px] whitespace-normal leading-tight" @click="irPagar(false, 'iguais')">
+              <span class="block text-lg font-semibold">Dividir igual</span>
+              <span class="block text-xs text-ink-600">Diz quantas pessoas e mostra quanto cada uma paga</span>
+            </button>
+            <button type="button" data-acao="dividir-valor" class="btn-secundario min-h-[64px] whitespace-normal leading-tight" @click="irPagar(false, 'valor')">
+              <span class="block text-lg font-semibold">Cada um paga um valor</span>
+              <span class="block text-xs text-ink-600">Cada pessoa paga quanto quiser até fechar a conta</span>
+            </button>
+          </template>
           <button v-if="grupoAberto.length" type="button" class="btn-secundario min-h-[56px] sm:col-span-2" @click="irPagar(true)">Pagar o grupo todo junto</button>
+          <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="proximo">Voltar</button>
         </div>
       </template>
       <button v-if="temImpressora" type="button" data-acao="imprimir-extrato" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(false)">
@@ -180,7 +193,7 @@ function proximo() {
     </section>
 
     <!-- PAGAR -->
-    <ComandaPagamento v-else-if="tela === 'pagar'" :contas="aPagar" @pago="pago" @voltar="voltarDoPagamento" />
+    <ComandaPagamento v-else-if="tela === 'pagar'" :contas="aPagar" :inicio="inicio" @pago="pago" @voltar="voltarDoPagamento" />
 
     <!-- PAGO -->
     <section v-else-if="tela === 'pago'" class="space-y-4">

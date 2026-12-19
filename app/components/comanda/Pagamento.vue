@@ -21,7 +21,8 @@ import { reais } from '~/composables/formato'
 import CampoMoeda from '~/components/CampoMoeda.vue'
 
 interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: number }
-const props = defineProps<{ contas: ContaAPagar[] }>()
+/** `inicio`: abre direto num jeito de pagar (o Receber da maquininha tem os botões na tela do resumo) */
+const props = defineProps<{ contas: ContaAPagar[]; inicio?: 'junto' | 'iguais' | 'valor' }>()
 const emit = defineEmits<{ pago: [resultado: { trocoCents: number; contas: number }]; voltar: [] }>()
 
 type Forma = 'pix' | 'debito' | 'credito' | 'dinheiro'
@@ -101,7 +102,8 @@ async function confirmar() {
 
 /* ------------------------------------------------------------------ dividir a conta */
 
-type Jeito = 'iguais' | 'itens'
+/** iguais: divide por N · valor: cada pessoa paga o valor que quiser até zerar · itens: marca o que consumiu */
+type Jeito = 'iguais' | 'valor' | 'itens'
 const jeito = ref<Jeito | null>(null)
 const pessoas = ref(2)
 const partes = ref<{ n: number; forma: Forma; valorCents: number; trocoCents: number; itens: string }[]>([])
@@ -138,6 +140,8 @@ function prepararParte() {
   if (jeito.value === 'itens') {
     marcados.value = []
     parte.valorCents = itensAbertos.value.length ? 0 : total.value
+  } else if (jeito.value === 'valor') {
+    parte.valorCents = 0
   } else {
     parte.valorCents = valorDeCada.value
   }
@@ -196,7 +200,9 @@ async function registrarParte() {
   const nomesDosItens = itens.value.filter((i) => marcados.value.includes(i.id)).map((i) => `${i.quantidade}× ${i.nome}`).join(', ')
   const nota = jeito.value === 'iguais'
     ? `Conta dividida em ${pessoas.value} partes iguais — pessoa ${n} de ${pessoas.value}`
-    : `Conta dividida — pessoa ${n}${nomesDosItens ? `: ${nomesDosItens}` : ''}`
+    : jeito.value === 'valor'
+      ? `Conta dividida por valor — pessoa ${n}`
+      : `Conta dividida — pessoa ${n}${nomesDosItens ? `: ${nomesDosItens}` : ''}`
   const forma = parte.forma
   const trocoCents = trocoDaParte.value
   const antes = total.value
@@ -250,8 +256,17 @@ watch(() => props.contas, () => {
   linhas.value = []
   zerarDivisao()
   modo.value = 'junto'
+  if (props.inicio === 'iguais' || props.inicio === 'valor') {
+    modo.value = 'dividir'
+    escolherJeito(props.inicio)
+  }
   conferir()
 }, { immediate: true })
+/** "cada um paga um valor": um toque para a pessoa da vez pagar tudo o que sobrou */
+function pagarOResto() {
+  parte.valorCents = total.value
+  parte.recebidoCents = total.value
+}
 </script>
 
 <template>
@@ -323,6 +338,10 @@ watch(() => props.contas, () => {
         <button type="button" data-acao="dividir-iguais" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('iguais')">
           <span class="block text-lg font-semibold">Em partes iguais</span>
           <span class="block text-sm text-ink-600">Diz quantas pessoas e o sistema mostra quanto cada uma paga.</span>
+        </button>
+        <button type="button" data-acao="dividir-valor" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('valor')">
+          <span class="block text-lg font-semibold">Cada um paga um valor</span>
+          <span class="block text-sm text-ink-600">Cada pessoa paga quanto quiser, até a conta zerar.</span>
         </button>
         <button type="button" data-acao="dividir-itens" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('itens')">
           <span class="block text-lg font-semibold">Cada um paga o que consumiu</span>
@@ -402,6 +421,13 @@ watch(() => props.contas, () => {
           <span class="rotulo">Valor desta pessoa</span>
           <CampoMoeda v-model="parte.valorCents" />
         </label>
+        <div v-if="jeito === 'valor'" class="flex flex-wrap items-center justify-between gap-2" data-parte="valor-livre">
+          <p class="text-ink-700">
+            <template v-if="parte.valorCents > 0 && parte.valorCents < total">Depois desta pessoa ainda faltam <b>{{ reais(total - parte.valorCents) }}</b></template>
+            <template v-else>Falta pagar <b>{{ reais(total) }}</b></template>
+          </p>
+          <button type="button" data-acao="pagar-o-resto" class="btn-secundario min-h-[48px]" @click="pagarOResto">Pagar o resto ({{ reais(total) }})</button>
+        </div>
 
         <div>
           <p class="rotulo">Como pagou</p>
