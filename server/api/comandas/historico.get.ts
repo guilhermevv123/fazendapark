@@ -17,7 +17,7 @@ import { q } from '../../utils/db'
 const FORMA: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito' }
 const TITULO: Record<string, string> = {
   abrir: 'Conta aberta', fechar: 'Conta fechada', desfazer_pedido: 'Pedido desfeito', cancelar_item: 'Item cancelado',
-  trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado',
+  devolver: 'Devolução', trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado',
 }
 
 export default defineEventHandler(async (event) => {

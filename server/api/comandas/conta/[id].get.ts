@@ -27,7 +27,7 @@ export default defineEventHandler(async (event) => {
                LEFT JOIN users uf ON uf.id = c.fechada_por
                LEFT JOIN comanda_pontos pa ON pa.id = c.aberta_no_ponto
               WHERE c.id = $1`, [id]),
-    q<any>(`SELECT i.id, i.nome, i.preco_cents, i.quantidade, i.desconto_cents, i.desconto_motivo,
+    q<any>(`SELECT i.id, i.item_id, i.peso_gramas, i.nome, i.preco_cents, i.quantidade, i.desconto_cents, i.desconto_motivo,
                    i.cancelado, i.cancelado_em, i.cancelado_motivo, uc.name AS cancelado_por, i.substitui_id,
                    l.id AS lancamento_id, l.feito_em, l.recebido_em, l.feito_sem_internet, l.mesa, l.cliente_nome, l.observacao,
                    l.chegou_depois_de_fechada, l.atendente_id, l.preparo,
@@ -78,7 +78,8 @@ export default defineEventHandler(async (event) => {
       cobradaEm: extra?.cobrada_em ?? null,
     },
     itens: itens.map((i) => ({
-      id: i.id, nome: i.nome, precoCents: Number(i.preco_cents), quantidade: i.quantidade,
+      id: i.id, produtoId: i.item_id, pesoGramas: i.peso_gramas == null ? null : Number(i.peso_gramas),
+      nome: i.nome, precoCents: Number(i.preco_cents), quantidade: i.quantidade,
       subtotalCents: Number(i.preco_cents) * i.quantidade - Number(i.desconto_cents),
       descontoCents: Number(i.desconto_cents), descontoMotivo: i.desconto_motivo,
       cancelado: i.cancelado, canceladoEm: i.cancelado_em, canceladoPor: i.cancelado_por, canceladoMotivo: i.cancelado_motivo,

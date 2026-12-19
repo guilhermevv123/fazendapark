@@ -1,0 +1,198 @@
+<script setup lang="ts">
+/**
+ * Devolver (19/12/2026, pedido do dono) — o cliente devolve o que sobrou fechado antes de pagar
+ * (comprou 10 cervejas, sobrou 1). Encosta a pulseira → aparece o que foi lançado, somado por
+ * produto → toca no item, escolhe quantas voltam → confirma → o valor sai da conta.
+ * Só caixa e gerente (o servidor confere). Comida no peso e cortesia não aparecem.
+ */
+import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { reais } from '~/composables/formato'
+
+type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
+type Tela = 'ler' | 'lista' | 'quantos' | 'feito'
+const tela = ref<Tela>('ler')
+const erro = ref('')
+const aviso = ref('')
+const uid = ref('')
+const dados = ref<any>(null)
+const escolhido = ref<Linha | null>(null)
+const quantos = ref(1)
+const enviando = ref(false)
+const ultima = ref<{ nome: string; quantidade: number; valorCents: number } | null>(null)
+
+const conta = computed(() => dados.value?.conta)
+const linhas = computed<Linha[]>(() => {
+  const m = new Map<string, Linha>()
+  for (const i of dados.value?.itens ?? []) {
+    if (i.cancelado || i.pesoGramas != null || !(i.precoCents > 0)) continue
+    const chave = `${i.produtoId ?? i.nome}|${i.precoCents}`
+    const l = m.get(chave) ?? { chave, produtoId: i.produtoId ?? null, nome: i.nome, precoCents: i.precoCents, quantidade: 0, totalCents: 0 }
+    l.quantidade += i.quantidade
+    l.totalCents += i.subtotalCents
+    m.set(chave, l)
+  }
+  return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+})
+
+async function carregar(contaId: string) {
+  dados.value = await chamar<any>(`/api/comandas/conta/${contaId}`)
+}
+
+async function aoLer(lido: string) {
+  if (tela.value === 'quantos' || enviando.value) return
+  erro.value = ''
+  aviso.value = ''
+  try {
+    const r = await chamar<any>(`/api/comandas/pulseira/${encodeURIComponent(lido)}`)
+    if (r.tipo !== 'em_uso') {
+      bip('erro')
+      dados.value = null
+      tela.value = 'ler'
+      aviso.value = r.tipo === 'bloqueada' ? `Pulseira ${lido} está bloqueada.` : `A pulseira ${lido} não tem conta aberta.`
+      return
+    }
+    uid.value = lido
+    await carregar(r.conta.id)
+    bip('ok')
+    if (conta.value?.situacao !== 'aberta') {
+      aviso.value = 'Esta conta já foi fechada. Devolução depois de pago é acertada no caixa, por fora.'
+    }
+    tela.value = 'lista'
+  } catch (e) {
+    bip('erro')
+    erro.value = mensagemDoErro(e)
+  }
+}
+useLeitorDePulseira(aoLer, computed(() => tela.value !== 'quantos' && !enviando.value))
+
+function escolher(l: Linha) {
+  if (conta.value?.situacao !== 'aberta') return
+  escolhido.value = l
+  quantos.value = 1
+  erro.value = ''
+  tela.value = 'quantos'
+}
+function mudar(d: number) {
+  const max = escolhido.value?.quantidade ?? 1
+  quantos.value = Math.min(max, Math.max(1, quantos.value + d))
+}
+const valorDaDevolucao = computed(() => (escolhido.value?.precoCents ?? 0) * quantos.value)
+
+async function confirmar() {
+  const l = escolhido.value
+  if (!l || enviando.value) return
+  enviando.value = true
+  erro.value = ''
+  try {
+    const r = await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
+      method: 'POST',
+      body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: quantos.value },
+    })
+    ultima.value = { nome: l.nome, quantidade: quantos.value, valorCents: valorDaDevolucao.value }
+    await carregar(r.conta?.id ?? conta.value.id)
+    bip('ok')
+    tela.value = 'feito'
+  } catch (e) {
+    bip('erro')
+    erro.value = mensagemDoErro(e)
+  } finally {
+    enviando.value = false
+  }
+}
+function proximo() {
+  dados.value = null
+  escolhido.value = null
+  ultima.value = null
+  aviso.value = ''
+  erro.value = ''
+  tela.value = 'ler'
+}
+</script>
+
+<template>
+  <div class="mx-auto max-w-4xl space-y-4" data-tela="devolver">
+    <div>
+      <h1 class="titulo text-2xl font-bold">Devolver item</h1>
+      <p class="text-sm text-ink-600">O cliente devolve o que sobrou fechado e o valor sai da conta dele.</p>
+    </div>
+    <p v-if="erro" class="faixa-erro">{{ erro }}</p>
+
+    <!-- LER -->
+    <section v-if="tela === 'ler'" class="space-y-3">
+      <div class="card flex flex-col items-center gap-3 p-12 text-center">
+        <div class="flex h-24 w-24 animate-pulse items-center justify-center rounded-full bg-acao-claro text-acao">
+          <svg viewBox="0 0 24 24" class="h-12 w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
+        </div>
+        <p class="titulo text-2xl font-bold">Encoste a pulseira do cliente</p>
+      </div>
+      <p v-if="aviso" class="faixa-aviso text-center text-base">{{ aviso }}</p>
+    </section>
+
+    <!-- LISTA -->
+    <section v-else-if="tela === 'lista' && conta" class="space-y-4">
+      <div class="card p-5">
+        <p class="text-sm font-semibold text-ink-600">Conta nº {{ conta.numero }} · pulseira {{ uid }}</p>
+        <p class="titulo text-2xl font-bold">{{ conta.nome }}</p>
+        <p class="mt-1 flex items-baseline justify-between"><span class="font-semibold">Total da conta</span><span class="titulo text-2xl font-bold text-acao">{{ reais(conta.faltaCents) }}</span></p>
+      </div>
+      <p v-if="aviso" class="faixa-aviso text-base">{{ aviso }}</p>
+      <template v-else>
+        <p class="titulo-bloco">Toque no item que o cliente está devolvendo</p>
+        <ul class="space-y-2">
+          <li v-for="l in linhas" :key="l.chave">
+            <button type="button" class="card flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99] active:bg-acao-claro"
+                    data-acao="escolher-item" @click="escolher(l)">
+              <span class="min-w-0">
+                <span class="block text-lg font-semibold leading-tight text-ink-900">{{ l.quantidade }}× {{ l.nome }}</span>
+                <span class="block text-sm text-ink-600">{{ reais(l.precoCents) }} cada</span>
+              </span>
+              <span class="titulo shrink-0 font-semibold tabular-nums">{{ reais(l.totalCents) }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-if="!linhas.length" class="card p-5 text-center text-ink-600">Nada nesta conta pode ser devolvido. Comida no peso e cortesia não entram.</p>
+      </template>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Outra pulseira</button>
+    </section>
+
+    <!-- QUANTOS -->
+    <section v-else-if="tela === 'quantos' && escolhido" class="space-y-4">
+      <div class="card p-5 text-center">
+        <p class="text-sm font-semibold text-ink-600">{{ conta?.nome }} · lançou {{ escolhido.quantidade }}</p>
+        <p class="titulo mt-1 text-2xl font-bold">{{ escolhido.nome }}</p>
+        <p class="mt-4 text-ink-700">Quantos voltam?</p>
+        <div class="mt-2 flex items-center justify-center gap-5">
+          <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos <= 1" aria-label="Menos um" @click="mudar(-1)">−</button>
+          <span class="titulo w-20 text-center text-5xl font-bold tabular-nums" data-parte="quantidade">{{ quantos }}</span>
+          <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos >= escolhido.quantidade" aria-label="Mais um" @click="mudar(1)">+</button>
+        </div>
+        <p class="mt-4 text-lg">Sai da conta: <b class="titulo text-2xl text-acao">− {{ reais(valorDaDevolucao) }}</b></p>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
+        <button type="button" class="btn-primario min-h-[64px] text-lg" :disabled="enviando" data-acao="confirmar-devolucao" @click="confirmar">
+          {{ enviando ? 'Devolvendo…' : 'Confirmar devolução' }}
+        </button>
+      </div>
+    </section>
+
+    <!-- FEITO -->
+    <section v-else-if="tela === 'feito' && ultima" class="space-y-4">
+      <div class="card p-8 text-center">
+        <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success-100 text-ok">
+          <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
+        </div>
+        <p class="titulo mt-3 text-2xl font-bold">{{ ultima.quantidade }}× {{ ultima.nome }} devolvido</p>
+        <p class="mt-1 text-lg">− {{ reais(ultima.valorCents) }}</p>
+        <p class="mt-3 text-ink-700">Novo total da conta</p>
+        <p class="titulo text-4xl font-bold text-acao">{{ reais(conta?.faltaCents ?? 0) }}</p>
+      </div>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="tela = 'lista'">Devolver outro item</button>
+        <RouterLink :to="{ query: { aba: 'pagar' } }" class="btn-primario flex min-h-[64px] items-center justify-center text-lg">Ir para Receber</RouterLink>
+      </div>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Próximo cliente</button>
+    </section>
+  </div>
+</template>

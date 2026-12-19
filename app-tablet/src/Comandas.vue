@@ -14,6 +14,7 @@ import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
 import ComandaHoje from '~/components/comanda/Hoje.vue'
+import ComandaDevolver from '~/components/comanda/Devolver.vue'
 import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
@@ -191,12 +192,15 @@ const OPCOES: Record<string, Opcao> = {
   abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Pulseira e QR do ingresso', icone: 'M12 5v14M5 12h14' },
   pedido: { id: 'pedido', nome: 'Lançar pedido', resumo: 'Cardápio e pulseira', icone: 'M4 6h16M4 12h16M4 18h10' },
   pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
+  devolver: { id: 'devolver', nome: 'Devolver item', resumo: 'Cliente devolve o que sobrou', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' },
   hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
 }
 const opcoes = computed<Opcao[]>(() => {
   const ids = nivelId.value === 'abertura' ? ['abrir', 'historico']
     : nivelId.value === 'balcao' ? ['pedido', 'historico']
+    // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'pagar', 'devolver', 'hoje', 'historico']
     : ['abrir', 'pedido', 'pagar', 'hoje', 'historico']
   return ids.map((i) => OPCOES[i])
 })
@@ -386,6 +390,7 @@ watch(() => nfc.recusado.value, (em) => {
           </section>
           <ComandaAtender v-else-if="aba === 'abrir' || aba === 'pedido'" :key="aba" :modo="modoAtender" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
+          <ComandaDevolver v-else-if="aba === 'devolver'" />
           <ComandaHoje v-else-if="aba === 'hoje'" />
           <Historico v-else-if="aba === 'historico'" />
         </ComandaSituacao>

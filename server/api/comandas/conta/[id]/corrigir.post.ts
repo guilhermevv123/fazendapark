@@ -14,7 +14,7 @@
 import type { PoolClient } from 'pg'
 import {
   configDaComanda, contaFinal, ctx, exigirGerente, nivelCobre, reaisTexto, recusa, registrar,
-  resumoDaComanda, soltarPulseiras, SQL_PAGO, texto, uidLimpo, type ContextoDaComanda,
+  resumoDaComanda, soltarPulseiras, SQL_PAGO, SQL_TOTAL, texto, uidLimpo, type ContextoDaComanda,
 } from '../../../../utils/comandas'
 import { tx } from '../../../../utils/db'
 
@@ -83,6 +83,58 @@ export default defineEventHandler(async (event) => {
           [c.orgId, linha.lancamento_id, id, linha.item_id, linha.nome, linha.preco_cents, nova, linha.id])
         await registrar(cl, c, { comandaId: id, acao: 'corrigir_quantidade',
           descricao: `${linha.nome}: quantidade ${linha.quantidade} → ${nova} — motivo: ${motivo}${nomeG(g)}` })
+        break
+      }
+      case 'devolver': {
+        /*
+         * 19/12/2026 (pedido do dono): o cliente devolve o que sobrou fechado (comprou 10
+         * cervejas, devolve 1). Só no caixa/gerente e com a conta aberta. A quantidade sai dos
+         * pedidos mais recentes daquele produto, pelo preço que foi cobrado em cada um. Comida
+         * no peso e cortesia (R$ 0) não entram. Nunca devolve mais do que foi lançado.
+         */
+        precisaCaixa()
+        if (!aberta) recusa('Esta conta já foi fechada. Devolução depois de pago é acertada no caixa, por fora.', 'conta_fechada')
+        const qtd = Math.trunc(Number(b.quantidade))
+        if (!Number.isInteger(qtd) || qtd < 1 || qtd > 999) recusa('Escolha quantas unidades voltam.', 'quantidade')
+        const preco = Math.trunc(Number(b.precoCents))
+        const produtoId = b.produtoId ? String(b.produtoId) : null
+        const nomeProduto = String(b.nome ?? '')
+        const linhas = (await cl.query(
+          `SELECT i.* FROM comanda_lancamento_itens i JOIN comanda_lancamentos l ON l.id = i.lancamento_id
+            WHERE i.comanda_id = $1 AND NOT i.cancelado AND i.peso_gramas IS NULL AND i.preco_cents > 0 AND i.preco_cents = $2
+              AND (CASE WHEN $3::uuid IS NULL THEN i.item_id IS NULL AND i.nome = $4 ELSE i.item_id = $3::uuid END)
+            ORDER BY l.feito_em DESC, i.id DESC FOR UPDATE OF i`,
+          [id, preco, produtoId, nomeProduto])).rows
+        const temNaConta = linhas.reduce((s: number, l: any) => s + l.quantidade, 0)
+        if (!temNaConta) recusa('Este item não está na conta.', 'item')
+        if (qtd > temNaConta) recusa(`Só tem ${temNaConta} lançado(s) nesta conta. Não dá para devolver ${qtd}.`, 'mais_que_lancado')
+        let falta = qtd
+        let devolvidoCents = 0
+        for (const l of linhas) {
+          if (!falta) break
+          const sai = Math.min(falta, l.quantidade)
+          const fica = l.quantidade - sai
+          await cancelar(l, `devolução: ${sai} de ${l.quantidade} devolvido(s) fechado(s)`)
+          if (fica > 0) {
+            const desc = Math.min(Number(l.desconto_cents ?? 0), l.preco_cents * fica)
+            await cl.query(
+              `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id, desconto_cents, desconto_motivo)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [c.orgId, l.lancamento_id, id, l.item_id, l.nome, l.preco_cents, fica, l.id, desc, l.desconto_motivo])
+            devolvidoCents += l.preco_cents * l.quantidade - Number(l.desconto_cents ?? 0) - (l.preco_cents * fica - desc)
+          } else {
+            devolvidoCents += l.preco_cents * l.quantidade - Number(l.desconto_cents ?? 0)
+          }
+          falta -= sai
+        }
+        // a conta não pode ficar devendo dinheiro ao cliente (ele já pagou uma parte)
+        const v = (await cl.query(`SELECT ${SQL_TOTAL} AS total, ${SQL_PAGO} AS pago FROM comandas c WHERE c.id = $1`, [id])).rows[0]
+        if (Number(v.pago) > Number(v.total)) {
+          recusa('Esta conta já tem pagamento maior que o novo total. Acerte a devolução no caixa, por fora.', 'pago_maior')
+        }
+        await registrar(cl, c, { comandaId: id, acao: 'devolver',
+          descricao: `Devolução: ${qtd}× ${linhas[0].nome} (−${reaisTexto(devolvidoCents)})`,
+          detalhes: { produtoId, nome: linhas[0].nome, quantidade: qtd, precoCents: preco, devolvidoCents } })
         break
       }
       case 'trocar_item': {
