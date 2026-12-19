@@ -50,6 +50,20 @@ function abrirCorrecao(a: Acao, iniciais: Record<string, any> = {}) {
   correcao.value = a
 }
 
+/** devolução (19/12/2026): quanto deste produto, por este preço, ainda está na conta (somando todos os pedidos) */
+function naConta(i: any) {
+  return (dados.value?.itens ?? []).filter((x: any) => !x.cancelado && x.pesoGramas == null
+    && (x.produtoId ?? x.nome) === (i.produtoId ?? i.nome) && x.precoCents === i.precoCents)
+    .reduce((s: number, x: any) => s + x.quantidade, 0)
+}
+function abrirDevolucao(i: any) {
+  const total = naConta(i)
+  abrirCorrecao({ acao: 'devolver', titulo: `Devolver ${i.nome}`, campos: ['quantidade'],
+    extra: { produtoId: i.produtoId ?? null, nome: i.nome, precoCents: i.precoCents },
+    texto: `O cliente devolve fechado e o valor sai da conta (${reais(i.precoCents)} cada). Tem ${total} lançado(s) nesta conta, somando todos os pedidos.` },
+  { quantidade: 1 })
+}
+
 async function enviarCorrecao() {
   if (!correcao.value) return
   erroForm.value = ''
@@ -211,6 +225,7 @@ defineExpose({ carregar })
             <div v-if="!i.cancelado && aberta" class="flex w-full flex-wrap justify-end gap-1.5 sm:w-auto">
               <button v-if="i.desfazSozinho && !pode.corrigir" type="button" class="btn-secundario text-sm" @click="desfazer(i.lancamentoId)">Desfazer</button>
               <template v-if="pode.corrigir">
+                <button v-if="i.pesoGramas == null && i.precoCents > 0" type="button" class="btn-secundario text-sm" data-acao="devolver" @click="abrirDevolucao(i)">Devolver</button>
                 <button type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'cancelar_item', titulo: `Cancelar ${i.nome}`, campos: ['motivo'], extra: { itemId: i.id } })">Cancelar</button>
                 <button type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'quantidade', titulo: `Quantidade de ${i.nome}`, campos: ['quantidade', 'motivo'], extra: { itemId: i.id } }, { quantidade: i.quantidade })">Qtd.</button>
                 <button v-if="itensDoCardapio?.length" type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'trocar_item', titulo: `Trocar ${i.nome} por outro`, campos: ['novoItemId', 'quantidade', 'motivo'], extra: { itemId: i.id } }, { quantidade: i.quantidade, novoItemId: '' })">Trocar</button>
@@ -288,7 +303,7 @@ defineExpose({ carregar })
           <input v-model="form.observacao" class="campo">
         </label>
         <label v-if="correcao.campos.includes('quantidade')" class="block">
-          <span class="rotulo">Quantidade certa</span>
+          <span class="rotulo">{{ correcao.acao === 'devolver' ? 'Quantas unidades voltam' : 'Quantidade certa' }}</span>
           <input v-model.number="form.quantidade" type="number" min="1" max="999" class="campo">
         </label>
         <label v-if="correcao.campos.includes('novoItemId')" class="block">
