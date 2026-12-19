@@ -52,7 +52,8 @@ export default defineEventHandler(async (event) => {
     q<any>(
       `SELECT l.id, l.feito_em AS quando, ${dia('l.feito_em')} AS dia, l.feito_sem_internet, co.numero, co.nome AS cliente,
               po.nome AS ponto,
-              COALESCE(json_agg(json_build_object('nome', i.nome, 'qtd', i.quantidade, 'cancelado', i.cancelado)
+              COALESCE(json_agg(json_build_object('nome', i.nome, 'qtd', i.quantidade, 'cancelado', i.cancelado,
+                         'valor', i.preco_cents * i.quantidade - i.desconto_cents)
                        ORDER BY i.nome) FILTER (WHERE i.id IS NOT NULL), '[]') AS itens,
               COALESCE(sum(i.preco_cents * i.quantidade - i.desconto_cents) FILTER (WHERE NOT i.cancelado), 0)::bigint AS valor,
               bool_and(i.cancelado) AS todo_cancelado
@@ -78,7 +79,9 @@ export default defineEventHandler(async (event) => {
   ])
 
   type Item = { quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string;
-    valorCents: number | null; conta: number | null; cliente: string | null; riscado: boolean; semInternet?: boolean }
+    valorCents: number | null; conta: number | null; cliente: string | null; riscado: boolean; semInternet?: boolean
+    /** só nos pedidos: os itens, pra imprimir a via (19/12/2026) */
+    linhas?: { qtd: number; nome: string; valorCents: number }[] }
   const porDia = new Map<string, { itens: Item[]; contas: number; pedidos: number; pedidosCents: number; recebidoCents: number }>()
   const doDia = (d: string) => {
     if (!porDia.has(d)) porDia.set(d, { itens: [], contas: 0, pedidos: 0, pedidosCents: 0, recebidoCents: 0 })
@@ -92,6 +95,7 @@ export default defineEventHandler(async (event) => {
       quando: p.quando, tipo: 'pedido', titulo: 'Pedido', riscado, semInternet: p.feito_sem_internet,
       detalhe: (p.itens as any[]).map((i) => `${i.qtd}× ${i.nome}${i.cancelado ? ' (cancelado)' : ''}`).join(', ') + (p.ponto ? ` · ${p.ponto}` : ''),
       valorCents: Number(p.valor), conta: p.numero, cliente: p.cliente,
+      linhas: (p.itens as any[]).filter((i) => !i.cancelado).map((i) => ({ qtd: Number(i.qtd), nome: i.nome, valorCents: Number(i.valor) })),
     })
   }
   for (const p of pagamentos) {

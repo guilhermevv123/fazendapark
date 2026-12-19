@@ -150,11 +150,13 @@ async function lerELancar(uid: string) {
   // abre a conta dela na hora (15/12/2026: toda pulseira já vale como comanda)
   // o Balcão continua sem abrir conta de pulseira livre (a conta nasce na entrada); sem internet
   // e fora da cópia ("desconhecida") não dá pra saber, então o pedido vai e o servidor resolve
+  // 19/12/2026 (dono): só lança em cartão LIGADO A UMA PESSOA (entregue em Abrir conta). Cartão
+  // livre é recusado em todas as funções; quando a conta é paga, o cartão volta a ficar livre.
   const livre = ['livre', 'nao_cadastrada'].includes(l.tipo)
-  if ((l.conta && l.tipo === 'em_uso') || l.tipo === 'desconhecida' || (livre && !soPedido.value)) { await lancarNaConta(); return }
+  if ((l.conta && l.tipo === 'em_uso') || l.tipo === 'desconhecida') { await lancarNaConta(); return }
   bip('erro')
   tela.value = 'ler'
-  erro.value = livre ? 'Esta pulseira ainda não tem conta. Mande o cliente abrir a conta na entrada.' : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
+  erro.value = livre ? 'Este cartão não está ligado a ninguém. Entregue o cartão primeiro: Abrir conta → Entregar cartão.' : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
 }
 
 
@@ -676,8 +678,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
       <div v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card p-6 text-center">
         <p class="text-sm font-semibold text-ink-600">Pulseira {{ lida.uid }}</p>
-        <p class="titulo mt-1 text-3xl font-bold">Pulseira livre</p>
-        <p class="mt-2 text-ink-600">Ainda sem consumo. O primeiro pedido já abre a conta dela.</p>
+        <p class="titulo mt-1 text-3xl font-bold">Cartão livre</p>
+        <p class="mt-2 text-ink-600">Não está ligado a ninguém. Para lançar pedido, entregue o cartão primeiro: Abrir conta → Entregar cartão.</p>
       </div>
       <div v-else class="card p-6 text-center">
         <p class="titulo text-2xl font-bold text-erro">Não dá para usar esta pulseira</p>
@@ -698,10 +700,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <div v-else class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">Para fechar, mande o cliente ao caixa.</div>
         </template>
         <div v-else-if="soPedido && ['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">
-          Esta maquininha não abre conta. Mande o cliente abrir a conta na entrada.
+          Cartão livre. Entregue o cartão primeiro: Abrir conta → Entregar cartão.
         </div>
         <template v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)">
-          <button v-if="!soAbre" type="button" data-acao="fazer-pedido" class="btn-primario min-h-[72px] text-xl" @click="adicionarNaConta">+ Fazer pedido</button>
           <button v-if="!soPedido" type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Ligar ao ingresso</button>
         </template>
         <button type="button" data-acao="voltar" class="btn-secundario min-h-[72px] text-xl" @click="voltarInicio">Voltar</button>

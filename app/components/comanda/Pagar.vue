@@ -8,6 +8,7 @@ import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
+import { imprimirVia, podeImprimir } from '~/composables/impressora'
 
 type Tela = 'ler' | 'resumo' | 'pagar' | 'pago'
 const tela = ref<Tela>('ler')
@@ -50,12 +51,14 @@ function irPagar(junto = false) {
   const c = conta.value
   aPagar.value = [{ id: c.id, numero: c.numero, nome: c.nome, faltaCents: c.faltaCents },
     ...(junto ? grupoAberto.value.map((g: any) => ({ id: g.id, numero: g.numero, nome: g.nome, faltaCents: g.faltaCents })) : [])]
+  pagoCents.value = aPagar.value.reduce((s: number, x: any) => s + x.faltaCents, 0)
   tela.value = 'pagar'
 }
 async function fecharSemValor() {
   try {
     await chamar(`/api/comandas/conta/${conta.value.id}/pagar`, { method: 'POST', body: { pagamentos: [], fechar: true } })
     troco.value = 0
+    pagoCents.value = 0
     tela.value = 'pago'
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
@@ -70,6 +73,32 @@ async function voltarDoPagamento() {
   tela.value = 'resumo'
   try { dados.value = await chamar<any>(`/api/comandas/conta/${conta.value.id}`) } catch { /* fica o que tinha */ }
   if (!['aberta', 'nao_paga', 'cobrada'].includes(conta.value?.situacao)) { troco.value = 0; tela.value = 'pago' }
+}
+/** via de consumo na impressora da maquininha (APK 1.19+) */
+const temImpressora = ref(false)
+onMounted(() => { temImpressora.value = podeImprimir() })
+const imprimindo = ref(false)
+const pagoCents = ref(0)
+async function imprimir(paga: boolean) {
+  const c = conta.value
+  if (!c) return
+  imprimindo.value = true
+  erro.value = ''
+  try {
+    const extras = [
+      ...(c.descontoCents ? [{ rotulo: 'Desconto', valorCents: -c.descontoCents }] : []),
+      ...(!paga && c.pagoCents ? [{ rotulo: 'Já pago', valorCents: -c.pagoCents }] : []),
+      ...(paga && troco.value ? [{ rotulo: 'Troco', valorCents: troco.value }] : []),
+    ]
+    await imprimirVia({
+      titulo: paga ? 'Comprovante - conta paga' : 'Extrato de consumo',
+      conta: c.numero, cliente: c.nome,
+      linhas: itens.value.map((i: any) => ({ qtd: i.quantidade, nome: i.nome, valorCents: i.subtotalCents })),
+      extras,
+      totalRotulo: paga ? 'Total pago' : 'Total a pagar',
+      totalCents: paga ? pagoCents.value : c.faltaCents,
+    })
+  } catch (e) { erro.value = mensagemDoErro(e) } finally { imprimindo.value = false }
 }
 function proximo() {
   dados.value = null
@@ -143,6 +172,9 @@ function proximo() {
           <button v-if="grupoAberto.length" type="button" class="btn-secundario min-h-[56px] sm:col-span-2" @click="irPagar(true)">Pagar o grupo todo junto</button>
         </div>
       </template>
+      <button v-if="temImpressora" type="button" data-acao="imprimir-extrato" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(false)">
+        {{ imprimindo ? 'Imprimindo…' : 'Imprimir extrato' }}
+      </button>
       <button v-else type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
     </section>
 
@@ -159,6 +191,9 @@ function proximo() {
         <p v-if="troco" class="titulo mt-2 text-4xl font-bold text-acao">Troco: {{ reais(troco) }}</p>
         <p class="mt-2 text-lg">Pulseira liberada — pode recolher e usar em outro cliente.</p>
       </div>
+      <button v-if="temImpressora && conta" type="button" data-acao="imprimir-comprovante" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(true)">
+        {{ imprimindo ? 'Imprimindo…' : 'Imprimir comprovante' }}
+      </button>
       <button type="button" class="btn-primario min-h-[64px] w-full text-xl" @click="proximo">Próximo cliente</button>
     </section>
   </div>

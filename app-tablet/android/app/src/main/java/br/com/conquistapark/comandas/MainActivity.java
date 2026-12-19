@@ -19,6 +19,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // o NFC do tablet (leitura de pulseira); registrado ANTES do super, como pede o Capacitor
         registerPlugin(LeitorNfcPlugin.class);
+        // a impressora da maquininha (via de consumo, APK 1.19), pelo serviço de impressão do Android
+        registerPlugin(ImpressoraPlugin.class);
         super.onCreate(savedInstanceState);
         // a tela não apaga no meio do atendimento
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

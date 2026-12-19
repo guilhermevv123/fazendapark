@@ -484,10 +484,15 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
             WHERE pu.org_id = $1 AND pu.uid = $2 AND v.fim_em IS NULL`, [c.orgId, uid])).rows[0]
         comandaId = r?.comanda_id ?? null
       }
+      if (!comandaId && uid && !dizSemInternet) {
+        // 19/12/2026 (dono): só lança em cartão ligado a uma pessoa (Abrir conta → Entregar cartão).
+        // Cartão livre não abre conta sozinho mais (era assim desde 15/12).
+        return falha('sem_conta', 'Este cartão não está ligado a ninguém. Entregue o cartão primeiro: Abrir conta → Entregar cartão.')
+      }
       if (!comandaId && uid) {
-        // Pulseira sem conta (pedido do dono, 15/12/2026): toda pulseira já vale como comanda.
-        // No primeiro pedido a conta abre sozinha, aqui mesmo, na mesma gravação — com ou sem
-        // internet (o pedido da fila também abre). Só zera quando a conta for paga.
+        // Pedido que ficou na fila SEM INTERNET num cartão que o tablet não conhecia: a venda já
+        // aconteceu no balcão, então a conta abre aqui (como antes) e vai pra conferência.
+        paraConferir.push('cartão não estava ligado a ninguém (pedido feito sem internet)')
         const aberta = await abrirContaDaPulseira(cl, c, uid, p)
         if ('erro' in aberta) return falha(aberta.codigo, aberta.erro)
         comandaId = aberta.id

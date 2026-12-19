@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 1.19: ver se o aparelho tem serviço de impressão (Android 11 esconde a lista sem isto) -->
+    <queries>
+        <intent><action android:name="android.printservice.PrintService" /></intent>
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

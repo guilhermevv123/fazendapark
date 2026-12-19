@@ -12,10 +12,12 @@
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
+import { imprimirVia, podeImprimir } from '~/composables/impressora'
 
 interface Item {
   quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string
   valorCents: number | null; conta: number | null; cliente: string | null; riscado: boolean; semInternet?: boolean
+  linhas?: { qtd: number; nome: string; valorCents: number }[]
 }
 interface Dia { dia: string; resumo: { contas: number; pedidos: number; pedidosCents: number; recebidoCents: number }; itens: Item[] }
 const dias = ref<Dia[]>([])
@@ -71,6 +73,23 @@ async function carregar() {
   } catch (e) { erro.value = mensagemDoErro(e) } finally { carregando.value = false }
 }
 onMounted(carregar)
+
+/** 19/12/2026: tocar num pedido abre o detalhe, com Imprimir (APK 1.19+) */
+const temImpressora = ref(false)
+onMounted(() => { temImpressora.value = podeImprimir() })
+const aberto = ref<Item | null>(null)
+const imprimindo = ref(false)
+async function imprimir(i: Item) {
+  imprimindo.value = true
+  erro.value = ''
+  try {
+    await imprimirVia({
+      titulo: 'Via do pedido', conta: i.conta, cliente: i.cliente, quando: i.quando,
+      linhas: i.linhas?.length ? i.linhas : [{ qtd: 1, nome: i.detalhe || i.titulo, valorCents: i.valorCents ?? 0 }],
+      totalRotulo: 'Total do pedido', totalCents: i.valorCents ?? 0,
+    })
+  } catch (e) { erro.value = mensagemDoErro(e) } finally { imprimindo.value = false }
+}
 
 /** o dia escolhido, ou o período inteiro somado ("Todos os dias") */
 const dia = computed<Dia | null>(() => {
@@ -174,7 +193,8 @@ const ICONE: Record<string, string> = {
 
       <p v-if="!lista.length" class="card p-6 text-center text-ink-600">Nada deste tipo neste dia.</p>
       <ul v-else class="card divide-y divide-linha overflow-hidden" data-parte="lista">
-        <li v-for="(i, k) in lista" :key="k" class="flex items-start gap-3 px-4 py-3.5" :class="i.riscado ? 'opacity-60' : ''">
+        <li v-for="(i, k) in lista" :key="k" class="flex items-start gap-3 px-4 py-3.5" :class="[i.riscado ? 'opacity-60' : '', i.tipo === 'pedido' ? 'cursor-pointer active:bg-ink-100' : '']"
+            @click="i.tipo === 'pedido' ? (aberto = i) : null">
           <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full" :class="COR[i.tipo]">
             <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE[i.tipo]" /></svg>
           </span>
@@ -192,5 +212,27 @@ const ICONE: Record<string, string> = {
         </li>
       </ul>
     </template>
+
+    <!-- detalhe do pedido -->
+    <div v-if="aberto" class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3" data-parte="detalhe" @click.self="aberto = null">
+      <div class="card w-full max-w-md space-y-3 p-5">
+        <div>
+          <p class="titulo text-xl font-bold">Pedido · {{ reais(aberto.valorCents ?? 0) }}</p>
+          <p class="text-sm text-ink-600">{{ dataCurta(aberto.quando) }} · {{ hora(aberto.quando) }}<template v-if="aberto.conta"> · Conta nº {{ aberto.conta }}</template><template v-if="aberto.cliente"> · {{ aberto.cliente }}</template></p>
+        </div>
+        <ul v-if="aberto.linhas?.length" class="divide-y divide-linha">
+          <li v-for="(l, k) in aberto.linhas" :key="k" class="flex justify-between gap-3 py-2">
+            <span>{{ l.qtd }}× {{ l.nome }}</span><span class="font-semibold tabular-nums">{{ reais(l.valorCents) }}</span>
+          </li>
+        </ul>
+        <p v-else class="text-sm text-ink-700">{{ aberto.detalhe }}</p>
+        <div class="grid gap-2" :class="temImpressora ? 'grid-cols-2' : ''">
+          <button type="button" class="btn-secundario min-h-[52px]" @click="aberto = null">Fechar</button>
+          <button v-if="temImpressora" type="button" data-acao="imprimir-pedido" class="btn-primario min-h-[52px]" :disabled="imprimindo" @click="imprimir(aberto)">
+            {{ imprimindo ? 'Imprimindo…' : 'Imprimir' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
