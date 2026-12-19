@@ -261,12 +261,10 @@ watch(() => nfc.ultima.value, (u) => {
   console.info('[nfc] pulseira lida', u.hex, u.numero)
   mostrarAvisoNfc(`Pulseira lida: ${u.numero}`, false, 2500)
 })
-// cartão de banco ou celular encostado: não é pulseira, e a tela não muda (ver ehNumeroSorteado)
-watch(() => nfc.recusado.value, (em) => {
-  if (!em) return
-  bip('erro')
-  mostrarAvisoNfc('Cartão de banco ou celular não é pulseira. Use a pulseira do Conquista Park.', true, 4000)
-})
+// cartão de banco ou celular encostado: não é pulseira, e a tela não muda (ver ehNumeroSorteado).
+// 19/12/2026 (pedido do dono): SEM aviso e sem bip. O aviso vermelho aparecia sozinho com o celular
+// de quem estava perto da maquininha (o Android do celular responde ao leitor) e assustava.
+// O número sorteado continua ignorado em `nfc.ts`: só não se fala mais nada na tela.
 </script>
 
 <template>
