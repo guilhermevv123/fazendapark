@@ -8,7 +8,7 @@ import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
-import { imprimirVia, podeImprimir } from '~/composables/impressora'
+import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 type Tela = 'ler' | 'resumo' | 'pagar' | 'pago'
 const tela = ref<Tela>('ler')
@@ -76,7 +76,7 @@ async function voltarDoPagamento() {
 }
 /** via de consumo na impressora da maquininha (APK 1.19+) */
 const temImpressora = ref(false)
-onMounted(() => { temImpressora.value = podeImprimir() })
+onMounted(() => { temImpressora.value = mostrarImprimir() })
 const imprimindo = ref(false)
 const pagoCents = ref(0)
 async function imprimir(paga: boolean) {

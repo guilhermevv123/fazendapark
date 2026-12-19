@@ -12,7 +12,7 @@
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
-import { imprimirVia, podeImprimir } from '~/composables/impressora'
+import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 interface Item {
   quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string
@@ -76,7 +76,7 @@ onMounted(carregar)
 
 /** 19/12/2026: tocar num pedido abre o detalhe, com Imprimir (APK 1.19+) */
 const temImpressora = ref(false)
-onMounted(() => { temImpressora.value = podeImprimir() })
+onMounted(() => { temImpressora.value = mostrarImprimir() })
 const aberto = ref<Item | null>(null)
 const imprimindo = ref(false)
 async function imprimir(i: Item) {
@@ -226,6 +226,7 @@ const ICONE: Record<string, string> = {
           </li>
         </ul>
         <p v-else class="text-sm text-ink-700">{{ aberto.detalhe }}</p>
+        <p v-if="erro" class="faixa-erro" role="alert">{{ erro }}</p>
         <div class="grid gap-2" :class="temImpressora ? 'grid-cols-2' : ''">
           <button type="button" class="btn-secundario min-h-[52px]" @click="aberto = null">Fechar</button>
           <button v-if="temImpressora" type="button" data-acao="imprimir-pedido" class="btn-primario min-h-[52px]" :disabled="imprimindo" @click="imprimir(aberto)">

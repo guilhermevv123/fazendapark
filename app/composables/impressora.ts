@@ -22,6 +22,16 @@ export function podeImprimir(): boolean {
   try { return !!plugin() } catch { return false }
 }
 
+/**
+ * Mostrar o botão Imprimir? Sempre que a tela roda dentro do app da maquininha, mesmo num APK
+ * antigo (19/12/2026: escondido, o dono não achava o botão). Sem o plugin, o toque avisa pra
+ * instalar o app novo em conquistapark.com.br/app.
+ */
+export function mostrarImprimir(): boolean {
+  if (typeof window === 'undefined') return false
+  try { return !!(globalThis as any).Capacitor?.isNativePlatform?.() } catch { return false }
+}
+
 export interface LinhaDaVia { qtd: number; nome: string; valorCents: number }
 export interface Via {
   titulo: string
