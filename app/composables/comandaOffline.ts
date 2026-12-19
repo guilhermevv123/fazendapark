@@ -105,6 +105,13 @@ export function contaDaPulseiraGuardada(uid: string): ContaGuardada | null {
 
 /** `$fetch` com a identidade do tablet e um tempo máximo (rede ruim ≠ rede ausente). */
 export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promise<T> {
+  // Sem rede nenhuma (Wi-Fi e chip desligados ou fora de área): falha NA HORA, sem esperar o
+  // tempo máximo — o pedido vai direto pra fila (19/12/2026, dono: "funcionar perfeitamente sem
+  // internet"). Wi-Fi ligado mas sem internet ainda depende do tempo máximo.
+  if (semRedeNenhuma()) {
+    online.value = false
+    return Promise.reject(Object.assign(new Error('Sem internet'), { name: 'FetchError' }))
+  }
   return $fetch<T>(url, {
     timeout: 8000,
     retry: 0,
@@ -126,12 +133,28 @@ export function ehFaltaDeRede(e: any): boolean {
 }
 
 export function mensagemDoErro(e: any, padrao = 'Não deu certo. Tente de novo.'): string {
-  return e?.data?.statusMessage || e?.data?.message || e?.statusMessage || padrao
+  const doServidor = e?.data?.statusMessage || e?.data?.message || e?.statusMessage
+  if (doServidor) return doServidor
+  // na maquininha, sem internet: diz o que fazer em vez de "não deu certo"
+  if (noAppDoTablet.value && ehFaltaDeRede(e)) return SEM_INTERNET
+  return padrao
+}
+
+export const SEM_INTERNET = 'Sem internet agora. Esta tela precisa de internet. Lançar pedido e Balança continuam funcionando sem.'
+
+/** o aparelho diz que não tem rede nenhuma (o Android avisa a página na hora) */
+function semRedeNenhuma(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
 /* ------------------------------------------------------------------ sincronia */
 
 export const online = ref(true)
+// a rede caiu ou voltou: o aviso do topo muda na hora (a sincronia de 6 s confirma e envia a fila)
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => { online.value = false })
+  window.addEventListener('online', () => { sincronizar().catch(() => {}) })
+}
 export const pendentes = ref(0)
 export const problemas = ref(0)
 export const ultimaSincronia = ref<string | null>(null)

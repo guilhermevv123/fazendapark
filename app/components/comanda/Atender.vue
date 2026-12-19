@@ -71,7 +71,8 @@ const lida = ref<Leitura | null>(null)
 
 async function lerPulseira(uid: string): Promise<Leitura> {
   try {
-    const r = await chamar<any>(`/api/comandas/pulseira/${encodeURIComponent(uid)}`)
+    // 5 s no máximo: rede ruim cai na cópia guardada em vez de prender a fila do balcão
+    const r = await chamar<any>(`/api/comandas/pulseira/${encodeURIComponent(uid)}`, { timeout: 5000 })
     return { uid, tipo: r.tipo, conta: r.conta ?? null, grupo: r.grupo ?? [], podeFechar: !!r.podeFechar, daCopia: false, motivo: r.motivo, nova: !!r.nova }
   } catch (e) {
     if (!ehFaltaDeRede(e)) throw e
@@ -488,7 +489,9 @@ async function confirmar() {
   }
   try {
     if (l.daCopia || !online.value) { guardarNaFila(); return }
-    const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: [pedido] } })
+    // 5 s no máximo: sem resposta, o pedido vai pra fila. Seguro: o servidor reconhece o mesmo
+    // pedido pelo idLocal e não grava duas vezes se a primeira tentativa tiver chegado
+    const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: [pedido] }, timeout: 5000 })
     const res = r.resultados[0]
     if (!res.ok && l.rapida && ['sem_conta', 'conta_fechada'].includes(res.codigo)) {
       // a cópia estava velha (conta fechou ou a pulseira trocou de dono): faz o caminho completo
