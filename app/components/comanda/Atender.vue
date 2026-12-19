@@ -254,6 +254,11 @@ const itensVisiveis = computed(() => {
   return (estado.value?.itens ?? []).filter((i) => ids.has(i.categoriaId)
     && (b ? i.nome.toLowerCase().includes(b) : !categoria.value || i.categoriaId === categoria.value))
 })
+/** o que é vendido ao quilo neste local: vai pro atalho "Balança" no topo do cardápio */
+const itensPorPeso = computed(() => {
+  const ids = new Set(categoriasDoLocal.value.map((c) => c.id))
+  return (estado.value?.itens ?? []).filter((i) => i.porPeso && ids.has(i.categoriaId))
+})
 /** os produtos separados por categoria, na ordem do cardápio (em "Tudo" cada uma ganha um título) */
 const gruposVisiveis = computed(() => categoriasDoLocal.value
   .map((c) => ({ ...c, icone: iconeDaCategoria(c), itens: itensVisiveis.value.filter((i) => i.categoriaId === c.id) }))
@@ -727,6 +732,23 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             <!-- gerente cadastra produto novo sem caçar a tela -->
             <NuxtLink v-if="estado?.eu.nivel === 'gerente' && !noAppDoTablet" :to="{ path: '/admin/comandas', query: { aba: 'produtos', novo: '1' } }"
                       class="btn-secundario flex min-h-[48px] shrink-0 items-center whitespace-nowrap px-4" data-acao="cadastrar-produto">+ Produto</NuxtLink>
+          </div>
+        </div>
+
+        <!-- BALANÇA (19/12/2026, pedido do dono): o que é vendido ao quilo fica em cima, à vista, sem caçar
+             a categoria. Toque abre o teclado do peso. -->
+        <div v-if="!buscaItem.trim() && itensPorPeso.length" class="rounded-card border-2 border-acao/40 bg-acao/5 p-2 sm:p-3" data-parte="balanca">
+          <p class="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-acao sm:text-sm">
+            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z" /></svg>
+            Balança · pesar prato
+          </p>
+          <div class="grid gap-2" :class="itensPorPeso.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'">
+            <button v-for="i in itensPorPeso" :key="i.id" type="button" :disabled="i.esgotado" data-acao="pesar"
+                    class="flex min-h-[52px] flex-col items-start justify-center rounded-card bg-acao px-3 py-2 text-left text-white shadow-sm transition-transform active:scale-[0.97] disabled:opacity-40"
+                    @click="por(i)">
+              <span class="w-full truncate text-sm font-bold leading-tight sm:text-base">{{ i.nome }}</span>
+              <span class="text-xs font-semibold opacity-90">{{ reais(i.precoCents) }} o kg</span>
+            </button>
           </div>
         </div>
 
