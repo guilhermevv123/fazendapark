@@ -2,8 +2,9 @@
  * POST /api/comandas/cardapio — cria e edita o cardápio e os pontos de venda. Só gerente.
  *
  * `{ tipo: 'categoria' | 'item' | 'ponto', id?, ...campos }`: sem `id` cria, com `id` edita.
- * Item não se apaga (já pode estar em conta antiga): desativa (`ativo: false`) e some do
- * tablet. Mudar o preço não muda conta antiga — cada item da conta guarda o preço da hora.
+ * Excluir item (`excluir: true`, ou `excluirTodos: true` pra todos da organização): o que nunca
+ * vendeu some de vez; o que já vendeu só é desativado (`ativo: false`), pra relatório antigo
+ * continuar com a categoria. Conta antiga não muda: cada item da conta guarda nome e preço. Mudar o preço não muda conta antiga — cada item da conta guarda o preço da hora.
  */
 import { exigirNivel, reaisTexto, recusa, registrar, texto } from '../../utils/comandas'
 import { q, q1 } from '../../utils/db'
@@ -30,6 +31,21 @@ export default defineEventHandler(async (event) => {
         [c.orgId, nome, num(b.ordem), icone(b.icone)])
       await registrar(null, c, { acao: 'cardapio', descricao: `${id ? 'Editou' : 'Criou'} a categoria ${nome}` })
       return { id: (r as any)?.id }
+    }
+    if (b.tipo === 'item' && (b.excluir || b.excluirTodos)) {
+      const alvo = b.excluirTodos ? null : String(id ?? '')
+      const linhas = await q<any>(
+        `SELECT i.id, i.nome, EXISTS (SELECT 1 FROM comanda_lancamento_itens li WHERE li.item_id = i.id) AS vendeu
+           FROM comanda_itens i WHERE i.org_id = $1 AND ($2::text IS NULL OR i.id::text = $2)`, [c.orgId, alvo])
+      if (!linhas.length) recusa(b.excluirTodos ? 'Não há produtos para excluir.' : 'Produto não encontrado.', 'item')
+      const vendidos = linhas.filter((l) => l.vendeu).map((l) => l.id)
+      const livres = linhas.filter((l) => !l.vendeu).map((l) => l.id)
+      if (vendidos.length) await q(`UPDATE comanda_itens SET ativo = false, atualizado_em = now() WHERE org_id = $1 AND id = ANY($2::uuid[])`, [c.orgId, vendidos])
+      if (livres.length) await q(`DELETE FROM comanda_itens WHERE org_id = $1 AND id = ANY($2::uuid[])`, [c.orgId, livres])
+      await registrar(null, c, { acao: 'cardapio', descricao: b.excluirTodos
+        ? `Excluiu todos os produtos (${livres.length} apagados, ${vendidos.length} com venda ficaram desativados)`
+        : `Excluiu o produto ${linhas[0].nome}${linhas[0].vendeu ? ' (tinha vendas: ficou desativado)' : ''}` })
+      return { apagados: livres.length, desativados: vendidos.length }
     }
     if (b.tipo === 'item') {
       const nome = texto(b.nome, 60)

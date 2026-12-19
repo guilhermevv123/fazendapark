@@ -50,7 +50,7 @@ function novoProduto() {
   erroForm.value = ''
   editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, porPeso: false, esgotado: false, ativo: true }
 }
-function editarProduto(i: any) { erroForm.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', foto: i.foto ?? null } }
+function editarProduto(i: any) { erroForm.value = ''; confirmando.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', foto: i.foto ?? null } }
 
 /* ---- foto do produto (057): null = automática pelo nome, 'nenhuma' = só ícone, ou a enviada */
 const enviandoFoto = ref(false)
@@ -117,6 +117,35 @@ async function alternar(i: any, campo: 'esgotado' | 'ativo') {
     await carregar()
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
+// Excluir: 1º toque pede confirmação na própria tela, 2º apaga. Sem venda some de vez; com venda
+// o servidor só desativa (fica em "Desativados").
+const confirmando = ref<'' | 'um' | 'todos'>('')
+function contaExclusao(r: any) {
+  return [r.apagados ? `${r.apagados} apagado(s)` : '', r.desativados ? `${r.desativados} com venda ficou(aram) em Desativados` : ''].filter(Boolean).join(', ')
+}
+async function excluirProduto() {
+  const e = editando.value
+  if (!e?.id) return
+  if (confirmando.value !== 'um') { confirmando.value = 'um'; return }
+  erroForm.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/cardapio', { method: 'POST', body: { tipo: 'item', id: e.id, excluir: true } })
+    aviso.value = r.apagados ? `${e.nome} excluído.` : `${e.nome} tinha vendas: foi para Desativados.`
+    editando.value = null
+    await carregar()
+  } catch (x) { erroForm.value = mensagemDoErro(x) }
+  finally { confirmando.value = '' }
+}
+async function excluirTodos() {
+  if (confirmando.value !== 'todos') { confirmando.value = 'todos'; return }
+  erro.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/cardapio', { method: 'POST', body: { tipo: 'item', excluirTodos: true } })
+    aviso.value = `Produtos excluídos: ${contaExclusao(r)}.`
+    await carregar()
+  } catch (x) { erro.value = mensagemDoErro(x) }
+  finally { confirmando.value = '' }
+}
 async function usarPadrao() {
   try {
     const r = await chamar<any>('/api/comandas/cardapio/padrao', { method: 'POST' })
@@ -133,6 +162,10 @@ async function usarPadrao() {
       <div class="flex gap-2">
         <button type="button" class="btn-secundario" @click="novaCategoria">+ Categoria</button>
         <button type="button" data-acao="novo-produto" class="btn-primario" @click="novoProduto">+ Novo produto</button>
+        <button v-if="d?.itens.length" type="button" data-acao="excluir-todos"
+                class="btn-secundario" :class="confirmando === 'todos' ? 'border-red-600 text-red-700' : ''"
+                @click="excluirTodos">{{ confirmando === 'todos' ? `Toque de novo: excluir os ${d.itens.length}` : 'Excluir todos' }}</button>
+        <button v-if="confirmando === 'todos'" type="button" class="btn-secundario" @click="confirmando = ''">Não</button>
       </div>
     </div>
     <p v-if="aviso" class="faixa-aviso">{{ aviso }}</p>
@@ -299,6 +332,9 @@ async function usarPadrao() {
           <button type="button" class="btn-secundario flex-1" @click="editando = null">Cancelar</button>
           <button type="submit" class="btn-primario flex-1" :disabled="enviandoFoto">{{ enviandoFoto ? 'Enviando foto…' : 'Salvar' }}</button>
         </div>
+        <button v-if="editando.tipo === 'item' && editando.id" type="button" data-acao="excluir-produto"
+                class="btn-secundario w-full" :class="confirmando === 'um' ? 'border-red-600 text-red-700' : ''"
+                @click="excluirProduto">{{ confirmando === 'um' ? 'Toque de novo para excluir' : 'Excluir produto' }}</button>
       </form>
     </ModalLateral>
   </div>
