@@ -86,7 +86,45 @@ export const CONFIG_PADRAO: ConfigDaComanda = {
   horaFechamento: '18:00',
 }
 
+/*
+ * Velocidade (19/12/2026): o servidor (EUA) e o banco (São Paulo) ficam a ~120 ms um do outro, e a
+ * config era lida 2 a 3 vezes em TODA chamada da maquininha. Fica guardada aqui por poucos
+ * segundos; quem grava a config (`config.post.ts`) esquece a cópia na hora.
+ */
+const CONFIG_GUARDADA_MS = 10_000
+const configs = new Map<string, { em: number; config: ConfigDaComanda }>()
+export function esquecerConfigDaComanda(orgId: string) { configs.delete(orgId) }
+
 export async function configDaComanda(orgId: string): Promise<ConfigDaComanda> {
+  const guardada = configs.get(orgId)
+  if (guardada && Date.now() - guardada.em < CONFIG_GUARDADA_MS) return { ...guardada.config }
+  const config = await lerConfigDaComanda(orgId)
+  configs.set(orgId, { em: Date.now(), config })
+  return { ...config }
+}
+
+/*
+ * A maquininha pelo segredo (o porteiro, `middleware/04.comandas.ts`): também era uma ida ao banco
+ * em toda chamada. Guardada por poucos segundos; liberar, editar ou desligar no painel
+ * (`gestao/maquininhas.post.ts`) esquece tudo na hora.
+ */
+const MAQUININHA_GUARDADA_MS = 10_000
+const maquininhas = new Map<string, { em: number; linha: any | null }>()
+export function esquecerMaquininhas() { maquininhas.clear() }
+export async function maquininhaPeloSegredo(tokenHash: string): Promise<any | null> {
+  const guardada = maquininhas.get(tokenHash)
+  if (guardada && Date.now() - guardada.em < MAQUININHA_GUARDADA_MS) return guardada.linha
+  const linha = await q1<any>(
+    `SELECT id, org_id, aparelho, codigo, nome, nivel, liberada_por, ultimo_uso_em
+       FROM comanda_maquininhas WHERE token_hash = $1 AND desativada_em IS NULL`, [tokenHash])
+  // só guarda a liberada (com função): a que espera o gerente pergunta a cada 4 s e precisa ver na hora
+  if (linha?.nivel) maquininhas.set(tokenHash, { em: Date.now(), linha })
+  else maquininhas.delete(tokenHash)
+  if (maquininhas.size > 500) maquininhas.clear()
+  return linha ?? null
+}
+
+async function lerConfigDaComanda(orgId: string): Promise<ConfigDaComanda> {
   const r = await q1<any>(`SELECT * FROM comanda_config WHERE org_id = $1`, [orgId])
   if (!r) return { ...CONFIG_PADRAO }
   return {
@@ -473,16 +511,25 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
     return await tx(async (cl) => {
       // a conta: pelo id que o tablet guardou, ou pela pulseira
       let comandaId: string | null = null
+      // velocidade (19/12/2026): a mesma consulta já diz se a conta foi juntada a outra; só então
+      // `contaFinal` precisa seguir a corrente (era uma ida ao banco a mais em todo pedido)
+      let juntada = false
       const uid = p.uid ? uidLimpo(p.uid) : null
       if (p.comandaId) {
-        const r = (await cl.query(`SELECT id FROM comandas WHERE org_id = $1 AND id = $2`, [c.orgId, p.comandaId])).rows[0]
+        const r = (await cl.query(
+          `SELECT id, (situacao = 'juntada' AND juntada_em IS NOT NULL) AS juntada
+             FROM comandas WHERE org_id = $1 AND id = $2`, [c.orgId, p.comandaId])).rows[0]
         comandaId = r?.id ?? null
+        juntada = !!r?.juntada
       }
       if (!comandaId && uid) {
         const r = (await cl.query(
-          `SELECT v.comanda_id FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
+          `SELECT v.comanda_id, (co.situacao = 'juntada' AND co.juntada_em IS NOT NULL) AS juntada
+             FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
+             JOIN comandas co ON co.id = v.comanda_id
             WHERE pu.org_id = $1 AND pu.uid = $2 AND v.fim_em IS NULL`, [c.orgId, uid])).rows[0]
         comandaId = r?.comanda_id ?? null
+        juntada = !!r?.juntada
       }
       if (!comandaId && uid && !dizSemInternet) {
         // 19/12/2026 (dono): só lança em cartão ligado a uma pessoa (Abrir conta → Entregar cartão).
@@ -498,7 +545,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
         comandaId = aberta.id
       }
       if (!comandaId) return falha('sem_conta', 'Esta pulseira não tem conta aberta. Encoste a pulseira de novo.')
-      comandaId = await contaFinal(cl, c.orgId, comandaId)
+      if (juntada) comandaId = await contaFinal(cl, c.orgId, comandaId)
 
       // trava a conta: dois tablets lançando pro mesmo cliente somam certo, um depois do outro
       const conta = (await cl.query(`SELECT * FROM comandas WHERE id = $1 FOR UPDATE`, [comandaId])).rows[0]
@@ -548,7 +595,15 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       }
 
       const novoCents = itensPedidos.reduce((s, i) => { const l = linha(i); return s + l.precoCents * l.quantidade }, 0)
-      const atual = Number((await cl.query(`SELECT ${SQL_TOTAL} AS t FROM comandas c WHERE c.id = $1`, [comandaId])).rows[0].t)
+      // o total de antes e o local de venda numa ida só ao banco (a conta já está travada acima)
+      const pontoPedido = typeof p.pontoId === 'string' && EH_UUID.test(p.pontoId) ? p.pontoId : null
+      const base = (await cl.query(
+        `SELECT ${SQL_TOTAL_ITENS} AS itens,
+                (SELECT pt.id FROM comanda_pontos pt WHERE pt.org_id = $2 AND pt.id = $3::uuid) AS ponto
+           FROM comandas c WHERE c.id = $1`, [comandaId, c.orgId, pontoPedido])).rows[0]
+      const itensAntes = Number(base.itens)
+      const descontoDaConta = Number(conta.desconto_cents ?? 0)
+      const atual = Math.max(itensAntes - descontoDaConta, 0)
       const limite = Number(conta.limite_cents)
       if (limite > 0 && atual + novoCents > limite) {
         await precisaLiberar(
@@ -558,7 +613,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       }
 
       // local obrigatório com internet; sem internet o pedido entra mesmo assim (o produto já saiu)
-      const pontoId = await pontoValido(cl, c.orgId, p.pontoId)
+      const pontoId: string | null = base.ponto ?? null
       if (!pontoId && !p.semInternet) return falha('ponto_obrigatorio', 'Escolha o local de venda deste tablet antes de lançar.')
       // funcionário preso a local(is) (056): pedido fora dos locais dele é recusado. "Sem internet" não
       // libera: o produto já saiu, então entra, mas PENDENTE para o gerente conferir (nunca passa calado)
@@ -576,13 +631,15 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
           texto(p.mesa, 40), texto(p.observacao, 200), feitoEm, dizSemInternet, pendente,
           (gerenteQueLiberou as any)?.id ?? null, texto(p.cliente, 60), c.linkId ?? null])).rows[0]
 
-      for (const i of itensPedidos) {
-        const it = porId.get(i.itemId)
-        const l = linha(i)
-        await cl.query(
-          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, peso_gramas)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [c.orgId, lanc.id, comandaId, it.id, l.nome, l.precoCents, l.quantidade, l.pesoGramas])
-      }
+      // todos os itens numa ida só ao banco (antes era uma por item), na ordem do pedido
+      const linhas = itensPedidos.map((i) => ({ id: porId.get(i.itemId).id as string, ...linha(i) }))
+      await cl.query(
+        `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, peso_gramas)
+         SELECT $1, $2, $3, u.item_id, u.nome, u.preco, u.qtd, u.peso
+           FROM unnest($4::uuid[], $5::text[], $6::bigint[], $7::int[], $8::int[]) WITH ORDINALITY AS u(item_id, nome, preco, qtd, peso, ordem)
+          ORDER BY u.ordem`,
+        [c.orgId, lanc.id, comandaId, linhas.map((l) => l.id), linhas.map((l) => l.nome), linhas.map((l) => l.precoCents),
+          linhas.map((l) => l.quantidade), linhas.map((l) => l.pesoGramas)])
 
       const resumoItens = itensPedidos.map((i) => { const l = linha(i); return `${l.quantidade}× ${l.nome}` }).join(', ')
       await registrar(cl, c, {
@@ -597,7 +654,8 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
         detalhes: { lancamentoId: lanc.id, idLocal, mesa: p.mesa ?? null, cliente: p.cliente ?? null, feitoEm, semInternet, avisos },
       })
 
-      const total = Number((await cl.query(`SELECT ${SQL_TOTAL} AS t FROM comandas c WHERE c.id = $1`, [comandaId])).rows[0].t)
+      // total novo = o de antes + o que entrou agora (itens novos sem desconto); a conta está travada
+      const total = Math.max(itensAntes + novoCents - descontoDaConta, 0)
       return { idLocal, ok: true as const, jaExistia: false, lancamentoId: lanc.id, comandaId,
         totalCents: total, nome: conta.nome, pendencia: pendente }
     })
@@ -615,11 +673,6 @@ class RecusaDoPedido extends Error {
 
 const EH_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-async function pontoValido(cl: PoolClient, orgId: string, id: unknown): Promise<string | null> {
-  if (!id || typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null
-  const r = (await cl.query(`SELECT id FROM comanda_pontos WHERE org_id = $1 AND id = $2`, [orgId, id])).rows[0]
-  return r?.id ?? null
-}
 
 /* ------------------------------------------------------------------ aparelhos (quem está sem internet) */
 

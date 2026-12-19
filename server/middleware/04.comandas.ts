@@ -10,7 +10,7 @@
  * cardápio, cadastra pulseira e liga quando estiver pronto.
  */
 import { caminhoDaRota, mutacaoDeOutroSite } from '../utils/caminho'
-import { conferirPinDoLink, configDaComanda, hashDoLink, type ContextoDaComanda, type Nivel } from '../utils/comandas'
+import { conferirPinDoLink, configDaComanda, hashDoLink, maquininhaPeloSegredo, type ContextoDaComanda, type Nivel } from '../utils/comandas'
 import { q1 } from '../utils/db'
 import { lerSessao } from '../utils/sessao'
 
@@ -45,6 +45,9 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   ['POST', /^\/api\/comandas\/conta\/[^/]+\/cobrar$/],
 ]
 
+/** quando o "visto por último" de cada maquininha foi gravado (pra não gravar a cada chamada) */
+const usoGravado = new Map<string, number>()
+
 /** O app se cadastra sem nada (ainda não tem segredo): a rota cuida do resto. */
 const CADASTRO_DA_MAQUININHA = '/api/comandas/maquininha/cadastro'
 /** O app pergunta "já fui liberada?" com o segredo, mesmo antes de ter função. */
@@ -62,9 +65,7 @@ export default defineEventHandler(async (event) => {
     if (event.method !== 'GET' && event.method !== 'HEAD' && mutacaoDeOutroSite(event)) {
       throw createError({ statusCode: 403, statusMessage: 'Origem não autorizada' })
     }
-    const m = await q1<any>(
-      `SELECT id, org_id, aparelho, codigo, nome, nivel, liberada_por, ultimo_uso_em
-         FROM comanda_maquininhas WHERE token_hash = $1 AND desativada_em IS NULL`, [hashDoLink(segredoDaMaquininha)])
+    const m = await maquininhaPeloSegredo(hashDoLink(segredoDaMaquininha))
     if (!m) {
       throw createError({ statusCode: 401, statusMessage: 'Esta maquininha foi desligada no painel. Ela vai pedir um código novo.', data: { codigo: 'maquininha' } })
     }
@@ -80,7 +81,10 @@ export default defineEventHandler(async (event) => {
     }
     const config = await configDaComanda(m.org_id)
     if (!config.ativo) throw createError({ statusCode: 403, statusMessage: 'As comandas ainda não foram ligadas pelo gerente.' })
-    if (!m.ultimo_uso_em || Date.now() - new Date(m.ultimo_uso_em).getTime() > 60_000) {
+    // "visto por último": no máximo 1 gravação por minuto (a linha vem guardada, então a hora fica aqui)
+    const vistoEm = usoGravado.get(m.id) ?? (m.ultimo_uso_em ? new Date(m.ultimo_uso_em).getTime() : 0)
+    if (Date.now() - vistoEm > 60_000) {
+      usoGravado.set(m.id, Date.now())
       q1(`UPDATE comanda_maquininhas SET ultimo_uso_em = now() WHERE id = $1 RETURNING id`, [m.id]).catch(() => {})
     }
     ;(event.context as any).comanda = {

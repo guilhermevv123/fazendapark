@@ -6,7 +6,7 @@
  * `{ acao: 'mudar', id, nome?, nivel? }` → troca o nome ou a função (vale na próxima chamada dela).
  * `{ acao: 'desligar', id }` → para de funcionar na hora; o app volta a mostrar um código novo.
  */
-import { NIVEIS, NOME_DO_NIVEL, exigirNivel, recusa, registrar, texto, type Nivel } from '../../../utils/comandas'
+import { NIVEIS, NOME_DO_NIVEL, esquecerMaquininhas, exigirNivel, recusa, registrar, texto, type Nivel } from '../../../utils/comandas'
 import { q1 } from '../../../utils/db'
 
 function nivelValido(v: unknown): Nivel {
@@ -44,12 +44,14 @@ export default defineEventHandler(async (event) => {
     if (!nome || nome.length < 2) recusa('Dê um nome à maquininha.', 'nome')
     const nivel = b.nivel === undefined ? m.nivel : nivelValido(b.nivel)
     await q1(`UPDATE comanda_maquininhas SET nome = $2, nivel = $3 WHERE id = $1 RETURNING id`, [m.id, nome, nivel])
+    esquecerMaquininhas() // a função nova vale já na próxima chamada dela
     const mudou = [nome !== m.nome ? `nome para ${nome}` : '', nivel !== m.nivel ? `função para ${NOME_DO_NIVEL[nivel as Nivel]}` : ''].filter(Boolean).join(' e ')
     if (mudou) await registrar(null, c, { acao: 'maquininha', descricao: `Mudou a maquininha ${m.nome}: ${mudou}`, detalhes: { maquininha: m.id } })
     return { ok: true }
   }
   if (b.acao === 'desligar') {
     await q1(`UPDATE comanda_maquininhas SET desativada_em = now(), desativada_por = $2 WHERE id = $1 AND desativada_em IS NULL RETURNING id`, [m.id, c.usuarioId])
+    esquecerMaquininhas() // desligada para na hora
     await registrar(null, c, { acao: 'maquininha', descricao: `Desligou a maquininha ${m.nome}`, detalhes: { maquininha: m.id } })
     return { ok: true }
   }

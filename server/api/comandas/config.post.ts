@@ -2,12 +2,13 @@
  * POST /api/comandas/config — liga/desliga as comandas e muda as regras. Só gerente.
  * Ligar (`ativo: true`) só o master: é a chave que abre a comanda pra equipe inteira.
  */
-import { configDaComanda, exigirNivel, reaisTexto, recusa, registrar } from '../../utils/comandas'
+import { configDaComanda, esquecerConfigDaComanda, exigirNivel, reaisTexto, recusa, registrar } from '../../utils/comandas'
 import { q } from '../../utils/db'
 
 export default defineEventHandler(async (event) => {
   const c = exigirNivel(event, 'gerente')
   const b = (await readBody<Record<string, any>>(event)) ?? {}
+  esquecerConfigDaComanda(c.orgId) // o "antes" do histórico vem do banco, não da cópia de 10 s
   const antes = await configDaComanda(c.orgId)
   const novo = { ...antes }
   if (typeof b.ativo === 'boolean') {
@@ -42,6 +43,7 @@ export default defineEventHandler(async (event) => {
        hora_fechamento = EXCLUDED.hora_fechamento, atualizado_em = now(), atualizado_por = EXCLUDED.atualizado_por`,
     [c.orgId, novo.ativo, novo.limitePadraoCents, novo.atendenteFechaConta, novo.minutosParaDesfazer,
       novo.avisoContaAltaCents, novo.exigeCodigoWhatsapp, c.usuarioId, novo.horaFechamento])
+  esquecerConfigDaComanda(c.orgId)
   const mudou: string[] = []
   if (antes.ativo !== novo.ativo) mudou.push(novo.ativo ? 'LIGOU as comandas' : 'DESLIGOU as comandas')
   if (antes.limitePadraoCents !== novo.limitePadraoCents) mudou.push(`limite padrão ${reaisTexto(antes.limitePadraoCents)} → ${reaisTexto(novo.limitePadraoCents)}`)
