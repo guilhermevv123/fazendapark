@@ -34,6 +34,12 @@ import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 const props = withDefaults(defineProps<{ modo?: 'tudo' | 'abrir' | 'pedido' }>(), { modo: 'tudo' })
 const soAbre = computed(() => props.modo === 'abrir')
 const soPedido = computed(() => props.modo === 'pedido')
+/**
+ * 19/12/2026 (dono): no app da maquininha, "Lançar pedido" abre DIRETO no cardápio. O local de venda
+ * já é escolhido no Menu (cartão de cima), então aqui ele não aparece de novo. Só cai na escolha
+ * do local se nenhum estiver escolhido e houver mais de um cadastrado.
+ */
+const direto = computed(() => noAppDoTablet.value && !soAbre.value)
 
 type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
 const tela = ref<Tela>('inicio')
@@ -89,7 +95,9 @@ async function aoLer(uid: string) {
    */
   const trocaDePulseira = (tela.value === 'abrir' && !carrinho.value.length) || tela.value === 'conta'
   if (trocaDePulseira && lida.value?.uid === uid) return
-  if (!comPedido && !trocaDePulseira && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) {
+  // direto no cardápio (app da maquininha), sem item escolhido: encostar a pulseira mostra a conta dela
+  const cardapioVazio = direto.value && tela.value === 'cardapio' && !carrinho.value.length
+  if (!comPedido && !trocaDePulseira && !cardapioVazio && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) {
     // fechando a conta, confirmando ou escolhendo itens: não troca no meio, mas avisa
     if (lida.value?.uid !== uid) {
       bip('erro')
@@ -177,6 +185,13 @@ watch(() => [pontoFixo.value, pontoId.value, estado.value?.pontos.map((p) => p.i
   const lista = estado.value?.pontos ?? []
   if (!pontoFixo.value || !lista.length) return
   if (!lista.some((p) => p.id === pontoId.value)) pontoId.value = lista[0]!.id
+}, { immediate: true })
+// direto (app da maquininha): com o local já escolhido no Menu (ou um só cadastrado), abre no cardápio
+watch(() => [pontoAtual.value?.id, estado.value?.pontos.length] as const, () => {
+  if (!direto.value) return
+  const lista = estado.value?.pontos ?? []
+  if (!pontoAtual.value && lista.length === 1) { pontoId.value = lista[0]!.id; return }
+  if (pontoAtual.value && tela.value === 'inicio' && !lida.value) tela.value = 'cardapio'
 }, { immediate: true })
 
 // Divide os locais em linhas do mesmo tamanho (5 = 3+2, 4 = 2+2, 7 = 4+3), sem buraco no fim.
@@ -363,7 +378,7 @@ function voltarInicio() {
   lida.value = null
   limparPedido()
   erro.value = ''
-  tela.value = 'inicio'
+  tela.value = direto.value && pontoAtual.value ? 'cardapio' : 'inicio'
 }
 
 /*
@@ -376,6 +391,8 @@ function voltarUmPasso(e: Event) {
   if (pesando.value) { e.preventDefault(); pesando.value = null; return }
   const t = tela.value
   if (t === 'inicio') return
+  // direto no cardápio (app da maquininha): o voltar leva ao Menu do app
+  if (direto.value && t === 'cardapio' && !lida.value) return
   e.preventDefault()
   if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
   else if (t === 'conta' || t === 'fechar') tela.value = 'menu'
@@ -698,7 +715,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <div class="flex flex-wrap items-center gap-2 sm:gap-3">
           <div class="min-w-0 flex-1">
             <p class="titulo hidden text-2xl font-bold sm:block">Novo pedido</p>
-            <p class="truncate text-sm text-ink-600">{{ pontoAtual?.nome }}<span v-if="lida?.conta"> · na conta de <b>{{ lida.conta.nome }}</b> (nº {{ lida.conta.numero }})</span></p>
+            <p v-if="direto && lida?.conta" class="truncate text-sm text-ink-600">Na conta de <b>{{ lida.conta.nome }}</b> (nº {{ lida.conta.numero }})</p>
+            <p v-else-if="!direto" class="truncate text-sm text-ink-600">{{ pontoAtual?.nome }}<span v-if="lida?.conta"> · na conta de <b>{{ lida.conta.nome }}</b> (nº {{ lida.conta.numero }})</span></p>
           </div>
           <div class="flex w-full gap-2 sm:w-auto">
             <div class="relative flex-1 sm:w-64 sm:flex-none">
@@ -811,6 +829,19 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="titulo text-xl font-bold sm:text-2xl">Agora encoste a pulseira do cliente</p>
         <p class="text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }} — entra na conta da pulseira</p>
         <p v-if="carregando || enviando" class="titulo animate-pulse text-xl font-bold text-acao">Pulseira lida · lançando…</p>
+      </div>
+      <!-- o resumo do pedido, pra conferir com o cliente antes de encostar (19/12/2026) -->
+      <div class="card p-4" data-parte="resumo-pedido">
+        <ul class="max-h-[34vh] divide-y divide-linha overflow-y-auto">
+          <li v-for="i in carrinho" :key="i.chave" class="flex items-baseline justify-between gap-3 py-2 text-base">
+            <span class="min-w-0"><b>{{ i.quantidade }}×</b> {{ i.nome }}</span>
+            <span class="shrink-0 font-semibold">{{ reais(i.precoCents * i.quantidade) }}</span>
+          </li>
+        </ul>
+        <div class="mt-2 flex items-baseline justify-between border-t border-linha pt-3">
+          <span class="text-ink-600">Total</span>
+          <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
+        </div>
       </div>
       <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">Voltar ao pedido</button>
     </section>
