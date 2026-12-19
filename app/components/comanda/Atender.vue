@@ -31,8 +31,10 @@ import ComandaPagamento from '~/components/comanda/Pagamento.vue'
  * conta → vai direto pra abertura); 'pedido' só lança pedido (sem abrir conta e sem receber).
  * 'tudo' é o de sempre (atendente, caixa, gerente e o site).
  */
-const props = withDefaults(defineProps<{ modo?: 'tudo' | 'abrir' | 'pedido' }>(), { modo: 'tudo' })
+const props = withDefaults(defineProps<{ modo?: 'tudo' | 'abrir' | 'pedido' | 'balanca' }>(), { modo: 'tudo' })
 const soAbre = computed(() => props.modo === 'abrir')
+/** 'balanca' (19/12/2026, dono): opção própria do Menu. Escolhe o produto ao quilo → peso → pulseira. */
+const soBalanca = computed(() => props.modo === 'balanca')
 const soPedido = computed(() => props.modo === 'pedido')
 /**
  * 19/12/2026 (dono): no app da maquininha, "Lançar pedido" abre DIRETO no cardápio. O local de venda
@@ -252,13 +254,12 @@ const itensVisiveis = computed(() => {
   const ids = new Set(categoriasDoLocal.value.map((c) => c.id))
   const b = buscaItem.value.trim().toLowerCase()
   return (estado.value?.itens ?? []).filter((i) => ids.has(i.categoriaId)
+    // no app da maquininha o que é vendido ao quilo fica na opção Balança do Menu, não aqui (19/12/2026)
+    && !(noAppDoTablet.value && i.porPeso)
     && (b ? i.nome.toLowerCase().includes(b) : !categoria.value || i.categoriaId === categoria.value))
 })
-/** o que é vendido ao quilo neste local: vai pro atalho "Balança" no topo do cardápio */
-const itensPorPeso = computed(() => {
-  const ids = new Set(categoriasDoLocal.value.map((c) => c.id))
-  return (estado.value?.itens ?? []).filter((i) => i.porPeso && ids.has(i.categoriaId))
-})
+/** o que é vendido ao quilo (a lista da Balança): todos, sem depender do local escolhido */
+const itensPorPeso = computed(() => (estado.value?.itens ?? []).filter((i) => i.porPeso))
 /** os produtos separados por categoria, na ordem do cardápio (em "Tudo" cada uma ganha um título) */
 const gruposVisiveis = computed(() => categoriasDoLocal.value
   .map((c) => ({ ...c, icone: iconeDaCategoria(c), itens: itensVisiveis.value.filter((i) => i.categoriaId === c.id) }))
@@ -320,7 +321,9 @@ const pesoDigitado = ref('')
 const pesoGramas = computed(() => Number(pesoDigitado.value || '0'))
 const pesoEmKg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
 const valorDoPeso = computed(() => pesando.value ? Math.round((pesando.value.precoCents * pesoGramas.value) / 1000) : 0)
-function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean }) {
+function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado?: boolean }) {
+  if (item.esgotado) return
+  if (soBalanca.value && semLocal()) return
   pesando.value = item
   pesoDigitado.value = ''
 }
@@ -336,7 +339,14 @@ function confirmarPeso() {
   carrinho.value.push({ chave: `${it.id}#${Date.now()}`, itemId: it.id, nome: `${it.nome} (${pesoEmKg(g)})`,
     precoCents: valorDoPeso.value, quantidade: 1, maior18: it.maior18, pesoGramas: g })
   pesando.value = null
+  // Balança: um prato por vez → já vai pra "encoste a pulseira"
+  if (soBalanca.value) continuar()
 }
+/*
+ * Balança: voltar pra lista sempre começa um prato novo (carrinho vazio). Depois de lançar, volta
+ * sozinha pra lista em alguns segundos, pra fila andar (pausa se o atendente for cancelar).
+ */
+watch(tela, (t) => { if (soBalanca.value && t === 'cardapio') { carrinho.value = []; lida.value = null; erro.value = '' } })
 function limparPedido() {
   carrinho.value = []
   mesa.value = ''
@@ -431,6 +441,14 @@ const cancelando = ref(false)
 const cancelado = ref<Feito | null>(null)
 const feito = ref<Feito | null>(null)
 const enviando = ref(false)
+/* Balança: depois de lançar, volta sozinha pra lista (pausa se o atendente for cancelar) */
+let voltaDaBalanca: ReturnType<typeof setTimeout> | undefined
+const SEGUNDOS_VOLTA_BALANCA = 5
+watch(() => [tela.value, cancelando.value] as const, ([t, c]) => {
+  clearTimeout(voltaDaBalanca)
+  if (soBalanca.value && (t === 'feito' || t === 'cancelado') && !c) voltaDaBalanca = setTimeout(() => novoPedido(), SEGUNDOS_VOLTA_BALANCA * 1000)
+})
+onBeforeUnmount(() => clearTimeout(voltaDaBalanca))
 
 const resumoCarrinho = () => carrinho.value.map((i) => `${i.quantidade}× ${i.nome}`).join(', ')
   + (clienteNome.value.trim() ? ` — para ${clienteNome.value.trim()}${mesaTexto.value ? `, ${mesaTexto.value}` : ''}` : '')
@@ -715,6 +733,34 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     </section>
 
     <!-- CARDÁPIO -->
+    <!-- BALANÇA (19/12/2026, dono): opção própria do Menu. Escolhe o produto → peso → pulseira. -->
+    <section v-else-if="tela === 'cardapio' && soBalanca" class="space-y-3" data-parte="balanca">
+      <div class="flex items-center gap-3">
+        <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z" /></svg>
+        </span>
+        <div>
+          <p class="titulo text-xl font-bold leading-tight">O que vai pesar?</p>
+          <p class="text-sm text-ink-600">Toque no produto e digite o peso da balança</p>
+        </div>
+      </div>
+      <p v-if="erro" class="faixa-erro">{{ erro }}</p>
+      <ul v-if="itensPorPeso.length" class="card divide-y divide-linha overflow-hidden">
+        <li v-for="i in itensPorPeso" :key="i.id">
+          <button type="button" :disabled="i.esgotado" data-acao="pesar"
+                  class="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition active:bg-acao-claro disabled:opacity-40"
+                  @click="abrirPeso(i)">
+            <span class="min-w-0 flex-1">
+              <span class="block text-lg font-bold leading-tight text-ink-900">{{ i.nome }}</span>
+              <span class="block text-sm text-ink-600">{{ i.esgotado ? 'Esgotado' : `${reais(i.precoCents)} o kg` }}</span>
+            </span>
+            <svg viewBox="0 0 24 24" class="h-6 w-6 shrink-0 text-ink-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </li>
+      </ul>
+      <p v-else class="card p-6 text-center text-ink-600">Nenhum produto vendido por quilo. Cadastre no painel marcando "vendido ao quilo".</p>
+    </section>
+
     <section v-else-if="tela === 'cardapio'" class="grid items-start gap-5 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
       <div class="min-w-0 space-y-3 sm:space-y-4">
         <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
@@ -735,22 +781,6 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           </div>
         </div>
 
-        <!-- BALANÇA (19/12/2026, pedido do dono): o que é vendido ao quilo fica em cima, à vista, sem caçar
-             a categoria. Toque abre o teclado do peso. -->
-        <div v-if="!buscaItem.trim() && itensPorPeso.length" class="rounded-card border-2 border-acao/40 bg-acao/5 p-2 sm:p-3" data-parte="balanca">
-          <p class="mb-1.5 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-acao sm:text-sm">
-            <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 21h14M6 7h12M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z" /></svg>
-            Balança · pesar prato
-          </p>
-          <div class="grid gap-2" :class="itensPorPeso.length === 1 ? 'grid-cols-1' : 'grid-cols-2 sm:grid-cols-3'">
-            <button v-for="i in itensPorPeso" :key="i.id" type="button" :disabled="i.esgotado" data-acao="pesar"
-                    class="flex min-h-[52px] flex-col items-start justify-center rounded-card bg-acao px-3 py-2 text-left text-white shadow-sm transition-transform active:scale-[0.97] disabled:opacity-40"
-                    @click="por(i)">
-              <span class="w-full truncate text-sm font-bold leading-tight sm:text-base">{{ i.nome }}</span>
-              <span class="text-xs font-semibold opacity-90">{{ reais(i.precoCents) }} o kg</span>
-            </button>
-          </div>
-        </div>
 
         <!-- categorias -->
         <!-- celular: uma fila que rola de lado; tablet pra cima: linhas iguais, sem buraco no fim -->
@@ -866,7 +896,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
         </div>
       </div>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">Voltar ao pedido</button>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
     </section>
 
     <!-- CONFIRMAR -->
@@ -977,7 +1007,10 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </template>
       </div>
 
-      <div class="grid gap-3 sm:grid-cols-2">
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">
+        Próximo prato<span v-if="!cancelando" class="ml-2 text-sm font-normal opacity-80">(volta sozinho)</span>
+      </button>
+      <div v-else class="grid gap-3 sm:grid-cols-2">
         <button type="button" class="btn-primario min-h-[72px] text-xl" @click="novoPedido">+ Novo pedido</button>
         <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="voltarInicio">Início</button>
       </div>
@@ -990,7 +1023,10 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="mt-1 text-lg">{{ cancelado.resumo }} ({{ reais(cancelado.valorCents) }}) saiu da conta de <b>{{ cancelado.nome }}</b>.</p>
         <p class="text-sm text-ink-600">Fica registrado no histórico da conta, com o seu nome e a hora.</p>
       </div>
-      <div class="grid gap-3 sm:grid-cols-2">
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">
+        Próximo prato<span v-if="!cancelando" class="ml-2 text-sm font-normal opacity-80">(volta sozinho)</span>
+      </button>
+      <div v-else class="grid gap-3 sm:grid-cols-2">
         <button type="button" class="btn-primario min-h-[72px] text-xl" @click="novoPedido">+ Novo pedido</button>
         <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="voltarInicio">Início</button>
       </div>
@@ -1051,8 +1087,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <button type="button" class="btn-secundario min-h-[56px] text-2xl font-bold" aria-label="Apagar" @click="teclaPeso('apagar')">⌫</button>
         </div>
         <div class="flex gap-2">
-          <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="pesando = null">Cancelar</button>
-          <button type="button" class="btn-primario min-h-[56px] flex-[2] text-lg" :disabled="pesoGramas <= 0" data-acao="peso-ok" @click="confirmarPeso">Adicionar</button>
+          <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="pesando = null">{{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
+          <button type="button" class="btn-primario min-h-[56px] flex-[2] text-lg" :disabled="pesoGramas <= 0" data-acao="peso-ok" @click="confirmarPeso">{{ soBalanca ? 'Continuar' : 'Adicionar' }}</button>
         </div>
       </div>
     </div>

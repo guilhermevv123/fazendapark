@@ -192,6 +192,8 @@ type Opcao = { id: string; nome: string; resumo: string; icone: string }
 const OPCOES: Record<string, Opcao> = {
   abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Validar ingresso ou entregar cartão', icone: 'M12 5v14M5 12h14' },
   pedido: { id: 'pedido', nome: 'Lançar pedido', resumo: 'Cardápio e pulseira', icone: 'M4 6h16M4 12h16M4 18h10' },
+  // Balança (19/12/2026, dono): separada do Lançar pedido. Ícone de balança de cozinha (prato + visor)
+  balanca: { id: 'balanca', nome: 'Balança', resumo: 'Pesar prato e lançar', icone: 'M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z' },
   pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
   devolver: { id: 'devolver', nome: 'Devolver item', resumo: 'Cliente devolve o que sobrou', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' },
   hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
@@ -199,11 +201,13 @@ const OPCOES: Record<string, Opcao> = {
 }
 const opcoes = computed<Opcao[]>(() => {
   const ids = nivelId.value === 'abertura' ? ['abrir', 'historico']
-    : nivelId.value === 'balcao' ? ['pedido', 'historico']
+    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'historico']
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'pagar', 'devolver', 'hoje', 'historico']
-    : ['abrir', 'pedido', 'pagar', 'hoje', 'historico']
-  return ids.map((i) => OPCOES[i])
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'pagar', 'devolver', 'hoje', 'historico']
+    : ['abrir', 'pedido', 'balanca', 'pagar', 'hoje', 'historico']
+  // a Balança só aparece se houver produto vendido ao quilo cadastrado
+  const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
+  return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
 })
 const aba = computed(() => opcoes.value.find((o) => o.id === route.query.aba)?.id ?? 'menu')
 /** o modo da tela de atender: abrir conta, só pedido (balcão) ou tudo (atendente pra cima) */
@@ -389,6 +393,7 @@ watch(() => nfc.ultima.value, (u) => {
           </section>
           <ComandaEntrada v-else-if="aba === 'abrir'" />
           <ComandaAtender v-else-if="aba === 'pedido'" :key="aba" :modo="modoAtender" />
+          <ComandaAtender v-else-if="aba === 'balanca'" :key="aba" modo="balanca" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
           <ComandaDevolver v-else-if="aba === 'devolver'" />
           <ComandaHoje v-else-if="aba === 'hoje'" />
