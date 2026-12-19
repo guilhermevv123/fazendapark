@@ -41,8 +41,10 @@ onMounted(() => {
     const raiz = painel.value
     if (!raiz) return
     const lista = focaveis(raiz)
-    const campo = lista.find((el) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))
-    ;(campo ?? lista[0])?.focus()
+    // na tela de toque, foco num campo abre o teclado e cobre metade do formulário antes de a pessoa ler
+    const toque = window.matchMedia?.('(pointer: coarse)').matches
+    const campo = toque ? undefined : lista.find((el) => /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName))
+    ;(campo ?? lista[0])?.focus({ preventScroll: true })
   })
 })
 onBeforeUnmount(() => {
@@ -71,7 +73,7 @@ onBeforeUnmount(() => {
         <slot />
       </div>
 
-      <footer class="flex justify-end gap-2 border-t border-ink-100 px-5 py-4">
+      <footer v-if="$slots.acoes" class="flex justify-end gap-2 border-t border-ink-100 px-5 py-4">
         <slot name="acoes" />
       </footer>
     </aside>

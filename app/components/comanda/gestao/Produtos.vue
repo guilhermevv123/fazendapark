@@ -54,6 +54,30 @@ function editarProduto(i: any) { erroForm.value = ''; editando.value = { tipo: '
 
 /* ---- foto do produto (057): null = automática pelo nome, 'nenhuma' = só ícone, ou a enviada */
 const enviandoFoto = ref(false)
+/**
+ * Foto do celular sai com 4 a 15 MB: passava do limite de 8 MB do servidor e, no 4G do parque, demorava.
+ * Reduz aqui pra no máximo 1200 px em JPEG (o servidor ainda corta em 600 px quadrado). O navegador já
+ * aplica a rotação do EXIF ao desenhar. Formato que o navegador não abre (HEIC no Android): vai o original.
+ */
+async function reduzirFoto(arquivo: File): Promise<Blob> {
+  try {
+    const url = URL.createObjectURL(arquivo)
+    const img = new Image()
+    try {
+      img.src = url
+      await img.decode()
+    } finally { URL.revokeObjectURL(url) }
+    const lado = 1200
+    const escala = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight))
+    if (escala === 1 && arquivo.size < 1.5 * 1024 * 1024) return arquivo
+    const tela = document.createElement('canvas')
+    tela.width = Math.round(img.naturalWidth * escala)
+    tela.height = Math.round(img.naturalHeight * escala)
+    tela.getContext('2d')!.drawImage(img, 0, 0, tela.width, tela.height)
+    const blob = await new Promise<Blob | null>((ok) => tela.toBlob(ok, 'image/jpeg', 0.85))
+    return blob ?? arquivo
+  } catch { return arquivo }
+}
 async function enviarFoto(ev: Event) {
   const input = ev.target as HTMLInputElement
   const arquivo = input.files?.[0]
@@ -63,7 +87,8 @@ async function enviarFoto(ev: Event) {
   enviandoFoto.value = true
   try {
     const corpo = new FormData()
-    corpo.append('arquivo', arquivo)
+    const reduzida = await reduzirFoto(arquivo)
+    corpo.append('arquivo', reduzida, reduzida === arquivo ? arquivo.name : 'foto.jpg')
     editando.value.foto = (await chamar<any>('/api/comandas/cardapio/foto', { method: 'POST', body: corpo, timeout: 30000 })).foto
   } catch (e) { erroForm.value = mensagemDoErro(e) } finally { enviandoFoto.value = false }
 }
@@ -123,8 +148,18 @@ async function usarPadrao() {
     </div>
 
     <div v-else-if="d" class="grid gap-4 lg:grid-cols-[240px_1fr]">
+      <!-- categorias no celular: uma linha que rola de lado (a lista em pé empurrava os produtos pra baixo) -->
+      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sem-barra lg:hidden" data-parte="categorias-celular">
+        <button type="button" class="chip shrink-0 whitespace-nowrap" :class="!categoria ? 'chip-ativo' : ''" @click="categoria = ''">
+          Todos · {{ d.itens.filter((i: any) => i.ativo).length }}
+        </button>
+        <button v-for="c in d.categorias" :key="c.id" type="button" class="chip shrink-0 whitespace-nowrap"
+                :class="[categoria === c.id ? 'chip-ativo' : '', c.ativo ? '' : 'opacity-50']" @click="categoria = c.id">
+          {{ c.nome }} · {{ contar(c.id) }}
+        </button>
+      </div>
       <!-- categorias -->
-      <aside class="card h-fit p-2">
+      <aside class="card hidden h-fit p-2 lg:block">
         <button type="button" class="flex w-full items-center gap-3 rounded-card px-3 py-2.5 text-left font-semibold"
                 :class="!categoria ? 'bg-acao-fraco text-acao' : 'hover:bg-ink-50'" @click="categoria = ''">
           <ComandaIcone icone="🍽️" :tamanho="28" /><span class="flex-1">Todos</span><span class="text-xs text-ink-600">{{ d.itens.filter((i: any) => i.ativo).length }}</span>
@@ -134,20 +169,24 @@ async function usarPadrao() {
           <button type="button" class="flex flex-1 items-center gap-3 px-3 py-2.5 text-left font-semibold" :class="c.ativo ? '' : 'opacity-50'" @click="categoria = c.id">
             <ComandaIcone :icone="iconeDaCategoria(c)" :tamanho="28" /><span class="flex-1">{{ c.nome }}</span><span class="text-xs text-ink-600">{{ contar(c.id) }}</span>
           </button>
-          <button type="button" class="px-2 text-xs font-semibold text-acao opacity-0 group-hover:opacity-100" :aria-label="`Editar ${c.nome}`" @click="editarCategoria(c)">Editar</button>
+          <button type="button" class="px-2 text-xs font-semibold text-acao opacity-0 group-hover:opacity-100 focus:opacity-100" :aria-label="`Editar ${c.nome}`" @click="editarCategoria(c)">Editar</button>
         </div>
       </aside>
 
       <section class="space-y-3">
         <div class="flex flex-wrap gap-2">
-          <input v-model="busca" class="campo max-w-xs" placeholder="Buscar produto">
+          <input v-model="busca" class="campo w-full sm:max-w-xs" placeholder="Buscar produto" type="search">
           <div class="flex gap-1">
             <button v-for="m in (['ativos', 'esgotados', 'desativados'] as const)" :key="m" type="button" class="chip" :class="mostrar === m ? 'chip-ativo' : ''" @click="mostrar = m">
               {{ { ativos: 'À venda', esgotados: 'Esgotados', desativados: 'Desativados' }[m] }}
             </button>
           </div>
         </div>
-        <p v-if="categoria" class="text-xs text-ink-600">Vendido em: {{ locaisDa(categoria).join(', ') || 'nenhum local — marque em Configurações → Locais de venda' }}</p>
+        <div v-if="categoria" class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p class="text-xs text-ink-600">Vendido em: {{ locaisDa(categoria).join(', ') || 'nenhum local — marque em Configurações → Locais de venda' }}</p>
+          <!-- no celular não tem o "Editar" que aparece com o mouse em cima da categoria -->
+          <button type="button" class="text-xs font-semibold text-acao lg:hidden" data-acao="editar-categoria" @click="editarCategoria(catDe(categoria))">Editar categoria</button>
+        </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <article v-for="i in produtos" :key="i.id" class="card flex gap-3 p-4" :class="i.ativo ? '' : 'opacity-60'">
@@ -162,9 +201,9 @@ async function usarPadrao() {
                 <span v-if="i.esgotado" class="selo-erro">esgotado</span>
               </div>
               <div class="mt-2 flex gap-1.5">
-                <button type="button" class="btn-secundario px-3 py-1.5 text-xs" @click="editarProduto(i)">Editar</button>
-                <button v-if="i.ativo" type="button" class="btn-secundario px-3 py-1.5 text-xs" @click="alternar(i, 'esgotado')">{{ i.esgotado ? 'Voltou' : 'Esgotou' }}</button>
-                <button v-else type="button" class="btn-secundario px-3 py-1.5 text-xs" @click="alternar(i, 'ativo')">Reativar</button>
+                <button type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="editarProduto(i)">Editar</button>
+                <button v-if="i.ativo" type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="alternar(i, 'esgotado')">{{ i.esgotado ? 'Voltou' : 'Esgotou' }}</button>
+                <button v-else type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="alternar(i, 'ativo')">Reativar</button>
               </div>
             </div>
           </article>
@@ -206,7 +245,16 @@ async function usarPadrao() {
           <div class="space-y-2" data-parte="foto-do-produto">
             <p class="rotulo !mb-0">Foto</p>
             <div class="flex flex-wrap gap-2">
-              <label class="btn-primario inline-flex cursor-pointer items-center" :class="enviandoFoto ? 'opacity-60' : ''">
+              <!-- no celular: câmera direto, ou escolher da galeria -->
+              <label class="btn-primario inline-flex cursor-pointer items-center sm:hidden" :class="enviandoFoto ? 'opacity-60' : ''" data-acao="tirar-foto">
+                {{ enviandoFoto ? 'Enviando…' : 'Tirar foto' }}
+                <input type="file" accept="image/*" capture="environment" class="sr-only" :disabled="enviandoFoto" @change="enviarFoto">
+              </label>
+              <label class="btn-secundario inline-flex cursor-pointer items-center sm:hidden" :class="enviandoFoto ? 'opacity-60' : ''">
+                Da galeria
+                <input type="file" accept="image/*" class="sr-only" :disabled="enviandoFoto" @change="enviarFoto">
+              </label>
+              <label class="btn-primario hidden cursor-pointer items-center sm:inline-flex" :class="enviandoFoto ? 'opacity-60' : ''">
                 {{ enviandoFoto ? 'Enviando…' : 'Enviar foto' }}
                 <input type="file" accept="image/*" class="sr-only" :disabled="enviandoFoto" @change="enviarFoto">
               </label>
@@ -246,9 +294,10 @@ async function usarPadrao() {
         </template>
         <label class="flex items-center gap-2"><input v-model="editando.ativo" type="checkbox" class="h-5 w-5"> {{ editando.tipo === 'item' ? 'À venda (aparece nos tablets)' : 'Ativa (aparece nos tablets)' }}</label>
         <p v-if="erroForm" class="faixa-erro">{{ erroForm }}</p>
-        <div class="flex gap-2">
+        <!-- preso no pé da tela: no celular a lista de ícones é comprida e o Salvar sumia lá embaixo -->
+        <div class="sticky -bottom-4 -mx-5 flex gap-2 border-t border-ink-100 bg-white px-5 py-3">
           <button type="button" class="btn-secundario flex-1" @click="editando = null">Cancelar</button>
-          <button type="submit" class="btn-primario flex-1">Salvar</button>
+          <button type="submit" class="btn-primario flex-1" :disabled="enviandoFoto">{{ enviandoFoto ? 'Enviando foto…' : 'Salvar' }}</button>
         </div>
       </form>
     </ModalLateral>

@@ -80,7 +80,16 @@ const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
     <!-- seções -->
     <ClientOnly>
     <p v-if="eu && !eu.nivel" class="faixa-aviso">O seu acesso não inclui a gestão das comandas. Peça ao gerente para liberar.</p>
-    <nav v-if="secoes.length > 1" class="-mb-px flex gap-6 overflow-x-auto border-b border-linha sem-barra" aria-label="Seções da gestão">
+    <!-- celular: as 7 seções em botões (na barra que rola de lado, Produtos e Configurações ficavam fora da tela) -->
+    <nav v-if="secoes.length > 1" class="grid grid-cols-2 gap-2 sm:hidden" aria-label="Seções da gestão" data-parte="secoes-celular">
+      <NuxtLink v-for="s in secoes" :key="s.id" :to="{ query: { aba: s.id } }"
+                class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-card border px-2 text-center text-sm font-semibold"
+                :class="secao?.id === s.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-700'">
+        {{ s.nome }}
+        <span v-if="marca(s.id)" class="rounded-full bg-danger-600 px-1.5 text-xs text-white">{{ marca(s.id) }}</span>
+      </NuxtLink>
+    </nav>
+    <nav v-if="secoes.length > 1" class="-mb-px hidden gap-6 overflow-x-auto border-b border-linha sem-barra sm:flex" aria-label="Seções da gestão">
       <NuxtLink v-for="s in secoes" :key="s.id" :to="{ query: { aba: s.id } }"
                 class="flex items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 pt-1 text-[15px] font-semibold transition"
                 :class="secao?.id === s.id ? 'border-acao text-acao' : 'border-transparent text-ink-600 hover:text-ink-900'">
@@ -97,9 +106,9 @@ const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
     </ClientOnly>
 
     <!-- sub-abas da seção -->
-    <div v-if="secao?.partes && secao.partes.length > 1" class="inline-flex flex-wrap rounded-card border border-linha bg-white p-1">
+    <div v-if="secao?.partes && secao.partes.length > 1" class="flex rounded-card border border-linha bg-white p-1 sm:inline-flex sm:flex-wrap">
       <NuxtLink v-for="p in secao.partes" :key="p.id" :to="{ query: { aba: secao.id, ver: p.id } }"
-                class="rounded-card px-4 py-2 text-sm font-semibold transition"
+                class="flex-1 rounded-card px-2 py-2.5 text-center text-sm font-semibold transition sm:flex-none sm:px-4 sm:py-2"
                 :class="parte === p.id ? 'bg-acao text-white' : 'text-ink-700 hover:bg-ink-50'">{{ p.nome }}</NuxtLink>
     </div>
 

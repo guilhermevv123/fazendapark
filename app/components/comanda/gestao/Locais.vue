@@ -19,11 +19,14 @@ onMounted(carregar)
 
 const editando = ref<{ id?: string; nome: string; ativo: boolean; tudo: boolean; categorias: string[] } | null>(null)
 const erroForm = ref('')
+const formulario = ref<HTMLElement | null>(null)
 function abrir(p?: any) {
   erroForm.value = ''
   editando.value = p
     ? { id: p.id, nome: p.nome, ativo: p.ativo, tudo: !p.categorias, categorias: [...(p.categorias ?? [])] }
     : { nome: '', ativo: true, tudo: false, categorias: [] }
+  // o formulário abre no topo da lista: no celular, tocar "Editar" num local lá embaixo não mostrava nada
+  nextTick(() => formulario.value?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
 async function salvar() {
   const e = editando.value
@@ -50,13 +53,13 @@ const nomeDaCategoria = (id: string) => d.value?.categorias.find((c: any) => c.i
   <div class="space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="text-sm text-ink-700">Cada local de venda escolhe o que vende. O tablet de cada local mostra só essas categorias do cardápio.</p>
-      <button type="button" data-acao="novo-local" class="btn-primario" @click="abrir()">+ Novo local de venda</button>
+      <button type="button" data-acao="novo-local" class="btn-primario w-full sm:w-auto" @click="abrir()">+ Novo local de venda</button>
     </div>
     <p v-if="aviso" class="faixa-aviso">{{ aviso }}</p>
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
 
     <!-- formulário -->
-    <form v-if="editando" class="card space-y-4 p-5 ring-2 ring-acao" @submit.prevent="salvar">
+    <form v-if="editando" ref="formulario" class="card scroll-mt-20 space-y-4 p-5 ring-2 ring-acao" @submit.prevent="salvar">
       <p class="titulo-bloco">{{ editando.id ? 'Editar local' : 'Novo local de venda' }}</p>
       <label class="block">
         <span class="rotulo">Nome do local</span>
@@ -76,8 +79,8 @@ const nomeDaCategoria = (id: string) => d.value?.categorias.find((c: any) => c.i
       <label v-if="editando.id" class="flex items-center gap-2"><input v-model="editando.ativo" type="checkbox" class="h-5 w-5"> Ativo (aparece nos tablets)</label>
       <p v-if="erroForm" class="faixa-erro">{{ erroForm }}</p>
       <div class="flex gap-2">
-        <button type="button" class="btn-secundario" @click="editando = null">Cancelar</button>
-        <button type="submit" class="btn-primario">Salvar</button>
+        <button type="button" class="btn-secundario flex-1 sm:flex-none" @click="editando = null">Cancelar</button>
+        <button type="submit" class="btn-primario flex-1 sm:flex-none">Salvar</button>
       </div>
     </form>
 
