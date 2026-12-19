@@ -731,25 +731,26 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <p v-if="!categoria || buscaItem.trim()" class="flex items-center gap-2 pt-1 text-xs font-bold uppercase tracking-wide text-ink-600 sm:text-sm">
             <span class="hidden sm:inline-flex"><ComandaIcone :icone="g.icone" :tamanho="22" /></span>{{ g.nome }}
           </p>
-          <div class="grid grid-cols-1 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-3">
+          <!-- celular: 3 por linha, lado a lado (foto em cima, nome e preço embaixo) -->
+          <div class="grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-3">
             <div v-for="i in g.itens" :key="i.id" class="relative">
               <button type="button" :disabled="i.esgotado" data-parte="produto"
-                      class="flex h-full min-h-[56px] w-full flex-row items-center overflow-hidden rounded-card border bg-white text-left shadow-sm transition active:scale-[0.97] disabled:opacity-40 sm:flex-col sm:items-stretch"
+                      class="flex h-full w-full flex-col items-stretch overflow-hidden rounded-card border bg-white text-left shadow-sm transition-transform active:scale-[0.97] disabled:opacity-40"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
                 <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="hidden h-28 w-full bg-gradient-to-b from-ink-50 to-white sm:flex" />
-                <!-- celular: foto pequena do lado do nome -->
-                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="34" class="my-2 ml-2 h-14 w-14 shrink-0 rounded-lg bg-ink-50 sm:hidden" />
-                <span class="flex min-w-0 flex-1 flex-col justify-between gap-0.5 py-2 pl-3 pr-24 sm:w-full sm:gap-1 sm:px-3 sm:pb-3">
-                  <span class="line-clamp-2 font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem]">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
+                <!-- celular: foto em cima, menor -->
+                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="40" class="h-16 w-full bg-gradient-to-b from-ink-50 to-white sm:hidden" />
+                <span class="flex w-full min-w-0 flex-1 flex-col justify-between gap-0.5 px-2 pb-2 pt-1 sm:gap-1 sm:px-3 sm:pb-3 sm:pt-0">
+                  <span class="line-clamp-2 min-h-[2.1rem] text-[13px] font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem] sm:text-base">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
-                    <span class="titulo font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}<span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
+                    <span class="titulo text-sm font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}<span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
                     <span v-if="i.esgotado" class="selo-erro">esgotado</span>
                   </span>
                 </span>
                 <span v-if="i.maior18 && !i.esgotado" class="absolute left-2 top-2 hidden rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha sm:block">+18</span>
               </button>
               <!-- já no pedido: tira e põe sem sair do produto -->
-              <div v-if="qtdNoCarrinho(i.id)" class="absolute right-2 top-1/2 flex -translate-y-1/2 items-center sm:top-2 sm:translate-y-0 gap-1 rounded-full bg-acao p-0.5 text-white shadow">
+              <div v-if="qtdNoCarrinho(i.id)" class="absolute right-1 top-1 flex items-center gap-1 rounded-full bg-acao p-0.5 text-white shadow sm:right-2 sm:top-2">
                 <button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-lg font-bold hover:bg-acao-escuro" :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">−</button>
                 <span class="min-w-[1.25rem] text-center font-bold">{{ qtdNoCarrinho(i.id) }}</span>
               </div>
