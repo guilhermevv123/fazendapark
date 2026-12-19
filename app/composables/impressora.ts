@@ -104,9 +104,18 @@ ${linhas || '<tr><td colspan="3">Nenhum item</td></tr>'}</table>
 
 /** manda pra impressora; o Android abre a janelinha de impressão e o atendente toca em Imprimir */
 export async function imprimirVia(v: Via): Promise<void> {
-  const p = plugin()
-  if (!p) throw new Error('Esta maquininha ainda não imprime: instale o app novo (conquistapark.com.br/app).')
-  await p.imprimir({ html: htmlDaVia(v), titulo: `${v.titulo}${v.conta ? ` - conta ${v.conta}` : ''}` })
+  // os erros levam `statusMessage`: o mensagemDoErro das telas mostra o motivo real, não o genérico
+  const falha = (msg: string) => Object.assign(new Error(msg), { statusMessage: msg })
+  let p: any = null
+  try { p = plugin() } catch (e: any) { throw falha(`Impressora indisponível: ${e?.message ?? e}`) }
+  if (!p) throw falha('Esta maquininha ainda não imprime: instale o app novo em conquistapark.com.br/app e tente de novo.')
+  try {
+    await p.imprimir({ html: htmlDaVia(v), titulo: `${v.titulo}${v.conta ? ` - conta ${v.conta}` : ''}` })
+  } catch (e: any) {
+    const msg = String(e?.message ?? e ?? '')
+    if (/not implemented|não implementado|UNIMPLEMENTED/i.test(msg)) throw falha('Esta maquininha ainda não imprime: instale o app novo em conquistapark.com.br/app e tente de novo.')
+    throw falha(`A impressora não imprimiu: ${msg || 'sem resposta'}`)
+  }
 }
 
 /** quais serviços de impressão o aparelho tem (diagnóstico) */
