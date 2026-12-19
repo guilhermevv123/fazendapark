@@ -1,5 +1,5 @@
 /**
- * GET /api/comandas/historico?dias=7 — o que ESTA maquininha fez, dia a dia (15/12/2026).
+ * GET /api/comandas/historico?de=AAAA-MM-DD&ate=AAAA-MM-DD (ou ?dias=7) — o que ESTA maquininha fez, dia a dia (15/12/2026).
  *
  * "Esta maquininha" = o cabeçalho `x-aparelho` que o app manda em toda chamada (fica no
  * aparelho, não na pessoa). O geral de todas fica no painel. Qualquer nível vê.
@@ -24,9 +24,29 @@ export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   const c = ctx(event)
   if (!c.aparelho) return { dias: [] }
-  const dias = Math.min(31, Math.max(1, Number(getQuery(event).dias) || 7))
-  const par = [c.orgId, c.aparelho, dias]
+  /*
+   * Período (19/12/2026, pedido do dono: "se eu quiser ver só o de hoje"): `de` e `ate` (AAAA-MM-DD,
+   * dias de Vitória da Conquista, até 93 dias). Sem eles vale o antigo `dias` (últimos N dias).
+   */
+  const qy = getQuery(event)
+  const dataOk = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v))
+  let de: string, ate: string
+  if (dataOk(qy.de)) {
+    de = String(qy.de)
+    ate = dataOk(qy.ate) ? String(qy.ate) : de
+    if (ate < de) [de, ate] = [ate, de]
+    const limite = new Date(Date.parse(ate) - 92 * 86400000).toISOString().slice(0, 10)
+    if (de < limite) de = limite
+  } else {
+    const dias = Math.min(31, Math.max(1, Number(qy.dias) || 7))
+    ate = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })
+    de = new Date(Date.parse(ate) - (dias - 1) * 86400000).toISOString().slice(0, 10)
+  }
+  const par = [c.orgId, c.aparelho, de, ate]
   const dia = (col: string) => `to_char(${col} AT TIME ZONE 'America/Bahia', 'YYYY-MM-DD')`
+  // o dia inteiro em Vitória da Conquista: de 00:00 do `de` até 00:00 do dia seguinte ao `ate`
+  const noPeriodo = (col: string) => `${col} >= ($3::date)::timestamp AT TIME ZONE 'America/Bahia'
+          AND ${col} < ($4::date + 1)::timestamp AT TIME ZONE 'America/Bahia'`
 
   const [pedidos, pagamentos, outros] = await Promise.all([
     q<any>(
@@ -40,21 +60,21 @@ export default defineEventHandler(async (event) => {
          JOIN comandas co ON co.id = l.comanda_id
          LEFT JOIN comanda_pontos po ON po.id = l.ponto_id
          LEFT JOIN comanda_lancamento_itens i ON i.lancamento_id = l.id
-        WHERE l.org_id = $1 AND l.aparelho = $2 AND l.feito_em >= now() - make_interval(days => $3)
+        WHERE l.org_id = $1 AND l.aparelho = $2 AND ${noPeriodo('l.feito_em')}
         GROUP BY l.id, co.numero, co.nome, po.nome
-        ORDER BY l.feito_em DESC LIMIT 500`, par),
+        ORDER BY l.feito_em DESC LIMIT 3000`, par),
     q<any>(
       `SELECT p.feito_em AS quando, ${dia('p.feito_em')} AS dia, p.forma, p.valor_cents AS valor, p.anulado,
               co.numero, co.nome AS cliente
          FROM comanda_pagamentos p JOIN comandas co ON co.id = p.comanda_id
-        WHERE p.org_id = $1 AND p.aparelho = $2 AND p.feito_em >= now() - make_interval(days => $3)
-        ORDER BY p.feito_em DESC LIMIT 500`, par),
+        WHERE p.org_id = $1 AND p.aparelho = $2 AND ${noPeriodo('p.feito_em')}
+        ORDER BY p.feito_em DESC LIMIT 3000`, par),
     q<any>(
       `SELECT h.quando, ${dia('h.quando')} AS dia, h.acao, h.descricao, h.quem_nome, co.numero, co.nome AS cliente
          FROM comanda_historico h LEFT JOIN comandas co ON co.id = h.comanda_id
-        WHERE h.org_id = $1 AND h.aparelho = $2 AND h.quando >= now() - make_interval(days => $3)
+        WHERE h.org_id = $1 AND h.aparelho = $2 AND ${noPeriodo('h.quando')}
           AND h.acao <> 'pagamento'
-        ORDER BY h.quando DESC LIMIT 500`, par),
+        ORDER BY h.quando DESC LIMIT 3000`, par),
   ])
 
   type Item = { quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string;
@@ -87,6 +107,7 @@ export default defineEventHandler(async (event) => {
       detalhe: h.descricao, valorCents: null, conta: h.numero, cliente: h.cliente, riscado: false })
   }
   return {
+    de, ate,
     dias: [...porDia.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([dia, v]) => ({
       dia, resumo: { contas: v.contas, pedidos: v.pedidos, pedidosCents: v.pedidosCents, recebidoCents: v.recebidoCents },
       itens: v.itens.sort((a, b) => new Date(b.quando).getTime() - new Date(a.quando).getTime()),

@@ -6,6 +6,9 @@
  *
  * Refeito no mesmo dia (o dono achou "bem simples"): antes os PEDIDOS nem apareciam, e cada
  * linha era só o texto cru do registro.
+ *
+ * 19/12/2026: filtro por data (Hoje, Ontem, 7 dias, 30 dias ou as datas que quiser) e "Todos os
+ * dias" junta o período inteiro numa lista só. Abre em Hoje.
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
@@ -19,29 +22,71 @@ const dias = ref<Dia[]>([])
 const erro = ref('')
 const carregando = ref(true)
 const escolhido = ref('')
+const TODOS = 'todos'
 const filtro = ref<'tudo' | 'pedido' | 'pagamento' | 'conta'>('tudo')
+
+const diaDe = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })
+const hoje = diaDe(new Date())
+const diasAtras = (n: number) => diaDe(new Date(Date.now() - n * 86400000))
+type Periodo = 'hoje' | 'ontem' | '7' | '30' | 'datas'
+const PERIODOS: { id: Periodo; nome: string }[] = [
+  { id: 'hoje', nome: 'Hoje' }, { id: 'ontem', nome: 'Ontem' }, { id: '7', nome: '7 dias' },
+  { id: '30', nome: '30 dias' }, { id: 'datas', nome: 'Escolher data' },
+]
+const periodo = ref<Periodo>('hoje')
+const de = ref(hoje)
+const ate = ref(hoje)
+function escolherPeriodo(p: Periodo) {
+  periodo.value = p
+  if (p === 'hoje') { de.value = hoje; ate.value = hoje }
+  else if (p === 'ontem') { de.value = diasAtras(1); ate.value = diasAtras(1) }
+  else if (p === '7') { de.value = diasAtras(6); ate.value = hoje }
+  else if (p === '30') { de.value = diasAtras(29); ate.value = hoje }
+  if (p !== 'datas') carregar()
+}
+function aplicarDatas() {
+  if (!de.value) return
+  if (!ate.value || ate.value < de.value) ate.value = de.value
+  carregar()
+}
+const umDiaSo = computed(() => de.value === ate.value)
+const textoDoPeriodo = computed(() => {
+  const f = (d: string) => d.split('-').reverse().join('/')
+  return umDiaSo.value ? (de.value === hoje ? 'hoje' : `em ${f(de.value)}`) : `de ${f(de.value)} a ${f(ate.value)}`
+})
 
 async function carregar() {
   carregando.value = true
   try {
     // site de versão antiga (sem o resumo do dia) não pode deixar a tela em branco
     const vazio = { contas: 0, pedidos: 0, pedidosCents: 0, recebidoCents: 0 }
-    dias.value = ((await chamar<any>('/api/comandas/historico', { query: { dias: 7 } })).dias ?? []).map((d: any) => ({
+    dias.value = ((await chamar<any>('/api/comandas/historico', { query: { de: de.value, ate: ate.value } })).dias ?? []).map((d: any) => ({
       dia: d.dia, resumo: d.resumo ?? vazio,
       itens: (d.itens ?? []).map((i: any) => ({ tipo: 'outro', titulo: i.descricao ?? 'Registro', detalhe: '', valorCents: null, conta: null, cliente: null, riscado: false, ...i })),
     }))
-    if (!dias.value.some((d) => d.dia === escolhido.value)) escolhido.value = dias.value[0]?.dia ?? ''
+    // um dia só: mostra ele; período: abre em "Todos os dias"
+    if (dias.value.length <= 1) escolhido.value = dias.value[0]?.dia ?? ''
+    else if (escolhido.value !== TODOS && !dias.value.some((d) => d.dia === escolhido.value)) escolhido.value = TODOS
     erro.value = ''
   } catch (e) { erro.value = mensagemDoErro(e) } finally { carregando.value = false }
 }
 onMounted(carregar)
 
-const dia = computed(() => dias.value.find((d) => d.dia === escolhido.value) ?? null)
+/** o dia escolhido, ou o período inteiro somado ("Todos os dias") */
+const dia = computed<Dia | null>(() => {
+  if (escolhido.value !== TODOS) return dias.value.find((d) => d.dia === escolhido.value) ?? null
+  if (!dias.value.length) return null
+  const resumo = { contas: 0, pedidos: 0, pedidosCents: 0, recebidoCents: 0 }
+  for (const d of dias.value) {
+    resumo.contas += d.resumo.contas; resumo.pedidos += d.resumo.pedidos
+    resumo.pedidosCents += d.resumo.pedidosCents; resumo.recebidoCents += d.resumo.recebidoCents
+  }
+  return { dia: TODOS, resumo, itens: dias.value.flatMap((d) => d.itens) }
+})
 const lista = computed(() => (dia.value?.itens ?? []).filter((i) => filtro.value === 'tudo'
   || (filtro.value === 'conta' ? i.tipo === 'conta' || i.tipo === 'outro' : i.tipo === filtro.value)))
 const FILTROS = [{ id: 'tudo', nome: 'Tudo' }, { id: 'pedido', nome: 'Pedidos' }, { id: 'pagamento', nome: 'Recebidos' }, { id: 'conta', nome: 'Contas' }] as const
 
-const hoje = new Date().toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })
 function nomeDoDia(d: string) {
   if (d === hoje) return 'Hoje'
   const [a, m, dd] = d.split('-').map(Number)
@@ -51,6 +96,8 @@ function nomeDoDia(d: string) {
   return data.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '')
 }
 const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' })
+/** em "Todos os dias" a linha mostra também a data */
+const dataCurta = (d: string) => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit' })
 const COR: Record<string, string> = {
   pedido: 'bg-acao-claro text-acao', pagamento: 'bg-ok-claro text-ok', conta: 'bg-ink-100 text-ink-800', outro: 'bg-ink-100 text-ink-700',
 }
@@ -63,19 +110,40 @@ const ICONE: Record<string, string> = {
 <template>
   <section class="space-y-4" data-tela="historico">
     <div class="flex items-center justify-between gap-3">
-      <p class="text-sm text-ink-600">O que esta maquininha fez nos últimos 7 dias.</p>
+      <p class="text-sm text-ink-600">O que esta maquininha fez {{ textoDoPeriodo }}.</p>
       <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-4" :disabled="carregando" @click="carregar">
         {{ carregando ? 'Atualizando…' : 'Atualizar' }}
       </button>
     </div>
 
+    <!-- o período -->
+    <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-parte="periodo">
+      <button v-for="p in PERIODOS" :key="p.id" type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold transition"
+              :class="periodo === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolherPeriodo(p.id)">
+        {{ p.nome }}
+      </button>
+    </div>
+    <div v-if="periodo === 'datas'" class="card flex flex-wrap items-end gap-3 p-3" data-parte="datas">
+      <label class="min-w-[8.5rem] flex-1 text-sm text-ink-700">De
+        <input v-model="de" type="date" :max="hoje" class="campo mt-1 min-h-[44px] w-full">
+      </label>
+      <label class="min-w-[8.5rem] flex-1 text-sm text-ink-700">Até
+        <input v-model="ate" type="date" :min="de" :max="hoje" class="campo mt-1 min-h-[44px] w-full">
+      </label>
+      <button type="button" class="btn-primario min-h-[44px] px-5" :disabled="carregando" @click="aplicarDatas">Ver</button>
+    </div>
+
     <p v-if="erro" class="faixa-erro" role="alert">{{ erro }}</p>
     <p v-else-if="carregando && !dias.length" class="card p-6 text-center text-ink-600">Carregando…</p>
-    <p v-else-if="!dias.length" class="card p-8 text-center text-ink-600">Nada feito nesta maquininha nos últimos 7 dias.</p>
+    <p v-else-if="!dias.length" class="card p-8 text-center text-ink-600">Nada feito nesta maquininha {{ textoDoPeriodo }}.</p>
 
     <template v-if="dia">
       <!-- os dias -->
-      <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-parte="dias">
+      <div v-if="dias.length > 1" class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-parte="dias">
+        <button type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold transition"
+                :class="escolhido === TODOS ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolhido = TODOS">
+          Todos os dias
+        </button>
         <button v-for="d in dias" :key="d.dia" type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold capitalize transition"
                 :class="d.dia === escolhido ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolhido = d.dia">
           {{ nomeDoDia(d.dia) }}
@@ -117,7 +185,7 @@ const ICONE: Record<string, string> = {
             </span>
             <span v-if="i.detalhe" class="mt-0.5 block text-sm leading-snug text-ink-700">{{ i.detalhe }}</span>
             <span class="mt-1 block text-xs text-ink-600">
-              {{ hora(i.quando) }}<template v-if="i.conta"> · Conta nº {{ i.conta }}</template><template v-if="i.cliente"> · {{ i.cliente }}</template>
+              <template v-if="escolhido === TODOS">{{ dataCurta(i.quando) }} · </template>{{ hora(i.quando) }}<template v-if="i.conta"> · Conta nº {{ i.conta }}</template><template v-if="i.cliente"> · {{ i.cliente }}</template>
               <template v-if="i.semInternet"> · feito sem internet</template>
             </span>
           </span>
