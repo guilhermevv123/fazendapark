@@ -101,4 +101,6 @@ export async function ligarAtualizacao(podeTrocarAgora: () => boolean) {
   // pronta e esperando: confere a cada 15 s se já dá para trocar
   setInterval(tentarTrocar, 15_000)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) conferir() })
+  // voltou o Wi-Fi: confere na hora (o dono, 19/12: "na hora que conectar no Wi-Fi, atualiza")
+  window.addEventListener('online', () => { setTimeout(conferir, 3_000) })
 }
