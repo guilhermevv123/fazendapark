@@ -38,6 +38,8 @@ export default defineNuxtConfig({
         'Content-Security-Policy': "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
       },
     },
+    // atalho curto para instalar o app das maquininhas (digitar na maquininha): aponta pro APK da última versão
+    '/app': { redirect: { to: 'https://github.com/guilhermevv123/fazendapark/releases/download/comandas-app-1.18/Comandas-Conquista-Park-1.18.apk', statusCode: 302 } },
     // o painel e a sessão não ficam em cache de computador compartilhado nem em buscador
     '/admin/**': { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } },
     '/entrar': { headers: { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' } },
