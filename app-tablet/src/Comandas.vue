@@ -217,13 +217,29 @@ const nfcDesligado = computed(() => nfc.existe.value && !nfc.ligado.value)
  * o que importa pra quem está com a maquininha na mão: ONDE ela atende, se está com internet e
  * quantos pedidos feitos sem internet ainda esperam pra subir.
  */
-const localAtual = computed(() => {
-  if (!estado.value) return ''
-  // o local que a tela de atender escolheu (ela guarda aqui; com local fixo, é o fixo)
-  let id = ''
-  try { id = localStorage.getItem('dt_comanda_ponto') ?? '' } catch { /* sem storage */ }
-  return estado.value.pontos.find((p) => p.id === id)?.nome ?? ''
-})
+/*
+ * 19/12/2026 (pedido do dono): tocar no cartão abre a lista dos locais de venda e troca ONDE esta
+ * maquininha atende. É a mesma escolha da tela de atender (guardada em `dt_comanda_ponto`), então
+ * ao entrar em Lançar pedido o local já vem certo. O cartão não faz mais nada além disso.
+ */
+const CHAVE_PONTO = 'dt_comanda_ponto'
+function pontoGuardado() { try { return localStorage.getItem(CHAVE_PONTO) ?? '' } catch { return '' } }
+const pontoId = ref(pontoGuardado())
+// a tela de atender também troca o local: relê ao voltar pro menu
+watch(() => route.query.aba, () => { pontoId.value = pontoGuardado() })
+const pontos = computed(() => estado.value?.pontos ?? [])
+const localAtual = computed(() => pontos.value.find((p) => p.id === pontoId.value)?.nome ?? '')
+const escolhendoLocal = ref(false)
+function abrirLocais() { pontoId.value = pontoGuardado(); escolhendoLocal.value = true }
+function escolherLocal(id: string) {
+  pontoId.value = id
+  try { localStorage.setItem(CHAVE_PONTO, id) } catch { /* sem storage */ }
+  escolhendoLocal.value = false
+  bip('ok')
+}
+function teclaDosLocais(e: KeyboardEvent) { if (e.key === 'Escape' && escolhendoLocal.value) escolhendoLocal.value = false }
+onMounted(() => document.addEventListener('keydown', teclaDosLocais))
+onBeforeUnmount(() => document.removeEventListener('keydown', teclaDosLocais))
 const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
@@ -318,14 +334,40 @@ watch(() => nfc.recusado.value, (em) => {
         <ComandaSituacao discreta>
           <!-- MENU -->
           <section v-if="aba === 'menu'" class="space-y-5" data-tela="menu">
-            <div class="card flex items-start justify-between gap-3 px-5 py-4" data-parte="maquininha">
-              <div class="min-w-0">
-                <p class="text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</p>
-                <p class="titulo mt-0.5 text-lg font-semibold leading-snug text-ink-900">{{ localAtual || 'Local ainda não escolhido' }}</p>
-              </div>
-              <div class="flex shrink-0 flex-col items-end gap-1">
+            <button type="button" class="card flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition active:scale-[0.99] active:bg-acao-claro"
+                    data-parte="maquininha" data-acao="trocar-local" @click="abrirLocais">
+              <span class="min-w-0">
+                <span class="block text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</span>
+                <span class="titulo mt-0.5 flex items-center gap-1.5 text-lg font-semibold leading-snug" :class="localAtual ? 'text-ink-900' : 'text-acao'">
+                  {{ localAtual || 'Escolher o local' }}
+                  <svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-ink-600" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
+                </span>
+                <span class="mt-0.5 block text-xs text-ink-600">Toque para trocar o local de venda</span>
+              </span>
+              <span class="flex shrink-0 flex-col items-end gap-1">
                 <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
                 <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
+              </span>
+            </button>
+
+            <!-- os locais de venda (abre ao tocar no cartão) -->
+            <div v-if="escolhendoLocal" class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+                 role="dialog" aria-modal="true" aria-label="Local de venda" data-parte="locais" @click.self="escolhendoLocal = false">
+              <div class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:rounded-card">
+                <div class="mb-3 flex items-center justify-between gap-3">
+                  <p class="titulo text-lg font-semibold text-ink-900">Onde esta maquininha atende?</p>
+                  <button type="button" class="btn-secundario min-h-[44px] px-4 text-sm" @click="escolhendoLocal = false">Fechar</button>
+                </div>
+                <p v-if="!pontos.length" class="py-6 text-center text-ink-600">Nenhum local de venda cadastrado. Cadastre no painel, em Comandas → Configurações → Locais de venda.</p>
+                <ul v-else class="space-y-2">
+                  <li v-for="p in pontos" :key="p.id">
+                    <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-card border px-4 text-left text-base font-semibold transition active:scale-[0.99]"
+                            :class="p.id === pontoId ? 'border-acao bg-acao-claro text-acao' : 'border-linha bg-white text-ink-900'" @click="escolherLocal(p.id)">
+                      <span class="min-w-0 truncate">{{ p.nome }}</span>
+                      <svg v-if="p.id === pontoId" viewBox="0 0 24 24" class="h-6 w-6 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7" /></svg>
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
             <nav class="grid grid-cols-2 gap-3" aria-label="O que fazer">
