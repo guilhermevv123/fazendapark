@@ -1,0 +1,14 @@
+/*
+ * Enquadramento da maquininha (TS-G810, tela de 360 px) — auditoria de 19/12/2026.
+ * Nome comprido (produto, cliente, local) quebra a linha em vez de vazar do quadro.
+ * `anywhere` (e não `break-word`) porque também encolhe a largura mínima dos itens de flex/grid:
+ * sem isso uma palavra grande empurra a coluna pra fora da tela.
+ */
+#app { overflow-wrap: anywhere; }
+/* valor em dinheiro nunca parte no meio do número */
+.valor-inteiro { white-space: nowrap; overflow-wrap: normal; }
+/* dinheiro (todo valor usa `tabular-nums`): nunca parte o número e não deixa o nome espremer ele */
+#app .tabular-nums { white-space: nowrap; overflow-wrap: normal; flex-shrink: 0; }
+/* letras gigantes do site ficam proporcionais à tela de 360 px (no site, telas largas, nada muda) */
+#app .text-4xl { font-size: clamp(1.5rem, 8vw, 2.25rem); line-height: 1.15; }
+#app .text-3xl { font-size: clamp(1.375rem, 7vw, 1.875rem); line-height: 1.2; }

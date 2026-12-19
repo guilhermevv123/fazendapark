@@ -134,10 +134,10 @@ function proximo() {
     <section v-else-if="tela === 'resumo' && conta" class="space-y-4">
       <div class="card p-5">
         <div class="flex flex-wrap items-start justify-between gap-2">
-          <div>
+          <div class="min-w-0">
             <p class="text-sm font-semibold text-ink-600">Conta nº {{ conta.numero }} · pulseira {{ uid }}</p>
-            <p class="titulo text-3xl font-bold">{{ conta.nome }}</p>
-            <p v-if="conta.nome !== conta.responsavelNome" class="text-ink-700">grupo de <b>{{ conta.responsavelNome }}</b></p>
+            <p class="titulo line-clamp-2 text-3xl font-bold">{{ conta.nome }}</p>
+            <p v-if="conta.nome !== conta.responsavelNome" class="truncate text-ink-700">grupo de <b>{{ conta.responsavelNome }}</b></p>
             <p class="text-sm text-ink-600">Aberta {{ dataHora(conta.abertaEm) }}</p>
           </div>
           <span v-if="conta.situacao !== 'aberta'" class="selo-alerta">{{ conta.situacao }}</span>
@@ -148,7 +148,7 @@ function proximo() {
         <p class="titulo-bloco">O que foi consumido</p>
         <ul class="mt-2 divide-y divide-linha">
           <li v-for="i in itens" :key="i.id" class="flex items-start justify-between gap-3 py-2.5">
-            <div>
+            <div class="min-w-0">
               <p class="font-semibold">{{ i.quantidade }}× {{ i.nome }}</p>
               <p class="text-xs text-ink-600">{{ dataHora(i.feitoEm) }}<span v-if="i.cliente"> · para {{ i.cliente }}</span><span v-if="i.mesa"> · {{ i.mesa }}</span><span v-if="i.ponto"> · {{ i.ponto }}</span></p>
             </div>
@@ -157,9 +157,9 @@ function proximo() {
         </ul>
         <p v-if="!itens.length" class="py-3 text-sm text-ink-600">Nenhum consumo nesta conta.</p>
         <div class="mt-3 space-y-1 border-t border-linha pt-3">
-          <p v-if="conta.descontoCents" class="flex justify-between text-ok"><span>Desconto</span><span>− {{ reais(conta.descontoCents) }}</span></p>
-          <p v-if="conta.pagoCents" class="flex justify-between text-ink-700"><span>Já pago</span><span>− {{ reais(conta.pagoCents) }}</span></p>
-          <p class="flex items-baseline justify-between"><span class="text-lg font-semibold">Total a pagar</span><span class="titulo text-4xl font-bold text-acao">{{ reais(conta.faltaCents) }}</span></p>
+          <p v-if="conta.descontoCents" class="flex justify-between gap-3 text-ok"><span>Desconto</span><span class="tabular-nums">− {{ reais(conta.descontoCents) }}</span></p>
+          <p v-if="conta.pagoCents" class="flex justify-between gap-3 text-ink-700"><span>Já pago</span><span class="tabular-nums">− {{ reais(conta.pagoCents) }}</span></p>
+          <p class="flex flex-wrap items-baseline justify-between gap-x-3"><span class="text-lg font-semibold">Total a pagar</span><span class="titulo ml-auto text-4xl font-bold text-acao tabular-nums">{{ reais(conta.faltaCents) }}</span></p>
         </div>
       </div>
 
@@ -173,11 +173,11 @@ function proximo() {
           <button v-if="conta.faltaCents > 0" type="button" data-acao="pagar" class="btn-primario min-h-[64px] text-xl" @click="irPagar(false)">Pagar {{ reais(conta.faltaCents) }}</button>
           <button v-else type="button" class="btn-primario min-h-[64px] text-lg" @click="fecharSemValor">Fechar conta (nada a pagar)</button>
           <template v-if="conta.faltaCents > 0">
-            <button type="button" data-acao="dividir-iguais" class="btn-secundario min-h-[64px] whitespace-normal leading-tight" @click="irPagar(false, 'iguais')">
+            <button type="button" data-acao="dividir-iguais" class="btn-secundario flex min-h-[64px] flex-col items-center justify-center gap-0.5 whitespace-normal px-3 py-2 text-center leading-tight" @click="irPagar(false, 'iguais')">
               <span class="block text-lg font-semibold">Dividir igual</span>
               <span class="block text-xs text-ink-600">Diz quantas pessoas e mostra quanto cada uma paga</span>
             </button>
-            <button type="button" data-acao="dividir-valor" class="btn-secundario min-h-[64px] whitespace-normal leading-tight" @click="irPagar(false, 'valor')">
+            <button type="button" data-acao="dividir-valor" class="btn-secundario flex min-h-[64px] flex-col items-center justify-center gap-0.5 whitespace-normal px-3 py-2 text-center leading-tight" @click="irPagar(false, 'valor')">
               <span class="block text-lg font-semibold">Cada um paga um valor</span>
               <span class="block text-xs text-ink-600">Cada pessoa paga quanto quiser até fechar a conta</span>
             </button>
@@ -189,7 +189,8 @@ function proximo() {
       <button v-if="temImpressora" type="button" data-acao="imprimir-extrato" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(false)">
         {{ imprimindo ? 'Imprimindo…' : 'Imprimir extrato' }}
       </button>
-      <button v-else type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
+      <!-- o Voltar de baixo só quando a grade de cima (conta aberta e pode fechar) não tem o dela: antes apareciam dois -->
+      <button v-else-if="conta.situacao !== 'aberta' || !dados.pode.fechar" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
     </section>
 
     <!-- PAGAR -->

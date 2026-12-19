@@ -133,21 +133,21 @@ function proximo() {
     <section v-else-if="tela === 'lista' && conta" class="space-y-4">
       <div class="card p-5">
         <p class="text-sm font-semibold text-ink-600">Conta nº {{ conta.numero }} · pulseira {{ uid }}</p>
-        <p class="titulo text-2xl font-bold">{{ conta.nome }}</p>
-        <p class="mt-1 flex items-baseline justify-between"><span class="font-semibold">Total da conta</span><span class="titulo text-2xl font-bold text-acao">{{ reais(conta.faltaCents) }}</span></p>
+        <p class="titulo line-clamp-2 text-2xl font-bold">{{ conta.nome }}</p>
+        <p class="mt-1 flex flex-wrap items-baseline justify-between gap-x-3"><span class="font-semibold">Total da conta</span><span class="titulo ml-auto text-2xl font-bold text-acao tabular-nums">{{ reais(conta.faltaCents) }}</span></p>
       </div>
       <p v-if="aviso" class="faixa-aviso text-base">{{ aviso }}</p>
       <template v-else>
         <p class="titulo-bloco">Toque no item que o cliente está devolvendo</p>
         <ul class="space-y-2">
           <li v-for="l in linhas" :key="l.chave">
-            <button type="button" class="card flex min-h-[64px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition active:scale-[0.99] active:bg-acao-claro"
+            <button type="button" class="card block min-h-[64px] w-full px-4 py-3 text-left transition active:scale-[0.99] active:bg-acao-claro"
                     data-acao="escolher-item" @click="escolher(l)">
-              <span class="min-w-0">
-                <span class="block text-lg font-semibold leading-tight text-ink-900">{{ l.quantidade }}× {{ l.nome }}</span>
-                <span class="block text-sm text-ink-600">{{ reais(l.precoCents) }} cada</span>
+              <span class="block text-lg font-semibold leading-tight text-ink-900">{{ l.quantidade }}× {{ l.nome }}</span>
+              <span class="mt-1 flex items-baseline justify-between gap-3">
+                <span class="min-w-0 text-sm text-ink-600"><span class="tabular-nums">{{ reais(l.precoCents) }}</span> cada</span>
+                <span class="titulo font-semibold tabular-nums">{{ reais(l.totalCents) }}</span>
               </span>
-              <span class="titulo shrink-0 font-semibold tabular-nums">{{ reais(l.totalCents) }}</span>
             </button>
           </li>
         </ul>
@@ -159,7 +159,7 @@ function proximo() {
     <!-- QUANTOS -->
     <section v-else-if="tela === 'quantos' && escolhido" class="space-y-4">
       <div class="card p-5 text-center">
-        <p class="text-sm font-semibold text-ink-600">{{ conta?.nome }} · lançou {{ escolhido.quantidade }}</p>
+        <p class="truncate text-sm font-semibold text-ink-600">{{ conta?.nome }} · lançou {{ escolhido.quantidade }}</p>
         <p class="titulo mt-1 text-2xl font-bold">{{ escolhido.nome }}</p>
         <p class="mt-4 text-ink-700">Quantos voltam?</p>
         <div class="mt-2 flex items-center justify-center gap-5">
@@ -167,11 +167,12 @@ function proximo() {
           <span class="titulo w-20 text-center text-5xl font-bold tabular-nums" data-parte="quantidade">{{ quantos }}</span>
           <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos >= escolhido.quantidade" aria-label="Mais um" @click="mudar(1)">+</button>
         </div>
-        <p class="mt-4 text-lg">Sai da conta: <b class="titulo text-2xl text-acao">− {{ reais(valorDaDevolucao) }}</b></p>
+        <p class="mt-4 text-lg">Sai da conta:</p>
+        <p class="titulo text-2xl font-bold text-acao tabular-nums">− {{ reais(valorDaDevolucao) }}</p>
       </div>
       <div class="grid grid-cols-2 gap-3">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
-        <button type="button" class="btn-primario min-h-[64px] text-lg" :disabled="enviando" data-acao="confirmar-devolucao" @click="confirmar">
+        <button type="button" class="btn-primario min-h-[64px] whitespace-normal px-3 text-center text-lg leading-tight" :disabled="enviando" data-acao="confirmar-devolucao" @click="confirmar">
           {{ enviando ? 'Devolvendo…' : 'Confirmar devolução' }}
         </button>
       </div>
@@ -184,9 +185,9 @@ function proximo() {
           <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
         <p class="titulo mt-3 text-2xl font-bold">{{ ultima.quantidade }}× {{ ultima.nome }} devolvido</p>
-        <p class="mt-1 text-lg">− {{ reais(ultima.valorCents) }}</p>
+        <p class="mt-1 text-lg tabular-nums">− {{ reais(ultima.valorCents) }}</p>
         <p class="mt-3 text-ink-700">Novo total da conta</p>
-        <p class="titulo text-4xl font-bold text-acao">{{ reais(conta?.faltaCents ?? 0) }}</p>
+        <p class="titulo font-bold text-acao tabular-nums" :class="reais(conta?.faltaCents ?? 0).length > 13 ? 'text-2xl' : 'text-4xl'">{{ reais(conta?.faltaCents ?? 0) }}</p>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="tela = 'lista'">Devolver outro item</button>

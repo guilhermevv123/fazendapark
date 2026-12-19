@@ -273,7 +273,7 @@ function pagarOResto() {
   <div data-parte="pagamento" class="space-y-4">
     <div class="card p-5">
       <p class="rotulo-kpi">{{ partes.length ? 'Falta pagar' : 'Total a pagar' }}</p>
-      <p class="numero-kpi mt-1 text-[40px]">{{ reais(total) }}</p>
+      <p class="numero-kpi mt-1 whitespace-nowrap" :class="reais(total).length > 14 ? 'text-[26px]' : reais(total).length > 11 ? 'text-[32px]' : 'text-[40px]'">{{ reais(total) }}</p>
       <ul v-if="contas.length > 1" class="mt-3 space-y-1 text-sm text-ink-700">
         <li v-for="c in contas" :key="c.id">Conta nº {{ c.numero }} — {{ c.nome }}: <b>{{ reais(restante[c.id] ?? 0) }}</b></li>
       </ul>
@@ -335,15 +335,15 @@ function pagarOResto() {
     <template v-else-if="!jeito">
       <div class="card space-y-3 p-5" data-parte="dividir-como">
         <p class="titulo-bloco">Como a conta vai ser dividida?</p>
-        <button type="button" data-acao="dividir-iguais" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('iguais')">
+        <button type="button" data-acao="dividir-iguais" class="btn-secundario min-h-[72px] w-full flex-col items-start justify-center gap-0.5 whitespace-normal text-left" @click="escolherJeito('iguais')">
           <span class="block text-lg font-semibold">Em partes iguais</span>
           <span class="block text-sm text-ink-600">Diz quantas pessoas e o sistema mostra quanto cada uma paga.</span>
         </button>
-        <button type="button" data-acao="dividir-valor" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('valor')">
+        <button type="button" data-acao="dividir-valor" class="btn-secundario min-h-[72px] w-full flex-col items-start justify-center gap-0.5 whitespace-normal text-left" @click="escolherJeito('valor')">
           <span class="block text-lg font-semibold">Cada um paga um valor</span>
           <span class="block text-sm text-ink-600">Cada pessoa paga quanto quiser, até a conta zerar.</span>
         </button>
-        <button type="button" data-acao="dividir-itens" class="btn-secundario min-h-[72px] w-full whitespace-normal text-left" @click="escolherJeito('itens')">
+        <button type="button" data-acao="dividir-itens" class="btn-secundario min-h-[72px] w-full flex-col items-start justify-center gap-0.5 whitespace-normal text-left" @click="escolherJeito('itens')">
           <span class="block text-lg font-semibold">Cada um paga o que consumiu</span>
           <span class="block text-sm text-ink-600">Marca os itens de cada pessoa e o valor sai somado.</span>
         </button>
@@ -366,7 +366,7 @@ function pagarOResto() {
                     :disabled="pessoas >= 30" @click="mudarPessoas(1)">+</button>
           </div>
         </div>
-        <div class="text-right">
+        <div class="ml-auto text-right">
           <p class="rotulo">Cada um paga</p>
           <p class="titulo text-2xl font-bold text-acao">{{ reais(valorDeCada) }}</p>
         </div>
@@ -403,14 +403,16 @@ function pagarOResto() {
           <p v-if="carregandoItens" class="py-2 text-sm text-ink-600">Carregando os itens…</p>
           <ul v-else-if="itensAbertos.length" class="mt-1 space-y-2">
             <li v-for="i in itensAbertos" :key="i.id">
-              <button type="button" class="flex min-h-[52px] w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left"
+              <button type="button" class="flex min-h-[52px] w-full items-start gap-2 rounded-lg border px-3 py-2 text-left"
                       :class="marcados.includes(i.id) ? 'border-acao bg-acao-claro' : 'border-linha'" @click="marcar(i.id)">
-                <span class="min-w-0">
-                  <span class="mr-2 inline-block w-5 text-center font-bold text-acao">{{ marcados.includes(i.id) ? '✓' : '○' }}</span>
-                  <span class="font-semibold">{{ i.quantidade }}× {{ i.nome }}</span>
-                  <span v-if="contas.length > 1" class="block pl-7 text-xs text-ink-600">{{ i.conta }}</span>
+                <span class="w-5 shrink-0 text-center font-bold text-acao">{{ marcados.includes(i.id) ? '✓' : '○' }}</span>
+                <span class="min-w-0 flex-1">
+                  <span class="block font-semibold">{{ i.quantidade }}× {{ i.nome }}</span>
+                  <span class="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span class="min-w-0 text-xs text-ink-600">{{ contas.length > 1 ? i.conta : '' }}</span>
+                    <span class="titulo shrink-0 font-semibold tabular-nums">{{ reais(i.subtotalCents) }}</span>
+                  </span>
                 </span>
-                <span class="titulo shrink-0 font-semibold tabular-nums">{{ reais(i.subtotalCents) }}</span>
               </button>
             </li>
           </ul>
@@ -426,7 +428,7 @@ function pagarOResto() {
             <template v-if="parte.valorCents > 0 && parte.valorCents < total">Depois desta pessoa ainda faltam <b>{{ reais(total - parte.valorCents) }}</b></template>
             <template v-else>Falta pagar <b>{{ reais(total) }}</b></template>
           </p>
-          <button type="button" data-acao="pagar-o-resto" class="btn-secundario min-h-[48px]" @click="pagarOResto">Pagar o resto ({{ reais(total) }})</button>
+          <button type="button" data-acao="pagar-o-resto" class="btn-secundario min-h-[48px]" @click="pagarOResto"><span>Pagar o resto (<span class="whitespace-nowrap">{{ reais(total) }}</span>)</span></button>
         </div>
 
         <div>
@@ -453,7 +455,9 @@ function pagarOResto() {
         </button>
         <button type="button" data-acao="registrar-parte" class="btn-primario min-h-[56px] whitespace-normal text-lg leading-tight sm:flex-[2]"
                 :disabled="enviando || !parte.forma || parte.valorCents <= 0" @click="registrarParte">
-          {{ enviando ? 'Registrando…' : fechaAgora ? `Registrar ${reais(parte.valorCents)} e liberar pulseira` : `Registrar pagamento de ${reais(parte.valorCents)}` }}
+          <template v-if="enviando">Registrando…</template>
+          <span v-else-if="fechaAgora">Registrar <span class="whitespace-nowrap">{{ reais(parte.valorCents) }}</span> e liberar pulseira</span>
+          <span v-else>Registrar pagamento de <span class="whitespace-nowrap">{{ reais(parte.valorCents) }}</span></span>
         </button>
       </div>
     </template>

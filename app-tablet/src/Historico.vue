@@ -136,9 +136,10 @@ const ICONE: Record<string, string> = {
     </div>
 
     <!-- o período -->
-    <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-parte="periodo">
-      <button v-for="p in PERIODOS" :key="p.id" type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold transition"
-              :class="periodo === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolherPeriodo(p.id)">
+    <!-- 4 períodos numa linha + "Escolher data" embaixo: tudo cabe nos 360 px sem arrastar pro lado -->
+    <div class="grid grid-cols-4 gap-2" data-parte="periodo">
+      <button v-for="p in PERIODOS" :key="p.id" type="button" class="min-h-[44px] rounded-card border px-1 text-sm font-semibold transition"
+              :class="[periodo === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800', p.id === 'datas' ? 'col-span-4' : '']" @click="escolherPeriodo(p.id)">
         {{ p.nome }}
       </button>
     </div>
@@ -170,18 +171,19 @@ const ICONE: Record<string, string> = {
       </div>
 
       <!-- o resumo do dia -->
-      <div class="grid grid-cols-3 gap-3" data-parte="resumo">
+      <!-- contas e pedidos lado a lado; o recebido (valor que pode ser grande) ganha a linha inteira -->
+      <div class="grid grid-cols-2 gap-3" data-parte="resumo">
         <div class="card px-3 py-4 text-center">
           <p class="titulo text-2xl font-bold tabular-nums">{{ dia.resumo.contas }}</p>
           <p class="mt-1 text-xs text-ink-600">{{ dia.resumo.contas === 1 ? 'conta aberta' : 'contas abertas' }}</p>
         </div>
         <div class="card px-3 py-4 text-center">
           <p class="titulo text-2xl font-bold tabular-nums">{{ dia.resumo.pedidos }}</p>
-          <p class="mt-1 text-xs text-ink-600">{{ dia.resumo.pedidos === 1 ? 'pedido' : 'pedidos' }} · {{ reais(dia.resumo.pedidosCents) }}</p>
+          <p class="mt-1 text-xs text-ink-600">{{ dia.resumo.pedidos === 1 ? 'pedido' : 'pedidos' }} · <span class="valor-inteiro">{{ reais(dia.resumo.pedidosCents) }}</span></p>
         </div>
-        <div class="card px-3 py-4 text-center">
-          <p class="titulo text-xl font-bold tabular-nums">{{ reais(dia.resumo.recebidoCents) }}</p>
-          <p class="mt-1 text-xs text-ink-600">recebido</p>
+        <div class="card col-span-2 flex items-baseline justify-between gap-3 px-4 py-3">
+          <p class="text-sm text-ink-600">Recebido</p>
+          <p class="titulo text-2xl font-bold tabular-nums">{{ reais(dia.resumo.recebidoCents) }}</p>
         </div>
       </div>
 
@@ -217,7 +219,7 @@ const ICONE: Record<string, string> = {
     <div v-if="aberto" class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3" data-parte="detalhe" @click.self="aberto = null">
       <div class="card w-full max-w-md space-y-3 p-5">
         <div>
-          <p class="titulo text-xl font-bold">Pedido · {{ reais(aberto.valorCents ?? 0) }}</p>
+          <p class="titulo text-xl font-bold">Pedido · <span class="valor-inteiro">{{ reais(aberto.valorCents ?? 0) }}</span></p>
           <p class="text-sm text-ink-600">{{ dataCurta(aberto.quando) }} · {{ hora(aberto.quando) }}<template v-if="aberto.conta"> · Conta nº {{ aberto.conta }}</template><template v-if="aberto.cliente"> · {{ aberto.cliente }}</template></p>
         </div>
         <ul v-if="aberto.linhas?.length" class="divide-y divide-linha">

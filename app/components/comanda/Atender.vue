@@ -259,6 +259,15 @@ const itensVisiveis = computed(() => {
     && (b ? i.nome.toLowerCase().includes(b) : !categoria.value || i.categoriaId === categoria.value))
 })
 /** o que é vendido ao quilo (a lista da Balança): todos, sem depender do local escolhido */
+/** valor alto (R$ 10 mil+, R$ 1 milhão+) usa letra menor para caber na largura da maquininha (360 px) */
+function letraDoValor(cents: number, normal: string, dezMil: string, milhao: string) {
+  const v = Math.abs(cents)
+  return v >= 100000000 ? milhao : v >= 1000000 ? dezMil : normal
+}
+/** preço no cartão do produto (3 por linha na maquininha): valor alto diminui a letra em vez de quebrar o número */
+function tamanhoDoPreco(cents: number) {
+  return cents >= 10000000 ? 'text-[10px]' : cents >= 100000 ? 'text-xs' : 'text-sm'
+}
 const itensPorPeso = computed(() => (estado.value?.itens ?? []).filter((i) => i.porPeso))
 /** os produtos separados por categoria, na ordem do cardápio (em "Tudo" cada uma ganha um título) */
 const gruposVisiveis = computed(() => categoriasDoLocal.value
@@ -814,7 +823,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                 <span class="flex w-full min-w-0 flex-1 flex-col justify-between gap-0.5 px-2 pb-2 pt-1 sm:gap-1 sm:px-3 sm:pb-3 sm:pt-0">
                   <span class="line-clamp-2 min-h-[2.1rem] text-[13px] font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem] sm:text-base">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
-                    <span class="titulo text-sm font-bold text-acao sm:text-lg">{{ reais(i.precoCents) }}<span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
+                    <span class="titulo min-w-0 font-bold text-acao sm:text-lg" :class="tamanhoDoPreco(i.precoCents)"><span class="valor-inteiro">{{ reais(i.precoCents) }}</span><span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
                     <span v-if="i.esgotado" class="selo-erro">esgotado</span>
                   </span>
                 </span>
@@ -865,9 +874,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <input v-if="carrinho.length && (vendoObservacao || observacao)" v-model="observacao" class="campo mb-2" placeholder="Observação (ex.: sem gelo)">
         <button v-else-if="carrinho.length" type="button" data-acao="observacao" class="mb-2 text-sm font-semibold text-acao" @click="vendoObservacao = true">+ Observação</button>
         <div class="flex items-center gap-3">
-          <button type="button" class="btn-secundario min-h-[52px] px-3 sm:min-h-[56px]" @click="voltarInicio">Cancelar</button>
-          <div class="min-w-0 flex-1 text-right"><p class="text-xs text-ink-600">{{ qtdCarrinho }} item(ns)</p><p class="titulo whitespace-nowrap text-lg font-bold sm:text-xl">{{ reais(totalCarrinho) }}</p></div>
-          <button type="button" class="btn-primario min-h-[52px] px-4 text-lg sm:min-h-[56px] sm:px-6" :disabled="!carrinho.length" @click="continuar">Continuar</button>
+          <button type="button" class="btn-secundario min-h-[52px] shrink-0 px-3 sm:min-h-[56px]" @click="voltarInicio">Cancelar</button>
+          <div class="min-w-0 flex-1 text-right"><p class="text-xs text-ink-600">{{ qtdCarrinho }} item(ns)</p><p class="titulo whitespace-nowrap font-bold sm:text-xl" :class="letraDoValor(totalCarrinho, 'text-lg', 'text-sm', 'text-xs')">{{ reais(totalCarrinho) }}</p></div>
+          <button type="button" class="btn-primario min-h-[52px] shrink-0 px-3 text-lg sm:min-h-[56px] sm:px-6" :disabled="!carrinho.length" @click="continuar">Continuar</button>
         </div>
       </div>
     </section>

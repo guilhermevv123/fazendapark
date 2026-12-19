@@ -344,9 +344,10 @@ watch(() => nfc.ultima.value, (u) => {
             <button type="button" class="card flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition active:scale-[0.99] active:bg-acao-claro"
                     data-parte="maquininha" data-acao="trocar-local" @click="abrirLocais">
               <span class="min-w-0">
-                <span class="block text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</span>
+                <span class="block truncate text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</span>
+                <!-- nome grande de local: no máximo 2 linhas (auditoria 19/12/2026) -->
                 <span class="titulo mt-0.5 flex items-center gap-1.5 text-lg font-semibold leading-snug" :class="localAtual ? 'text-ink-900' : 'text-acao'">
-                  {{ localAtual || 'Escolher o local' }}
+                  <span class="line-clamp-2 min-w-0 break-words">{{ localAtual || 'Escolher o local' }}</span>
                   <svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-ink-600" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
                 </span>
                 <span class="mt-0.5 block text-xs text-ink-600">Toque para trocar o local de venda</span>
@@ -368,9 +369,9 @@ watch(() => nfc.ultima.value, (u) => {
                 <p v-if="!pontos.length" class="py-6 text-center text-ink-600">Nenhum local de venda cadastrado. Cadastre no painel, em Comandas → Configurações → Locais de venda.</p>
                 <ul v-else class="space-y-2">
                   <li v-for="p in pontos" :key="p.id">
-                    <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-card border px-4 text-left text-base font-semibold transition active:scale-[0.99]"
+                    <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-card border px-4 py-2 text-left text-base font-semibold leading-tight transition active:scale-[0.99]"
                             :class="p.id === pontoId ? 'border-acao bg-acao-claro text-acao' : 'border-linha bg-white text-ink-900'" @click="escolherLocal(p.id)">
-                      <span class="min-w-0 truncate">{{ p.nome }}</span>
+                      <span class="line-clamp-2 min-w-0">{{ p.nome }}</span>
                       <svg v-if="p.id === pontoId" viewBox="0 0 24 24" class="h-6 w-6 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7" /></svg>
                     </button>
                   </li>

@@ -2,6 +2,7 @@ import { ClientOnly, NuxtLink } from './nuxt'
 import '@fontsource-variable/geist/index.css'
 import '@fontsource-variable/geist-mono/index.css'
 import '~/assets/base.css'
+import './enquadramento.css'
 import { createApp } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 // componentes que o Nuxt registra sozinho e as telas da comanda usam sem importar

@@ -223,7 +223,7 @@ function proximoCartao() {
           <svg viewBox="0 0 24 24" class="h-12 w-12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4" /></svg>
         </div>
         <p class="titulo text-2xl font-bold">{{ enviando ? 'Salvando…' : 'Encoste o cartão' }}</p>
-        <p class="text-ink-600">{{ nome }}</p>
+        <p class="line-clamp-2 text-ink-600">{{ nome }}</p>
       </div>
       <button type="button" class="btn-secundario min-h-[56px] w-full" :disabled="enviando" @click="erro = ''; tela = 'dados'">Voltar</button>
     </section>
@@ -235,7 +235,7 @@ function proximoCartao() {
           <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
         <p class="titulo mt-3 text-2xl font-bold">Cartão entregue</p>
-        <p class="mt-1 text-lg">{{ entregue.nome }}</p>
+        <p class="mt-1 line-clamp-2 text-lg">{{ entregue.nome }}</p>
         <p v-if="entregue.numero" class="text-sm text-ink-600">Conta nº {{ entregue.numero }}</p>
       </div>
       <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="proximo-cartao" @click="proximoCartao">Próximo cartão</button>
