@@ -4,7 +4,8 @@
  *
  * - **Validar ingresso**: lê o QR (ou digita o código) e mostra "Liberado" ou "Já usado". Dá
  *   baixa pela mesma regra da catraca (`/api/comandas/validar-ingresso`).
- * - **Entregar cartão**: CPF, telefone e nome completo → Maior/Menor de 18 → encosta o cartão.
+ * - **Entregar cartão**: CPF, data de nascimento, telefone e nome completo → o sistema confere o
+ *   CPF com a data → encosta o cartão. A idade (menor de 18 = sem bebida) sai da data.
  *   Sem código no WhatsApp. O CPF liga a conta ao cadastro do cliente (ingressos, compras), mas
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
  */
@@ -45,23 +46,50 @@ async function validar(lido?: string) {
 const cpf = ref('')
 const telefone = ref('')
 const nome = ref('')
-const menor = ref<boolean | null>(null)
+const nascimento = ref('')
+const conferindo = ref(false)
+const menorDoCartao = ref(false)
 const entregue = ref<{ nome: string; numero: number | null } | null>(null)
 
 function digitarCpf(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
   cpf.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2')
 }
+function digitarNascimento(e: Event) {
+  const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 8)
+  nascimento.value = d.replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3')
+}
+/** Dígitos verificadores do CPF (o servidor confere de novo). */
+function cpfConfere(v: string): boolean {
+  const t = v.replace(/\D/g, '')
+  if (t.length !== 11 || /^(\d)\1{10}$/.test(t)) return false
+  const dv = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += Number(t[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r }
+  return dv(9) === Number(t[9]) && dv(10) === Number(t[10])
+}
+/** "25/03/1990" → idade em anos, ou null se a data não existe / está no futuro / tem mais de 120 anos. */
+function idadePela(v: string): number | null {
+  const x = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v)
+  if (!x) return null
+  const d = +x[1]!, m = +x[2]!, a = +x[3]!
+  const dt = new Date(a, m - 1, d)
+  if (dt.getFullYear() !== a || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null
+  const h = new Date()
+  const idade = h.getFullYear() - a - (h.getMonth() + 1 < m || (h.getMonth() + 1 === m && h.getDate() < d) ? 1 : 0)
+  return dt > h || idade > 120 ? null : idade
+}
+const cpfErrado = computed(() => cpf.value.replace(/\D/g, '').length === 11 && !cpfConfere(cpf.value))
+const dataErrada = computed(() => nascimento.value.length === 10 && idadePela(nascimento.value) === null)
+const idade = computed(() => idadePela(nascimento.value))
 function digitarFone(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
   telefone.value = d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? '-' + d.slice(d.length > 10 ? 7 : 6) : ''}` : d
 }
 const falta = computed(() => {
   const f: string[] = []
-  if (cpf.value.replace(/\D/g, '').length !== 11) f.push('CPF')
+  if (!cpfConfere(cpf.value)) f.push('CPF válido')
+  if (idade.value === null) f.push('data de nascimento')
   if (telefone.value.replace(/\D/g, '').length < 10) f.push('telefone com DDD')
   if (nome.value.trim().split(/\s+/).filter(Boolean).length < 2) f.push('nome completo')
-  if (menor.value === null) f.push('maior ou menor de 18')
   return f
 })
 
@@ -74,7 +102,7 @@ async function aoEncostar(uid: string) {
     try { pontoId = localStorage.getItem('dt_comanda_ponto') || null } catch { /* sem storage */ }
     const r = await chamar<any>('/api/comandas/abrir', {
       method: 'POST',
-      body: { uid, modo: 'cartao', pontoId, documento: cpf.value, telefone: telefone.value, nome: nome.value.trim(), menor: menor.value === true },
+      body: { uid, modo: 'cartao', pontoId, documento: cpf.value, nascimento: nascimento.value, telefone: telefone.value, nome: nome.value.trim() },
     })
     entregue.value = { nome: nome.value.trim(), numero: r.conta?.numero ?? null }
     bip('ok')
@@ -95,11 +123,28 @@ function inicio() {
   veredito.value = null
   codigo.value = ''
 }
+/** Continuar: o servidor confere o CPF com a data de nascimento ANTES de encostar o cartão. */
+async function conferirDados() {
+  if (falta.value.length || conferindo.value) return
+  conferindo.value = true
+  erro.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/conferir-cpf', { method: 'POST', body: { documento: cpf.value, nascimento: nascimento.value } })
+    menorDoCartao.value = !!r.menor
+    tela.value = 'encostar'
+  } catch (e) {
+    bip('erro')
+    erro.value = mensagemDoErro(e)
+  } finally {
+    conferindo.value = false
+  }
+}
 function proximoCartao() {
   cpf.value = ''
   telefone.value = ''
   nome.value = ''
-  menor.value = null
+  nascimento.value = ''
+  menorDoCartao.value = false
   entregue.value = null
   erro.value = ''
   tela.value = 'dados'
@@ -153,23 +198,20 @@ function proximoCartao() {
       <h1 class="titulo text-2xl font-bold">Entregar cartão</h1>
       <div class="card space-y-3 p-5">
         <label class="block"><span class="rotulo">CPF</span>
-          <input :value="cpf" class="campo text-lg" inputmode="numeric" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
+          <input :value="cpf" class="campo text-lg" :class="cpfErrado ? 'border-erro' : ''" inputmode="numeric" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
+        <p v-if="cpfErrado" class="text-sm font-bold text-erro" data-aviso="cpf">CPF inválido. Confira os números.</p>
+        <label class="block"><span class="rotulo">Data de nascimento</span>
+          <input :value="nascimento" class="campo text-lg" :class="dataErrada ? 'border-erro' : ''" inputmode="numeric" placeholder="dd/mm/aaaa" data-campo="nascimento" @input="digitarNascimento"></label>
+        <p v-if="dataErrada" class="text-sm font-bold text-erro" data-aviso="nascimento">Data inválida. Confira dia, mês e ano.</p>
+        <p v-else-if="idade !== null && idade < 18" class="text-sm font-bold text-erro" data-aviso="menor">Menor de 18 anos: o cartão não lança bebida alcoólica.</p>
         <label class="block"><span class="rotulo">Telefone com DDD</span>
           <input :value="telefone" class="campo text-lg" inputmode="tel" placeholder="(77) 99999-0000" data-campo="telefone" @input="digitarFone"></label>
         <label class="block"><span class="rotulo">Nome completo</span>
           <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
       </div>
-      <div class="card space-y-3 p-5" data-parte="idade">
-        <p class="rotulo">Quem vai usar o cartão é</p>
-        <div class="grid grid-cols-2 gap-3">
-          <button type="button" data-acao="maior" class="chip min-h-[56px] text-base" :class="menor === false ? 'chip-ativo' : ''" @click="menor = false">Maior de 18</button>
-          <button type="button" data-acao="menor" class="chip min-h-[56px] text-base" :class="menor === true ? 'chip-ativo' : ''" @click="menor = true">Menor de 18</button>
-        </div>
-        <p v-if="menor" class="text-sm font-bold text-erro">Cartão de menor: não lança bebida alcoólica.</p>
-      </div>
       <div class="grid grid-cols-2 gap-3">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
-        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="continuar" :disabled="falta.length > 0" @click="erro = ''; tela = 'encostar'">Continuar</button>
+        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="continuar" :disabled="falta.length > 0 || conferindo" @click="conferirDados">{{ conferindo ? 'Conferindo…' : 'Continuar' }}</button>
       </div>
       <p v-if="falta.length" class="text-center text-sm text-ink-600">Falta: {{ falta.join(', ') }}.</p>
     </section>
