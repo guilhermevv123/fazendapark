@@ -15,11 +15,11 @@
 import { configDaComanda, cpfValido, idadeEm, liberacaoDoGerente, nascimentoLimpo, recusa, registrar, resumoDaComanda, telefoneLimpo, texto, uidLimpo, exigirFuncao } from '../../utils/comandas'
 import { acharIngresso } from '../../utils/comandas-ingresso'
 import { conferirCodigo } from '../../utils/comandas-whatsapp'
-import { tx } from '../../utils/db'
+import { q1, tx } from '../../utils/db'
 
 interface Corpo {
   uid?: string
-  modo?: 'ingresso' | 'manual' | 'rapido'
+  modo?: 'ingresso' | 'manual' | 'rapido' | 'cartao'
   qr?: string
   codigoIngresso?: string
   nome?: string
@@ -73,6 +73,23 @@ export default defineEventHandler(async (event) => {
       orderId: t.orderId,
       customerId: t.customerId,
     }
+  } else if (b.modo === 'cartao') {
+    // Entregar cartão (19/12/2026, pedido do dono): CPF, telefone e nome completo, sem código no
+    // WhatsApp e sem endereço — a fila da portaria anda. O CPF liga a conta ao cadastro de cliente
+    // (quem já comprou ingresso aparece no painel com o histórico); na maquininha não aparece nada.
+    const nome = texto(b.nome, 120)
+    const fone = telefoneLimpo(b.telefone)
+    const doc = cpfValido(b.documento)
+    if (!doc) recusa(b.documento ? 'CPF inválido. Confira os 11 números.' : 'Digite o CPF.', 'documento')
+    if (!fone) recusa('Telefone inválido. Digite com DDD.', 'telefone')
+    if (!nome || nome.trim().split(/\s+/).length < 2) recusa('Digite o nome completo (nome e sobrenome).', 'nome')
+    const cliente = await q1<{ id: string; email: string }>(
+      `SELECT cu.id, cu.email FROM customers cu
+        WHERE cu.org_id = $1 AND regexp_replace(coalesce(cu.document, ''), '\\D', '', 'g') = $2
+        ORDER BY (SELECT max(o.created_at) FROM orders o WHERE o.customer_id = cu.id) DESC NULLS LAST, cu.created_at DESC
+        LIMIT 1`, [c.orgId, doc.replace(/\D/g, '')])
+    dados = { nome, responsavelNome: nome, telefone: fone, email: cliente?.email ?? null, documento: doc, endereco: null,
+      origem: 'atendimento', confirmados: false, ticketId: null, orderId: null, customerId: cliente?.id ?? null }
   } else if (b.modo === 'rapido') {
     // Pulseira nova no meio de um pedido (pedido do dono, 11/11/2026): a conta abre na hora,
     // só com o nome que o atendente digitou, e o pedido é gravado. O contato fica "não
@@ -144,6 +161,7 @@ export default defineEventHandler(async (event) => {
         + (dados.origem === 'ingresso' ? ` — responsável ${dados.responsavelNome} (comprador do ingresso)` : '')
         + (dados.origem === 'whatsapp' ? ' — telefone confirmado pelo código no WhatsApp' : '')
         + (dados.origem === 'gerente' ? ' — ABERTA SEM CÓDIGO, liberada pelo gerente' : '')
+        + (b.modo === 'cartao' ? (dados.customerId ? ' — cartão entregue; CPF já é cliente do parque' : ' — cartão entregue; CPF sem cadastro de cliente') : '')
         + (menor ? ' — pulseira de MENOR (sem itens +18)' : ''),
       detalhes: { uid, origem: dados.origem, limiteCents: limite },
     })

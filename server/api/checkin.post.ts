@@ -19,7 +19,6 @@
  */
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
-import type { H3Event } from 'h3'
 import { q, q1, tx } from '../utils/db'
 import {
   ehPassaporte, meiaDoIngresso, mensagemDoPassaporte, passarPassaporte, retratoDoPublico,
@@ -68,8 +67,17 @@ const Entrada = z.object({
 export const AVISO_QR_ANTIGO = 'QR de antes da troca de chave: confira o documento'
 
 export default defineEventHandler(async (event) => {
-  const resposta: any = await decidir(event)
-  const ctx = event.context as any
+  return validarNaPorta(await readBody(event), event.context as any)
+})
+
+/**
+ * A decisão da porta, sem depender do evento HTTP: a catraca chama pela rota acima e a
+ * maquininha (Abrir conta → Validar ingresso, 19/12/2026) chama por `/api/comandas/validar-ingresso`,
+ * com a sessão do funcionário dela. MESMA trava, mesmo livro, mesmo log: um ingresso não entra
+ * duas vezes, seja na catraca, seja na maquininha.
+ */
+export async function validarNaPorta(corpo: unknown, ctx: any) {
+  const resposta: any = await decidir(corpo, ctx)
   // combo (050): toda resposta sobre uma parte diz quem do combo já entrou — DEPOIS da decisão
   const combo = ctx.comboGrupo && resposta && typeof resposta === 'object'
     ? await comboDoIngresso(ctx.comboGrupo, ctx.comboSeq) : null
@@ -77,7 +85,7 @@ export default defineEventHandler(async (event) => {
   return ctx.qrAntigo && r && typeof r === 'object'
     ? { ...r, qrAntigo: true, aviso: AVISO_QR_ANTIGO }
     : r
-})
+}
 
 /**
  * as partes do combo, na ordem, com o estado de cada uma: "9 de 10 entraram". A parte TRANSFERIDA
@@ -94,8 +102,8 @@ export async function comboDoIngresso(grupo: string, seq: number) {
            partes: partes.map((p) => ({ seq: Number(p.seq), status: p.status })) }
 }
 
-async function decidir(event: H3Event) {
-  const p = Entrada.safeParse(await readBody(event))
+async function decidir(corpo: unknown, ctx: any) {
+  const p = Entrada.safeParse(corpo)
   if (!p.success) throw createError({ statusCode: 400, statusMessage: explicarErro(p.error, ROTULOS) })
   const { qr, eventId, gate, apenasConsultar, entradaId, deviceId, parteDoCombo } = p.data
 
@@ -105,7 +113,7 @@ async function decidir(event: H3Event) {
   // da tela de participantes nasce morta — a leitura fica sem dono, que é
   // justamente o que alguém vai querer saber quando um ingresso entrar duas
   // vezes ou entrar sem direito.
-  const operador = (event.context as any).sessao?.usuarioId ?? null
+  const operador = ctx.sessao?.usuarioId ?? null
 
   // ---- a cerca desta rota, que a do middleware não alcança ----------------
   // `02.tenant.ts` confere dono pelo id que está na URL. Aqui o evento vem no
@@ -113,7 +121,7 @@ async function decidir(event: H3Event) {
   // produtora queimava ingresso de outra: bastava o código na mão e um login
   // em qualquer casa da instalação pra derrubar a entrada de uma empresa
   // inteira. O código é público (vai impresso no ingresso).
-  const orgDaSessao = (event.context as any).sessao?.orgId ?? null
+  const orgDaSessao = ctx.sessao?.orgId ?? null
   if (!orgDaSessao) throw createError({ statusCode: 401, statusMessage: 'Faça login para continuar' })
 
   const eventoDaCasa = await q1<any>(
@@ -177,7 +185,7 @@ async function decidir(event: H3Event) {
   const lido = lerQr(qr)
   // chave aposentada: o código lido vale como o digitado (ver AVISO_QR_ANTIGO, acima)
   const qrAntigo = !lido.ok && lido.chaveAposentada === true && !!lido.code
-  if (qrAntigo) (event.context as any).qrAntigo = true
+  if (qrAntigo) ctx.qrAntigo = true
   const codigoDoQr = lido.ok || qrAntigo ? lido.code! : qr.trim().toUpperCase()
 
   if (!lido.ok && lido.motivo === 'assinatura' && !qrAntigo) {
@@ -209,7 +217,7 @@ async function decidir(event: H3Event) {
     if (grupo?.combo_group && !grupo.proprio) {
       codigo = daParte
       parte = parteDoCombo ?? grupo.livre ?? 1;
-      (event.context as any).comboInteiro = true
+      ctx.comboInteiro = true
     }
   }
 
@@ -257,8 +265,8 @@ async function decidir(event: H3Event) {
 
   if (!ingresso) return registrar('invalido', null, codigo)
   if (ingresso.combo_group) {
-    (event.context as any).comboGrupo = ingresso.combo_group;
-    (event.context as any).comboSeq = ingresso.combo_seq
+    ctx.comboGrupo = ingresso.combo_group;
+    ctx.comboSeq = ingresso.combo_seq
   }
   // a leitura entra no log com o código da PARTE liberada, não o do QR que estava na mão
   const codigoLido = String(ingresso.code ?? codigo)

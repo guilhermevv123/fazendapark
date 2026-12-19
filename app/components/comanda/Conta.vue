@@ -7,7 +7,7 @@
  * Nada some: item cancelado continua na lista, riscado, com quem cancelou, quando e o motivo.
  * Todo item mostra dia e hora, quem lançou, onde, e se foi feito sem internet.
  */
-import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import { dataHora, diaMesHora, reais } from '~/composables/formato'
 import CampoMoeda from '~/components/CampoMoeda.vue'
 import ModalLateral from '~/components/ModalLateral.vue'
@@ -153,6 +153,21 @@ defineExpose({ carregar })
           <div><dt class="inline text-ink-600">Como foi confirmado: </dt><dd class="inline">{{ conta.origem === 'ingresso' ? `pela compra do ingresso${conta.pedidoCodigo ? ' (pedido ' + conta.pedidoCodigo + ')' : ''}` : conta.origem === 'whatsapp' ? 'código no WhatsApp' : conta.origem === 'atendimento' ? 'aberta no atendimento, só com o nome' : 'liberado pelo gerente, sem confirmação' }}</dd></div>
           <div v-if="conta.observacao"><dt class="inline text-ink-600">Observação: </dt><dd class="inline">{{ conta.observacao }}</dd></div>
         </dl>
+        <!-- o que o CPF tem no sistema (19/12/2026): só no painel; a maquininha fica simples -->
+        <div v-if="!noAppDoTablet && dados.cliente" class="mt-3 border-t border-linha pt-3" data-parte="cliente-do-cpf">
+          <p class="text-sm font-semibold text-ink-700">
+            No sistema pelo CPF:
+            <span v-if="dados.cliente.jaECliente" class="selo-ok ml-1">Já é cliente</span>
+            <span v-else class="selo-neutro ml-1">Primeira vez</span>
+          </p>
+          <ul class="mt-1 space-y-0.5 text-sm text-ink-700">
+            <li v-if="dados.cliente.nome && dados.cliente.nome !== conta.responsavelNome">Cadastro de cliente: <b>{{ dados.cliente.nome }}</b></li>
+            <li v-if="dados.cliente.compras">{{ dados.cliente.compras }} {{ dados.cliente.compras === 1 ? 'compra paga' : 'compras pagas' }} · {{ reais(dados.cliente.gastoCents) }}<span v-if="dados.cliente.ultimaCompra"> · última {{ dataHora(dados.cliente.ultimaCompra) }}</span></li>
+            <li v-if="dados.cliente.outrasContas">{{ dados.cliente.outrasContas }} {{ dados.cliente.outrasContas === 1 ? 'outra conta de consumo' : 'outras contas de consumo' }} com este CPF</li>
+            <li v-for="t in dados.cliente.ingressos" :key="t.codigo">Ingresso <b>{{ t.codigo }}</b> · {{ t.evento }} · {{ { valido: 'válido', usado: 'já entrou', cancelado: 'cancelado', transferido: 'transferido' }[t.situacao as string] ?? t.situacao }}</li>
+            <li v-if="!dados.cliente.jaECliente" class="text-ink-600">Nenhum ingresso nem compra com este CPF.</li>
+          </ul>
+        </div>
         <div v-if="dados.grupo?.length" class="mt-3 border-t border-linha pt-3">
           <p class="text-sm font-semibold text-ink-700">Contas do mesmo grupo</p>
           <ul class="mt-1 text-sm">

@@ -15,6 +15,7 @@ import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
 import ComandaHoje from '~/components/comanda/Hoje.vue'
 import ComandaDevolver from '~/components/comanda/Devolver.vue'
+import ComandaEntrada from '~/components/comanda/Entrada.vue'
 import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
@@ -189,7 +190,7 @@ onBeforeUnmount(() => {
  */
 type Opcao = { id: string; nome: string; resumo: string; icone: string }
 const OPCOES: Record<string, Opcao> = {
-  abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Pulseira e QR do ingresso', icone: 'M12 5v14M5 12h14' },
+  abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Validar ingresso ou entregar cartão', icone: 'M12 5v14M5 12h14' },
   pedido: { id: 'pedido', nome: 'Lançar pedido', resumo: 'Cardápio e pulseira', icone: 'M4 6h16M4 12h16M4 18h10' },
   pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
   devolver: { id: 'devolver', nome: 'Devolver item', resumo: 'Cliente devolve o que sobrou', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' },
@@ -388,7 +389,8 @@ watch(() => nfc.recusado.value, (em) => {
               Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
             </p>
           </section>
-          <ComandaAtender v-else-if="aba === 'abrir' || aba === 'pedido'" :key="aba" :modo="modoAtender" />
+          <ComandaEntrada v-else-if="aba === 'abrir'" />
+          <ComandaAtender v-else-if="aba === 'pedido'" :key="aba" :modo="modoAtender" />
           <ComandaPagar v-else-if="aba === 'pagar'" />
           <ComandaDevolver v-else-if="aba === 'devolver'" />
           <ComandaHoje v-else-if="aba === 'hoje'" />

@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
   const [extra, itens, pagamentos, pulseiras, historico, grupo, config] = await Promise.all([
     q1<any>(`SELECT c.responsavel_email, c.responsavel_documento, c.responsavel_endereco, to_char(c.nascimento, 'DD/MM/YYYY') AS nascimento,
                     date_part('year', age((now() AT TIME ZONE 'America/Bahia')::date, c.nascimento))::int AS idade, c.observacao, c.desconto_cents, c.desconto_motivo,
-                    c.juntada_em, c.ticket_id, c.encerrada_motivo, c.cobrada_em,
+                    c.juntada_em, c.ticket_id, c.encerrada_motivo, c.cobrada_em, c.customer_id,
                     o.code AS pedido_codigo, t.code AS ingresso_codigo,
                     ua.name AS aberta_por, uf.name AS fechada_por, pa.nome AS aberta_no_ponto,
                     (SELECT j.numero FROM comandas j WHERE j.id = c.juntada_em) AS juntada_numero
@@ -55,8 +55,11 @@ export default defineEventHandler(async (event) => {
     configDaComanda(c.orgId),
   ])
 
+  const cliente = await clienteDoCpf(c.orgId, id, extra?.customer_id ?? null, extra?.responsavel_documento ?? null)
+
   const agora = Date.now()
   return {
+    cliente,
     conta: {
       ...conta,
       responsavelEmail: extra?.responsavel_email ?? null,
@@ -108,3 +111,44 @@ export default defineEventHandler(async (event) => {
     config: { avisoContaAltaCents: config.avisoContaAltaCents, minutosParaDesfazer: config.minutosParaDesfazer },
   }
 })
+
+/**
+ * O que o sistema sabe de quem responde pela conta (19/12/2026): pelo cadastro de cliente ligado
+ * na abertura ou pelo CPF digitado no "Entregar cartão". Ingressos (comprados ou em nome dele),
+ * compras pagas e outras contas de consumo. Só o painel mostra; a maquininha ignora.
+ */
+async function clienteDoCpf(orgId: string, contaId: string, customerId: string | null, documento: string | null) {
+  const cpf = String(documento ?? '').replace(/\D/g, '')
+  if (!customerId && cpf.length !== 11) return null
+  const SO_DIGITOS = (col: string) => `regexp_replace(coalesce(${col}, ''), '\\D', '', 'g')`
+  const cli = `SELECT id FROM customers WHERE org_id = $1 AND (id = $2::uuid OR ($3 <> '' AND ${SO_DIGITOS('document')} = $3))`
+  const [resumo, ingressos] = await Promise.all([
+    q1<any>(
+      `SELECT (SELECT name FROM customers WHERE id IN (${cli}) ORDER BY created_at LIMIT 1) AS nome,
+              (SELECT count(*) FROM orders o WHERE o.org_id = $1 AND o.customer_id IN (${cli}) AND o.status IN ('pago', 'estornado_parcial')) AS compras,
+              (SELECT coalesce(sum(o.total_cents), 0) FROM orders o WHERE o.org_id = $1 AND o.customer_id IN (${cli}) AND o.status IN ('pago', 'estornado_parcial')) AS gasto_cents,
+              (SELECT max(o.paid_at) FROM orders o WHERE o.org_id = $1 AND o.customer_id IN (${cli}) AND o.status IN ('pago', 'estornado_parcial')) AS ultima_compra,
+              (SELECT count(*) FROM comandas k WHERE k.org_id = $1 AND k.id <> $4 AND $3 <> '' AND ${SO_DIGITOS('k.responsavel_documento')} = $3) AS outras_contas`,
+      [orgId, customerId, cpf, contaId]),
+    q<any>(
+      `SELECT t.code, t.status, e.name AS evento, e.starts_at
+         FROM tickets t
+         JOIN events e ON e.id = t.event_id
+         LEFT JOIN orders o ON o.id = t.order_id
+        WHERE t.org_id = $1
+          AND ((o.customer_id IN (${cli}) AND o.status IN ('pago', 'estornado_parcial'))
+               OR ($3 <> '' AND ${SO_DIGITOS('t.holder_document')} = $3))
+        ORDER BY e.starts_at DESC, t.code
+        LIMIT 8`, [orgId, customerId, cpf]),
+  ])
+  const compras = Number(resumo?.compras ?? 0)
+  return {
+    jaECliente: compras > 0 || ingressos.length > 0,
+    nome: resumo?.nome ?? null,
+    compras,
+    gastoCents: Number(resumo?.gasto_cents ?? 0),
+    ultimaCompra: resumo?.ultima_compra ?? null,
+    outrasContas: Number(resumo?.outras_contas ?? 0),
+    ingressos: ingressos.map((t) => ({ codigo: t.code, situacao: t.status, evento: t.evento, data: t.starts_at })),
+  }
+}
