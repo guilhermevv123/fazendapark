@@ -21,6 +21,7 @@ const editando = ref<{ id?: string; nome: string; ativo: boolean; tudo: boolean;
 const erroForm = ref('')
 const formulario = ref<HTMLElement | null>(null)
 function abrir(p?: any) {
+  confirmandoExcluir.value = false
   erroForm.value = ''
   editando.value = p
     ? { id: p.id, nome: p.nome, ativo: p.ativo, tudo: !p.categorias, categorias: [...(p.categorias ?? [])] }
@@ -39,6 +40,22 @@ async function salvar() {
     editando.value = null
     await carregar()
   } catch (x) { erroForm.value = mensagemDoErro(x) }
+}
+// Excluir: 1º toque pede confirmação na própria tela (sem confirm nativo), 2º toque apaga.
+// Local sem venda some de vez; com venda o servidor só desativa (relatório antigo preservado).
+const confirmandoExcluir = ref(false)
+async function excluir() {
+  const e = editando.value
+  if (!e?.id) return
+  if (!confirmandoExcluir.value) { confirmandoExcluir.value = true; return }
+  erroForm.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/cardapio', { method: 'POST', body: { tipo: 'ponto', id: e.id, excluir: true } })
+    aviso.value = r?.apagado ? `${e.nome} excluído.` : `${e.nome} tinha vendas: foi desativado e fica só no histórico.`
+    editando.value = null
+    await carregar()
+  } catch (x) { erroForm.value = mensagemDoErro(x) }
+  finally { confirmandoExcluir.value = false }
 }
 async function alternar(p: any) {
   try {
@@ -81,6 +98,9 @@ const nomeDaCategoria = (id: string) => d.value?.categorias.find((c: any) => c.i
       <div class="flex gap-2">
         <button type="button" class="btn-secundario flex-1 sm:flex-none" @click="editando = null">Cancelar</button>
         <button type="submit" class="btn-primario flex-1 sm:flex-none">Salvar</button>
+        <button v-if="editando.id" type="button" data-acao="excluir-local"
+                class="btn-secundario flex-1 sm:ml-auto sm:flex-none" :class="confirmandoExcluir ? 'border-red-600 text-red-700' : ''"
+                @click="excluir">{{ confirmandoExcluir ? 'Toque de novo para excluir' : 'Excluir local' }}</button>
       </div>
     </form>
 
