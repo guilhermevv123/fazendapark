@@ -8,6 +8,7 @@
  * Fora do APK, ou num APK antigo (sem o plugin), o botão Imprimir não aparece.
  */
 import { reais } from '~/composables/formato'
+import { LOGO_VIA } from '~/composables/logo-via'
 
 function plugin(): any | null {
   const cap = (globalThis as any).Capacitor
@@ -38,23 +39,56 @@ export interface Via {
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
 const agora = (d?: string | null) => new Date(d ?? Date.now()).toLocaleString('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
-/** HTML da via, em preto, letra grande, pra bobina de 58 mm */
+/**
+ * HTML da via pra bobina de 58 mm (área útil ~48 mm), só preto: logo no topo, título entre
+ * linhas duplas, dados da conta, itens (qtd × nome, valor; "R$ x cada" quando qtd > 1),
+ * descontos, TOTAL grande e centralizado, rodapé. Sem fundo preto (o Android pode omitir fundos).
+ */
 export function htmlDaVia(v: Via): string {
-  const linhas = v.linhas.map((l) => `<tr><td>${l.qtd}x ${esc(l.nome)}</td><td class="v">${reais(l.valorCents)}</td></tr>`).join('')
-  const extras = (v.extras ?? []).map((e) => `<tr><td>${esc(e.rotulo)}</td><td class="v">${reais(e.valorCents)}</td></tr>`).join('')
+  const qtdItens = v.linhas.reduce((s, l) => s + (Number(l.qtd) || 0), 0)
+  const linhas = v.linhas.map((l) => {
+    const cada = l.qtd > 1 && l.valorCents ? `<div class="cada">${reais(Math.round(l.valorCents / l.qtd))} cada</div>` : ''
+    return `<tr><td class="q">${l.qtd}x</td><td class="n">${esc(l.nome)}${cada}</td><td class="v">${reais(l.valorCents)}</td></tr>`
+  }).join('')
+  const extras = (v.extras ?? []).map((e) => `<tr><td>${esc(e.rotulo)}</td><td class="v">${e.valorCents < 0 ? `- ${reais(-e.valorCents)}` : reais(e.valorCents)}</td></tr>`).join("")
   return `<!doctype html><html><head><meta charset="utf-8"><style>
-@page{size:58mm auto;margin:2mm}
-*{box-sizing:border-box}body{margin:0;width:54mm;font-family:monospace,sans-serif;font-size:11pt;color:#000}
-h1{font-size:13pt;text-align:center;margin:0 0 1mm}h2{font-size:11pt;text-align:center;margin:0 0 2mm;font-weight:normal}
-p{margin:0 0 1mm}table{width:100%;border-collapse:collapse}td{padding:.6mm 0;vertical-align:top}.v{text-align:right;white-space:nowrap;padding-left:2mm}
-hr{border:0;border-top:1px dashed #000;margin:2mm 0}.t td{font-size:13pt;font-weight:bold}.c{text-align:center}
+@page{size:58mm auto;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;padding:0;background:#fff}
+body{width:58mm;padding:2mm 5mm 6mm;font-family:Arial,Helvetica,sans-serif;font-size:10pt;line-height:1.25;color:#000}
+.logo{display:block;width:40mm;margin:0 auto 1mm;image-rendering:pixelated}
+.site{text-align:center;font-size:8pt;margin:0 0 2.5mm}
+.titulo{border-top:2px solid #000;border-bottom:2px solid #000;padding:1.2mm 0;margin:0 0 2.5mm;text-align:center;font-size:11pt;font-weight:bold;text-transform:uppercase;letter-spacing:.3mm}
+.dados{width:100%;border-collapse:collapse;margin:0 0 1mm}.dados td{padding:.4mm 0;vertical-align:top}.dados .r{width:15mm;font-weight:bold}
+.sep{border:0;border-top:1px dashed #000;margin:2mm 0}
+.itens{width:100%;border-collapse:collapse}.itens th{font-size:8pt;font-weight:bold;text-align:left;padding:0 0 1mm;border-bottom:1px solid #000}
+.itens td{padding:1.1mm 0;vertical-align:top;border-bottom:1px dotted #000}.itens tr:last-child td{border-bottom:0}
+.q{width:7mm;font-weight:bold;white-space:nowrap}.n{padding-right:1.5mm;word-break:break-word}
+.v{text-align:right;white-space:nowrap}.itens th.v{text-align:right}
+.cada{font-size:8pt}
+.extras{width:100%;border-collapse:collapse}.extras td{padding:.6mm 0}
+.total{border-top:2px solid #000;border-bottom:2px solid #000;margin:2.5mm 0;padding:1.5mm 0;text-align:center}
+.total .r{font-size:9pt;font-weight:bold;text-transform:uppercase;letter-spacing:.3mm}
+.total .valor{font-size:18pt;font-weight:bold;margin-top:.5mm}
+.rod{text-align:center;font-size:9pt;margin:0}.rod b{font-size:10pt}.miudo{font-size:7.5pt;margin-top:1.5mm}
 </style></head><body>
-<h1>Conquista Park</h1><h2>${esc(v.titulo)}</h2>
-${v.conta ? `<p>Conta nº ${esc(v.conta)}</p>` : ''}${v.cliente ? `<p>${esc(v.cliente)}</p>` : ''}<p>${agora(v.quando)}</p>
-<hr><table>${linhas || '<tr><td>Nenhum item</td></tr>'}</table><hr>
-${extras ? `<table>${extras}</table>` : ''}
-<table class="t"><tr><td>${esc(v.totalRotulo ?? 'Total')}</td><td class="v">${reais(v.totalCents)}</td></tr></table>
-<hr><p class="c">${esc(v.rodape ?? 'Obrigado pela visita!')}</p>
+<img class="logo" src="${LOGO_VIA}" alt="Conquista Park">
+<p class="site">conquistapark.com.br</p>
+<div class="titulo">${esc(v.titulo)}</div>
+<table class="dados">
+${v.conta ? `<tr><td class="r">Conta</td><td>nº ${esc(v.conta)}</td></tr>` : ''}
+${v.cliente ? `<tr><td class="r">Cliente</td><td>${esc(v.cliente)}</td></tr>` : ''}
+<tr><td class="r">Data</td><td>${agora(v.quando)}</td></tr>
+</table>
+<hr class="sep">
+<table class="itens"><tr><th>Qtd</th><th>Produto</th><th class="v">Valor</th></tr>
+${linhas || '<tr><td colspan="3">Nenhum item</td></tr>'}</table>
+<hr class="sep">
+<table class="extras"><tr><td>Itens</td><td class="v">${qtdItens}</td></tr>${extras}</table>
+<div class="total"><div class="r">${esc(v.totalRotulo ?? 'Total')}</div><div class="valor">${reais(v.totalCents)}</div></div>
+<p class="rod"><b>${esc(v.rodape ?? 'Obrigado pela visita!')}</b></p>
+<p class="rod">Volte sempre ao Conquista Park</p>
+<p class="rod miudo">Via do cliente - não é documento fiscal</p>
 </body></html>`
 }
 
