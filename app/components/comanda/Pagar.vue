@@ -114,6 +114,7 @@ function proximo() {
       <p class="text-sm text-ink-600">Encoste a pulseira para ver tudo o que o cliente consumiu e fechar a conta.</p>
     </div>
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
+    <a v-if="erro && erro.includes('conquistapark.com.br/app')" href="https://www.conquistapark.com.br/app" class="btn-primario flex min-h-[52px] w-full items-center justify-center">Baixar o app novo</a>
 
     <!-- LER -->
     <section v-if="tela === 'ler'" class="space-y-3">

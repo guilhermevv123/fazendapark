@@ -227,6 +227,7 @@ const ICONE: Record<string, string> = {
         </ul>
         <p v-else class="text-sm text-ink-700">{{ aberto.detalhe }}</p>
         <p v-if="erro" class="faixa-erro" role="alert">{{ erro }}</p>
+        <a v-if="erro && erro.includes('conquistapark.com.br/app')" href="https://www.conquistapark.com.br/app" class="btn-primario flex min-h-[52px] w-full items-center justify-center">Baixar o app novo</a>
         <div class="grid gap-2" :class="temImpressora ? 'grid-cols-2' : ''">
           <button type="button" class="btn-secundario min-h-[52px]" @click="aberto = null">Fechar</button>
           <button v-if="temImpressora" type="button" data-acao="imprimir-pedido" class="btn-primario min-h-[52px]" :disabled="imprimindo" @click="imprimir(aberto)">
