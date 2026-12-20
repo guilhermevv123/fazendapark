@@ -14,7 +14,7 @@
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import {
-  chamar, conferirLocalAutomatico, contaDaPulseiraGuardada, desfazerDaFila, ehFaltaDeRede, enfileirar, estado, faixaLarga, marcarLocalAutomatico, mensagemDoErro, semRedeNenhuma, noAppDoTablet, novoIdLocal, online, sincronizar,
+  chamar, conferirLocalAutomatico, contaDaPulseiraGuardada, desfazerDaFila, ehFaltaDeRede, enfileirar, falhouARede, estado, faixaLarga, marcarLocalAutomatico, mensagemDoErro, semRedeNenhuma, noAppDoTablet, novoIdLocal, online, sincronizar,
   type ContaGuardada,
 } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
@@ -71,12 +71,13 @@ const lida = ref<Leitura | null>(null)
 
 async function lerPulseira(uid: string): Promise<Leitura> {
   try {
-    // 5 s no máximo: rede ruim cai na cópia guardada em vez de prender a fila do balcão
-    const r = await chamar<any>(`/api/comandas/pulseira/${encodeURIComponent(uid)}`, { timeout: 5000 })
+    // 2,5 s no máximo (era 5 s até 20/12): rede ruim cai na cópia guardada em vez de deixar o
+    // atendente esperando com a pulseira na mão. Resposta normal do sistema: 0,2 a 0,5 s.
+    const r = await chamar<any>(`/api/comandas/pulseira/${encodeURIComponent(uid)}`, { timeout: 2500 })
     return { uid, tipo: r.tipo, conta: r.conta ?? null, grupo: r.grupo ?? [], podeFechar: !!r.podeFechar, daCopia: false, motivo: r.motivo, nova: !!r.nova }
   } catch (e) {
     if (!ehFaltaDeRede(e)) throw e
-    online.value = false
+    falhouARede()
     const c = contaDaPulseiraGuardada(uid)
     return { uid, tipo: c ? 'em_uso' : 'desconhecida', conta: c, grupo: [], podeFechar: false, daCopia: true }
   }
@@ -519,9 +520,9 @@ async function confirmar() {
   }
   try {
     if (l.daCopia || !online.value) { guardarNaFila(); return }
-    // 5 s no máximo: sem resposta, o pedido vai pra fila. Seguro: o servidor reconhece o mesmo
-    // pedido pelo idLocal e não grava duas vezes se a primeira tentativa tiver chegado
-    const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: [pedido] }, timeout: 5000 })
+    // 3,5 s no máximo (era 5 s até 20/12): sem resposta, o pedido vai pra fila. Seguro: o servidor
+    // reconhece o mesmo pedido pelo idLocal e não grava duas vezes se a primeira tentativa chegou
+    const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: [pedido] }, timeout: 3500 })
     const res = r.resultados[0]
     if (!res.ok && l.rapida && ['sem_conta', 'conta_fechada'].includes(res.codigo)) {
       // a cópia estava velha (conta fechou ou a pulseira trocou de dono): faz o caminho completo
@@ -550,7 +551,7 @@ async function confirmar() {
         erro.value = 'A internet está lenta e este pedido precisa do gerente. Nada foi lançado: tente de novo.'
         return
       }
-      online.value = false; guardarNaFila(); return
+      falhouARede(); guardarNaFila(); return
     }
     bip('erro')
     erro.value = mensagemDoErro(e)

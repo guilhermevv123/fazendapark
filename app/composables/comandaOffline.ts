@@ -149,7 +149,8 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
     online.value = false
     return Promise.reject(Object.assign(new Error('Sem internet'), { name: 'FetchError' }))
   }
-  return $fetch<T>(url, {
+  const inicio = Date.now()
+  const pedido = $fetch<T>(url, {
     timeout: 8000,
     retry: 0,
     ...opcoes,
@@ -164,6 +165,9 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
       ...(opcoes.headers ?? {}),
     },
   }) as Promise<T>
+  // tempo da resposta, mostrado no Menu da maquininha (20/12, dono: "está demorando para ler")
+  pedido.then(() => { tempoDaInternet.value = Date.now() - inicio }, () => {})
+  return pedido
 }
 
 /** Foi falta de rede (e não uma recusa do servidor)? Aí o pedido vai pra fila. */
@@ -190,6 +194,25 @@ export function semRedeNenhuma(): boolean {
 /* ------------------------------------------------------------------ sincronia */
 
 export const online = ref(true)
+/** quanto a última resposta do sistema levou, em ms (0 = ainda nenhuma) */
+export const tempoDaInternet = ref(0)
+
+/*
+ * "Sem internet" só depois de 2 falhas SEGUIDAS (20/12/2026, dono: "toda hora aparece sem
+ * internet"). Uma resposta perdida no Wi-Fi do parque virava "Sem internet" na hora e, com isso,
+ * a pulseira deixava de usar a cópia rápida das contas e ficava mais lenta. Agora a primeira
+ * falha tenta de novo em 1,5 s; só a segunda seguida (ou o Android dizendo que caiu) troca o aviso.
+ */
+const FALHAS_PARA_SEM_INTERNET = 2
+let falhasSeguidas = 0
+export function falhouARede() {
+  falhasSeguidas++
+  if (semRedeNenhuma() || falhasSeguidas >= FALHAS_PARA_SEM_INTERNET) online.value = false
+}
+function redeRespondeu() {
+  falhasSeguidas = 0
+  online.value = true
+}
 // a rede caiu ou voltou: o aviso do topo muda na hora (a sincronia de 6 s confirma e envia a fila)
 if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => { online.value = false })
@@ -315,13 +338,15 @@ export async function sincronizar(): Promise<EstadoDoTablet | null> {
     const novo = await chamar<EstadoDoTablet>('/api/comandas/estado', { query: { pendentes: filaDoTablet().length } })
     guardarEstado(novo)
     estado.value = novo
-    online.value = true
+    redeRespondeu()
     ultimaSincronia.value = new Date().toISOString()
     return novo
   } catch (e: any) {
     if (ehFaltaDeRede(e)) {
-      online.value = false
+      falhouARede()
       estado.value = estado.value ?? estadoGuardado()
+      // primeira falha: confere de novo logo, sem esperar a próxima volta de 6 s
+      if (online.value && typeof window !== 'undefined') setTimeout(() => { sincronizar().catch(() => {}) }, 1500)
     } else throw e
     return null
   } finally {

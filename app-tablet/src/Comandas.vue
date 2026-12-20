@@ -9,7 +9,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { aparelho, chamar, conferirLocalAutomatico, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
+import { aparelho, chamar, conferirLocalAutomatico, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha, tempoDaInternet } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -381,6 +381,10 @@ watch(() => nfc.ultima.value, (u) => {
               </span>
               <span class="flex shrink-0 flex-col items-end gap-1">
                 <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
+                <!-- quanto o sistema levou pra responder (20/12): acima de 1 s, o Wi-Fi daqui está fraco -->
+                <span v-if="online && tempoDaInternet" class="text-xs font-semibold" :class="tempoDaInternet > 1000 ? 'text-alerta' : 'text-ink-600'" data-parte="tempo-internet">
+                  resposta em {{ (tempoDaInternet / 1000).toFixed(1).replace('.', ',') }} s
+                </span>
                 <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
               </span>
             </button>

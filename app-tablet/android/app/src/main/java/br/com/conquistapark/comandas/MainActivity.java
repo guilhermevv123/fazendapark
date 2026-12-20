@@ -1,6 +1,9 @@
 package br.com.conquistapark.comandas;
 
 import android.Manifest;
+import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -60,7 +63,39 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         try { CookieManager.getInstance().flush(); } catch (Exception ignorado) { }
+        soltarWifi();
         super.onPause();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        segurarWifi();
+    }
+
+    /*
+     * Wi-Fi sempre acordado com o app na frente (1.23, 20/12/2026, dono: "as maquininhas estão
+     * toda hora desconectando do Wi-Fi"). Sem isto o Android põe o Wi-Fi em economia de energia
+     * entre um uso e outro: a resposta demora, uma chamada se perde e aparece "Sem internet".
+     * A trava vale só enquanto o app está aberto na tela (sai no onPause).
+     */
+    private WifiManager.WifiLock travaWifi;
+
+    private void segurarWifi() {
+        try {
+            if (travaWifi == null) {
+                WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wifi == null) return;
+                int modo = Build.VERSION.SDK_INT >= 29 ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                travaWifi = wifi.createWifiLock(modo, "ComandasConquistaPark");
+                travaWifi.setReferenceCounted(false);
+            }
+            if (!travaWifi.isHeld()) travaWifi.acquire();
+        } catch (Exception ignorado) { }
+    }
+
+    private void soltarWifi() {
+        try { if (travaWifi != null && travaWifi.isHeld()) travaWifi.release(); } catch (Exception ignorado) { }
     }
 
     /*

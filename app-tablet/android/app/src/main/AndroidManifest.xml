@@ -43,6 +43,9 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 1.23: Wi-Fi acordado com o app aberto (trava de Wi-Fi do Android pede estas duas) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- câmera: ler o QR do crachá no login e o QR do ingresso ao abrir conta -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
