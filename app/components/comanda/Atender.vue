@@ -919,7 +919,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <!-- Balança + bebida: o prato já está no pedido; aqui só escolhe o que vai beber -->
         <div v-if="comBebida" class="flex items-center gap-2 rounded-card bg-acao-claro px-2 py-2" data-parte="bebida-aviso">
           <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="bebida-voltar" @click="voltarDaBebida">‹ Voltar</button>
-          <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>Prato já no pedido.</b> Escolha a bebida e toque em Continuar.</p>
+          <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>Prato já no pedido.</b> Escolha o que mais vai querer e toque em Continuar.</p>
         </div>
         <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
         <div class="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1232,7 +1232,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <button type="button" class="btn-primario min-h-[72px] w-full text-xl" @click="voltarInicio">Início</button>
     </section>
 
-    <!-- BALANÇA: pesou o prato → vai querer algo para beber? (20/12/2026) -->
+    <!-- BALANÇA: pesou o prato → vai querer mais alguma coisa? (20/12/2026; dono: não só bebida, qualquer item) -->
     <div v-if="perguntaBebida && pratoDaBalanca" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" data-parte="bebida-pergunta">
       <div class="w-full space-y-3 rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
         <div class="flex items-center gap-3 rounded-card bg-ink-50 p-3">
@@ -1241,10 +1241,11 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <p class="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink-800">{{ pratoDaBalanca.nome }}</p>
           <b class="titulo shrink-0 text-xl text-acao valor-inteiro">{{ reais(pratoDaBalanca.precoCents) }}</b>
         </div>
-        <p class="titulo text-center text-2xl font-bold leading-tight">Vai querer algo para beber?</p>
-        <button type="button" class="btn-primario flex min-h-[72px] w-full items-center justify-center gap-3 text-xl" data-acao="quer-bebida" @click="querBebida">
-          <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h12l-1.6 13H7.6zM5 7h14M13 7l2-4h3" /></svg>
-          Sim, escolher bebida
+        <p class="titulo text-center text-2xl font-bold leading-tight">Vai querer mais alguma coisa?</p>
+        <p class="-mt-2 text-center text-sm text-ink-600">Bebida, doce, sobremesa… entra junto com o prato</p>
+        <button type="button" class="btn-primario flex min-h-[72px] w-full items-center justify-center gap-3 text-xl" data-acao="adicionar-item" @click="querBebida">
+          <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+          Sim, adicionar item
         </button>
         <button type="button" class="btn-secundario min-h-[64px] w-full text-lg font-bold" data-acao="so-prato" @click="soOPrato">Não, só o prato</button>
         <button type="button" class="w-full py-2 text-sm font-semibold text-ink-600" data-acao="pesar-de-novo" @click="pesarDeNovo">‹ Pesar de novo</button>
