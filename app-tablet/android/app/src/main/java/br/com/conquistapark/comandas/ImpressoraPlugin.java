@@ -75,30 +75,95 @@ public class ImpressoraPlugin extends Plugin {
         try { dados = Base64.decode(b64, Base64.DEFAULT); } catch (Exception e) { call.reject("Via inválida."); return; }
         new Thread(() -> {
             synchronized (TRAVA) {
-                String erro = null;
-                for (int tentativa = 0; tentativa < 2; tentativa++) {
+                java.util.List<String> erros = new java.util.ArrayList<>();
+                // 1) a conexão que ficou aberta da via anterior
+                if (saida != null && conexao != null && conexao.isConnected()) {
+                    try { escrever(saida, dados); call.resolve(); return; }
+                    catch (Exception e) { erros.add("conexão anterior: " + motivo(e)); fechar(); }
+                }
+                // 2) conexão nova: o jeito que funcionou da última vez primeiro, depois os outros
+                BluetoothDevice disp;
+                try { disp = impressora(); } catch (Exception e) { call.reject(motivo(e)); return; }
+                java.util.List<Integer> ordem = new java.util.ArrayList<>();
+                if (jeitoQueFunciona >= 0) ordem.add(jeitoQueFunciona);
+                for (int j = 0; j < JEITOS.length; j++) if (j != jeitoQueFunciona) ordem.add(j);
+                for (int j : ordem) {
                     try {
-                        OutputStream out = conectar();
-                        for (int i = 0; i < dados.length; i += 512) {
-                            out.write(dados, i, Math.min(512, dados.length - i));
-                            out.flush();
-                            Thread.sleep(4);
-                        }
+                        BluetoothSocket s = abrir(disp, j);
+                        conexao = s;
+                        saida = s.getOutputStream();
+                        esperarPronta(s);
+                        escrever(saida, dados);
+                        jeitoQueFunciona = j;
                         call.resolve();
                         return;
                     } catch (Exception e) {
-                        erro = e.getMessage();
-                        fechar(); // conexão velha caída: a 2ª tentativa abre outra
+                        erros.add(JEITOS[j] + ": " + motivo(e));
+                        fechar();
                     }
                 }
-                call.reject(erro == null || erro.isEmpty() ? "A impressora não respondeu." : erro);
+                String pareada = "?";
+                try { pareada = disp.getBondState() == BluetoothDevice.BOND_BONDED ? "sim" : "não"; } catch (Exception ignorado) { }
+                call.reject("A impressora não respondeu (pareada: " + pareada + "). " + android.text.TextUtils.join(" | ", erros));
             }
         }).start();
     }
 
+    /** jeitos de abrir a conexão com a InnerPrinter, na ordem em que são tentados */
+    private static final String[] JEITOS = { "UUID Gertec", "UUID SPP", "UUID Gertec sem pareamento", "canal 1" };
+    private static final UUID UUID_SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    /** o jeito que deu certo (vale enquanto o app estiver aberto) */
+    private static int jeitoQueFunciona = -1;
+
+    private static String motivo(Exception e) {
+        String m = e.getMessage();
+        if (e instanceof NullPointerException) return "impressora ainda não estava pronta";
+        return m == null || m.isEmpty() ? e.getClass().getSimpleName() : m;
+    }
+
     @SuppressLint("MissingPermission")
-    private OutputStream conectar() throws Exception {
-        if (saida != null && conexao != null && conexao.isConnected()) return saida;
+    private BluetoothSocket abrir(BluetoothDevice disp, int jeito) throws Exception {
+        BluetoothSocket s;
+        if (jeito == 0) s = disp.createRfcommSocketToServiceRecord(UUID_INTERNA);
+        else if (jeito == 1) s = disp.createRfcommSocketToServiceRecord(UUID_SPP);
+        else if (jeito == 2) s = disp.createInsecureRfcommSocketToServiceRecord(UUID_INTERNA);
+        else s = (BluetoothSocket) disp.getClass().getMethod("createRfcommSocket", int.class).invoke(disp, 1);
+        try { s.connect(); } catch (IOException e) {
+            try { s.close(); } catch (Exception ignorado) { }
+            throw new IOException("não conectou (" + motivo(e) + ")");
+        }
+        return s;
+    }
+
+    /**
+     * Na TSG810 a impressora é virtual: o connect() volta antes de o canal de escrita existir
+     * (20/12/2026: "write ... on a null object reference" na 1ª via). Espera o canal aparecer.
+     */
+    private static void esperarPronta(BluetoothSocket s) throws InterruptedException {
+        java.lang.reflect.Field f;
+        try { f = BluetoothSocket.class.getDeclaredField("mSocketOS"); f.setAccessible(true); }
+        catch (Throwable t) { Thread.sleep(500); return; }
+        for (int i = 0; i < 30; i++) {
+            try { if (f.get(s) != null) return; } catch (Throwable t) { Thread.sleep(500); return; }
+            Thread.sleep(100);
+        }
+    }
+
+    /** Escreve a via em pedaços. O 1º pedaço insiste por até 3 s se o canal ainda não estiver pronto. */
+    private static void escrever(OutputStream out, byte[] dados) throws Exception {
+        for (int i = 0; i < dados.length; i += 512) {
+            int n = Math.min(512, dados.length - i);
+            for (int t = 0; ; t++) {
+                try { out.write(dados, i, n); break; }
+                catch (NullPointerException e) { if (i > 0 || t >= 15) throw e; Thread.sleep(200); }
+            }
+            out.flush();
+            Thread.sleep(4);
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private BluetoothDevice impressora() throws Exception {
         BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
         if (ad == null) throw new IOException("Esta maquininha não tem Bluetooth para a impressora.");
         if (!ad.isEnabled()) {
@@ -115,16 +180,18 @@ public class ImpressoraPlugin extends Plugin {
                 if (NOME_INTERNA.equals(d.getName()) || ENDERECO_INTERNA.equalsIgnoreCase(d.getAddress())) { disp = d; break; }
             }
         } catch (Exception ignorado) { }
-        if (disp == null) disp = ad.getRemoteDevice(ENDERECO_INTERNA);
-        try { ad.cancelDiscovery(); } catch (Exception ignorado) { }
-        BluetoothSocket s = disp.createRfcommSocketToServiceRecord(UUID_INTERNA);
-        try { s.connect(); } catch (IOException e) {
-            try { s.close(); } catch (Exception ignorado) { }
-            throw new IOException("Não achei a impressora da maquininha (InnerPrinter).");
+        if (disp == null) {
+            // não pareada ainda: o manual da Gertec pareia a InnerPrinter antes de conectar
+            disp = ad.getRemoteDevice(ENDERECO_INTERNA);
+            try {
+                if (disp.getBondState() != BluetoothDevice.BOND_BONDED) {
+                    disp.createBond();
+                    for (int i = 0; i < 25 && disp.getBondState() != BluetoothDevice.BOND_BONDED; i++) Thread.sleep(200);
+                }
+            } catch (Exception ignorado) { }
         }
-        conexao = s;
-        saida = s.getOutputStream();
-        return saida;
+        try { ad.cancelDiscovery(); } catch (Exception ignorado) { }
+        return disp;
     }
 
     private void fechar() {
