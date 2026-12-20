@@ -10,8 +10,9 @@
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
  * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, pega CPF, nascimento,
  *   WhatsApp e nome, recebe (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel
- *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai impresso um QR por ingresso, o
- *   link vai pro WhatsApp e a tela segue direto pro "Encoste o cartão" com os mesmos dados (CPF).
+ *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai impresso só um comprovante simples
+ *   (quantos ingressos, de qual tipo, total), SEM QR; o link do ingresso vai pro WhatsApp. Entregar
+ *   o cartão é outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
@@ -301,19 +302,21 @@ async function vender() {
   }
 }
 
+/** quantos ingressos saíram nesta venda */
+const qtdVendida = (v: any): number => v?.ingressos?.length || (v?.linhas ?? []).reduce((s: number, l: any) => s + (l.qtd ?? 0), 0)
 async function imprimirIngressos() {
   const v = venda.value
   if (!v || imprimindo.value || !mostrarImprimir()) return
   imprimindo.value = true
   try {
     await imprimirVia({
-      titulo: (v.ingressos?.length ?? 0) > 1 ? 'Ingressos' : 'Ingresso',
+      // comprovante simples, sem QR (dono, 20/12/2026): o ingresso de verdade vai pelo WhatsApp
+      titulo: 'Compra de ingresso',
       cliente: nome.value.trim(),
       linhas: v.linhas,
       extras: v.trocoCents ? [{ rotulo: 'Troco', valorCents: v.trocoCents }] : [],
       totalCents: v.totalCents,
-      qrs: (v.ingressos ?? []).map((t: any) => ({ texto: t.qr, legenda: [t.tipo ?? t.lote, t.codigo].filter(Boolean).join(' · ') })),
-      rodape: 'Apresente o QR na entrada',
+      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${catalogo.value?.evento ? ` · ${catalogo.value.evento.nome}` : ''}`,
     })
   } catch (e) {
     erro.value = mensagemDoErro(e)
@@ -366,7 +369,7 @@ function proximoCartao() {
         </span>
         <span>
           <span class="block text-xl font-bold text-ink-900">Comprar ingresso</span>
-          <span class="block text-sm text-ink-600">Vende, imprime o QR, manda no WhatsApp e entrega o cartão</span>
+          <span class="block text-sm text-ink-600">Vende, imprime o comprovante e manda o ingresso no WhatsApp</span>
         </span>
       </button>
     </section>
@@ -495,9 +498,8 @@ function proximoCartao() {
         <p v-if="venda.trocoCents" class="text-xl font-bold text-ok">Troco: {{ reais(venda.trocoCents) }}</p>
         <p class="mt-1 text-sm text-ink-600">O link do ingresso vai para o WhatsApp {{ telefone }}.</p>
       </div>
-      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="entregar-cartao-da-compra" :disabled="conferindo" @click="conferirDados">{{ conferindo ? 'Conferindo…' : 'Entregar cartão' }}</button>
+      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="concluir-compra" @click="inicio">Concluir</button>
       <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? 'Imprimindo…' : 'Imprimir de novo' }}</button>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Sem cartão, voltar ao início</button>
     </section>
 
     <!-- VALIDAR INGRESSO -->
