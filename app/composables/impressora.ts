@@ -106,7 +106,7 @@ ${linhas || '<tr><td colspan="3">Nenhum item</td></tr>'}</table>
 
 /** largura da cabeça térmica da bobina de 58 mm (203 dpi): 384 pontos = 48 bytes por linha */
 const LARGURA = 384
-const MARGEM = 12
+const MARGEM = 6 // 0,75 mm: o texto vai quase até a borda da área que a cabeça imprime (48 mm)
 
 function carregarImagem(src: string): Promise<HTMLImageElement | null> {
   return new Promise((ok) => {
@@ -144,7 +144,20 @@ function quebrar(ctx: CanvasRenderingContext2D, texto: string, largura: number):
 export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   const rascunho = document.createElement('canvas')
   rascunho.width = LARGURA
-  rascunho.height = 900 + v.linhas.length * 140 + (v.extras?.length ?? 0) * 40
+  /*
+   * A via cresce com o pedido (20/12/2026, dono: "tem que ser grande conforme o pedido"): a largura
+   * é sempre a do papel; o comprimento sai do que foi desenhado (o `final` lá embaixo corta no fim).
+   * O rascunho só precisa ser folgado: conta as quebras de linha reais de cada nome (medidas numa
+   * largura menor que a de verdade, pra sobrar), em vez de um palpite fixo que cortava o TOTAL de
+   * pedido com muitos nomes compridos.
+   */
+  const medir = document.createElement('canvas').getContext('2d')!
+  medir.font = '800 26px Roboto, Arial, Helvetica, sans-serif'
+  const linhasDe = (t: unknown) => quebrar(medir, String(t ?? ''), 150).length
+  rascunho.height = Math.min(32000, 1100
+    + v.linhas.reduce((s, l) => s + linhasDe(l.nome) * 28 + 70, 0)
+    + (v.extras?.length ?? 0) * 40
+    + (linhasDe(v.cliente) + linhasDe(v.titulo) + linhasDe(v.rodape)) * 34)
   const ctx = rascunho.getContext('2d')!
   ctx.fillStyle = '#fff'
   ctx.fillRect(0, 0, rascunho.width, rascunho.height)
@@ -189,7 +202,7 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   // logo (já é 1 bit, 360 px de largura)
   const logo = await carregarImagem(LOGO_VIA)
   if (logo) {
-    const w = 300
+    const w = Math.min(logo.width, LARGURA - MARGEM * 2) // tamanho original (360): sem reamostrar, a logo sai nítida
     const h = Math.round(logo.height * (w / logo.width))
     ctx.drawImage(logo, (LARGURA - w) / 2, y, w, h)
     y += h + 4
