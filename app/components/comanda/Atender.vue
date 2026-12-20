@@ -1104,7 +1104,18 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             <p class="titulo-bloco">Resumo do pedido</p>
             <p class="text-sm text-ink-600">{{ pontoAtual?.nome ?? 'Sem local' }} · {{ dataHora(new Date().toISOString()) }} · {{ estado?.eu.nome }}</p>
           </div>
-          <table class="w-full text-sm">
+          <!-- tela estreita (maquininha, 360 px): lista em vez de tabela, que espremia o nome do produto -->
+          <ul class="divide-y divide-linha sm:hidden" data-parte="resumo-lista">
+            <li v-for="c in carrinho" :key="c.chave" class="flex items-start justify-between gap-3 px-4 py-2.5">
+              <span class="min-w-0">
+                <span class="block font-semibold leading-snug">{{ c.quantidade }}× {{ c.nome }}</span>
+                <span v-if="c.pesoGramas" class="block text-xs text-ink-600">{{ (c.pesoGramas / 1000).toFixed(3).replace('.', ',') }} kg</span>
+                <span v-else-if="c.quantidade > 1" class="block text-xs text-ink-600">{{ reais(c.precoCents) }} cada</span>
+              </span>
+              <b class="shrink-0 tabular-nums">{{ reais(c.precoCents * c.quantidade) }}</b>
+            </li>
+          </ul>
+          <table class="hidden w-full text-sm sm:table">
             <thead class="bg-fundo-cinza text-left text-xs uppercase tracking-wide text-ink-600">
               <tr><th class="px-5 py-2">Produto</th><th class="text-right">Qtd.</th><th class="text-right">Preço un.</th><th class="px-5 text-right">Subtotal</th></tr>
             </thead>
@@ -1121,9 +1132,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             <p><span class="text-ink-600">Para:</span> <b>{{ lida.conta?.nome }}</b><span v-if="mesa"> · {{ mesaTexto }}</span></p>
             <p v-if="observacao"><span class="text-ink-600">Observação:</span> {{ observacao }}</p>
           </div>
-          <p class="flex items-baseline justify-between border-t border-linha bg-fundo-cinza px-5 py-3">
-            <span class="font-semibold">Total deste pedido <span class="font-normal text-ink-600">({{ qtdCarrinho }} item(ns))</span></span>
-            <b class="titulo text-2xl">{{ reais(totalCarrinho) }}</b>
+          <p class="flex items-baseline justify-between gap-3 border-t border-linha bg-fundo-cinza px-5 py-3">
+            <span class="min-w-0 font-semibold">Total deste pedido <span class="block font-normal text-ink-600 sm:inline">({{ qtdCarrinho }} item(ns))</span></span>
+            <b class="titulo shrink-0 whitespace-nowrap text-2xl">{{ reais(totalCarrinho) }}</b>
           </p>
         </div>
 
