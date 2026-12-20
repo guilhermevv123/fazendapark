@@ -15,8 +15,10 @@ import { faceDoTipo, precificar, type ModoTaxa } from '../../../../../utils/dinh
 import { SQL_FIM_DO_DIA_DO_LOTE } from '../../../../../utils/caixa'
 import { estoqueSemLimite } from '../../../../../utils/estoque-sem-limite'
 
-export default defineEventHandler(async (event) => {
-  const eventId = getRouterParam(event, 'id')!
+export default defineEventHandler(async (event) => catalogoDoBalcao(getRouterParam(event, 'id')!))
+
+/** O catálogo do balcão. Exportado (20/12/2026) pra a maquininha vender ingresso com o mesmo preço. */
+export async function catalogoDoBalcao(eventId: string) {
 
   const ev = await q1<any>(
     `SELECT id, name, fee_bps, fee_mode_pos, status, sales_end_at, timezone FROM events WHERE id = $1`,
@@ -104,7 +106,7 @@ export default defineEventHandler(async (event) => {
     lotes: vendaveis,
     bloqueados,
   }
-})
+}
 
 /**
  * O motivo, em português, de um lote não aparecer no balcão.

@@ -97,12 +97,24 @@ function recadoDeEsgotado(e: EstoqueInsuficiente): string {
 }
 
 export default defineEventHandler(async (event) => {
-  const eventId = getRouterParam(event, 'id')!
   const sessao = (event.context as any).sessao
   if (!sessao?.usuarioId) {
     throw createError({ statusCode: 401, statusMessage: 'Faça login para continuar' })
   }
-  const p = Entrada.safeParse(await readBody(event))
+  return venderNoBalcao(event, getRouterParam(event, 'id')!, await readBody(event))
+})
+
+/**
+ * A venda de balcão em si. Exportada (20/12/2026) pra a maquininha vender ingresso pela MESMA
+ * regra (`/api/comandas/vender-ingresso`): quem chama põe em `event.context.sessao` quem vende
+ * (`usuarioId`, `orgId`, `nome`) e já conferiu que o evento é da organização.
+ */
+export async function venderNoBalcao(event: any, eventId: string, corpo: unknown) {
+  const sessao = (event.context as any).sessao
+  if (!sessao?.usuarioId) {
+    throw createError({ statusCode: 401, statusMessage: 'Faça login para continuar' })
+  }
+  const p = Entrada.safeParse(corpo)
   if (!p.success) {
     const campos = p.error.flatten().fieldErrors
     throw createError({
@@ -479,7 +491,7 @@ export default defineEventHandler(async (event) => {
     ...(await reciboDoPedido(resultado.orderId, turno.ponto)),
     ...((resultado as any).repetida ? { repetida: true } : {}),
   }
-})
+}
 
 /**
  * O recibo, relido do banco. Serve à venda nova e à tentativa repetida: as

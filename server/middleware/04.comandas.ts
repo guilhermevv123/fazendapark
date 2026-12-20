@@ -47,6 +47,9 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   // esta parte" porque estas duas rotas ficaram fora da lista. As duas exigem a função 'abrir'.
   ['POST', /^\/api\/comandas\/conferir-cpf$/],
   ['POST', /^\/api\/comandas\/validar-ingresso$/],
+  // 20/12/2026: "Comprar ingresso" (Entrada.vue), venda de balcão pela maquininha. Função 'abrir'.
+  ['GET', /^\/api\/comandas\/ingressos-a-venda$/],
+  ['POST', /^\/api\/comandas\/vender-ingresso$/],
 ]
 
 /** quando o "visto por último" de cada maquininha foi gravado (pra não gravar a cada chamada) */

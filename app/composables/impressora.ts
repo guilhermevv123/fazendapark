@@ -10,6 +10,7 @@
 import { ref } from 'vue'
 import { reais } from '~/composables/formato'
 import { LOGO_VIA } from '~/composables/logo-via'
+import QRCode from 'qrcode'
 
 /**
  * 20/12/2026 (dono: "quando eu clicar pra imprimir deve aparecer algo carregando e, quando terminar,
@@ -58,6 +59,22 @@ export interface Via {
   totalRotulo?: string
   totalCents: number
   rodape?: string
+  /** QR de cada ingresso vendido na maquininha (20/12/2026), com o código embaixo */
+  qrs?: { texto: string; legenda: string }[]
+}
+
+/** os módulos do QR (sem margem): size × size, true = preto */
+function modulosDoQr(texto: string): { size: number; preto: (l: number, c: number) => boolean } {
+  const m = (QRCode as any).create(texto, { errorCorrectionLevel: 'M' }).modules
+  return { size: m.size, preto: (l: number, c: number) => !!m.get(l, c) }
+}
+/** o QR em SVG (pro caminho antigo, o HTML da via) */
+function svgDoQr(texto: string): string {
+  const q = modulosDoQr(texto)
+  let d = ''
+  for (let l = 0; l < q.size; l++) for (let c = 0; c < q.size; c++) if (q.preto(l, c)) d += `M${c + 4} ${l + 4}h1v1h-1z`
+  const n = q.size + 8
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" style="display:block;width:40mm;height:40mm;margin:0 auto"><rect width="${n}" height="${n}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`
 }
 
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!))
@@ -110,6 +127,7 @@ ${linhas || '<tr><td colspan="3">Nenhum item</td></tr>'}</table>
 <hr class="sep">
 <table class="extras"><tr><td>Itens</td><td class="v">${qtdItens}</td></tr>${extras}</table>
 <div class="total"><div class="r">${esc(v.totalRotulo ?? 'Total')}</div><div class="valor">${reais(v.totalCents)}</div></div>
+${(v.qrs ?? []).map((x) => `${svgDoQr(x.texto)}<p class="rod"><b>${esc(x.legenda)}</b></p><hr class="sep">`).join('')}
 <p class="rod"><b>${esc(v.rodape ?? 'Obrigado pela visita!')}</b></p>
 <p class="rod">Volte sempre ao Conquista Park</p>
 <p class="rod miudo">Via do cliente - não é documento fiscal</p>
@@ -171,6 +189,7 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   rascunho.height = Math.min(32000, 1100
     + v.linhas.reduce((s, l) => s + linhasDe(l.nome) * 28 + 70, 0)
     + (v.extras?.length ?? 0) * 40
+    + (v.qrs?.length ?? 0) * 460
     + (linhasDe(v.cliente) + linhasDe(v.titulo) + linhasDe(v.rodape)) * 34)
   const ctx = rascunho.getContext('2d')!
   ctx.fillStyle = '#fff'
@@ -282,6 +301,19 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   centro(reais(v.totalCents), 52, 800)
   y += 4
   linhaCheia(2); y += 3; linhaCheia(3); y += 16
+
+  // um QR por ingresso, grande e com margem branca (a câmera da catraca lê do papel)
+  for (const x of v.qrs ?? []) {
+    const q = modulosDoQr(x.texto)
+    const px = Math.max(3, Math.min(8, Math.floor((util - 32) / q.size)))
+    const lado = q.size * px
+    const x0 = Math.round((LARGURA - lado) / 2)
+    y += 16
+    for (let l = 0; l < q.size; l++) for (let c = 0; c < q.size; c++) if (q.preto(l, c)) ctx.fillRect(x0 + c * px, y + l * px, px, px)
+    y += lado + 14
+    centro(x.legenda, 24, 800)
+    y += 6; tracejada(); y += 10
+  }
 
   // rodapé
   centro(v.rodape ?? 'Obrigado pela visita!', 24, 800)

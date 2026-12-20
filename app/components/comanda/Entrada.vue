@@ -8,12 +8,18 @@
  *   CPF com a data → encosta o cartão. A idade (menor de 18 = sem bebida) sai da data.
  *   Sem código no WhatsApp. O CPF liga a conta ao cadastro do cliente (ingressos, compras), mas
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
+ * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, pega CPF, nascimento,
+ *   WhatsApp e nome, recebe (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel
+ *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai impresso um QR por ingresso, o
+ *   link vai pro WhatsApp e a tela segue direto pro "Encoste o cartão" com os mesmos dados (CPF).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
+import { reais } from '~/composables/formato'
+import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
-type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue'
+type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue' | 'comprar' | 'comprador' | 'vendido'
 const tela = ref<Tela>('escolher')
 const erro = ref('')
 const enviando = ref(false)
@@ -149,6 +155,143 @@ async function conferirDados() {
     conferindo.value = false
   }
 }
+/* ---------------------------------------------------------------- comprar ingresso */
+interface Opcao { chave: string; lotId: string; tipoId: string | null; nome: string; precoCents: number; meia: boolean; disponivel: number; semLimite: boolean }
+const catalogo = ref<{ eventos: { id: string; nome: string }[]; evento: { id: string; nome: string } | null; motivos: { id: string; nome: string }[] } | null>(null)
+const opcoes = ref<Opcao[]>([])
+const carrinho = ref<Record<string, number>>({})
+const motivoDaMeia = ref<Record<string, string>>({})
+const carregando = ref(false)
+const forma = ref<'dinheiro' | 'pix' | 'debito' | 'credito' | ''>('')
+const recebido = ref('')
+const chaveDaVenda = ref('')
+const venda = ref<any>(null)
+const FORMAS = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito']] as const
+const imprimindo = ref(false)
+
+/** uuid v4 sem `crypto.randomUUID` (o WebView do Android 7 não tem) */
+function novaChave(): string {
+  const b = new Uint8Array(16)
+  crypto.getRandomValues(b)
+  b[6] = (b[6]! & 0x0f) | 0x40
+  b[8] = (b[8]! & 0x3f) | 0x80
+  const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('')
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`
+}
+
+async function carregarIngressos(eventoId?: string) {
+  carregando.value = true
+  erro.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/ingressos-a-venda', { query: eventoId ? { evento: eventoId } : {}, timeout: 15_000 })
+    catalogo.value = r
+    const lista: Opcao[] = []
+    for (const l of r.lotes ?? []) {
+      const nomeDoLote = l.setor && l.setor !== l.nome ? `${l.setor} · ${l.nome}` : l.nome
+      lista.push({ chave: l.id, lotId: l.id, tipoId: null, nome: nomeDoLote, precoCents: l.balcaoCents, meia: false, disponivel: l.disponivel, semLimite: !!l.semLimite })
+      for (const t of l.tipos ?? []) {
+        lista.push({ chave: `${l.id}|${t.id}`, lotId: l.id, tipoId: t.id, nome: `${nomeDoLote} · ${t.nome}`, precoCents: t.balcaoCents, meia: t.especie === 'meia', disponivel: t.disponivel, semLimite: !!t.semLimite })
+      }
+    }
+    opcoes.value = lista
+    carrinho.value = {}
+    motivoDaMeia.value = {}
+  } catch (e) {
+    erro.value = mensagemDoErro(e)
+  } finally {
+    carregando.value = false
+  }
+}
+function comprarIngresso() {
+  cpf.value = ''
+  telefone.value = ''
+  nome.value = ''
+  nascimento.value = ''
+  forma.value = ''
+  recebido.value = ''
+  venda.value = null
+  chaveDaVenda.value = novaChave()
+  erro.value = ''
+  tela.value = 'comprar'
+  carregarIngressos()
+}
+function mudarQtd(o: Opcao, delta: number) {
+  const atual = carrinho.value[o.chave] ?? 0
+  const teto = o.semLimite ? 50 : Math.min(50, Math.max(0, o.disponivel))
+  const novo = Math.max(0, Math.min(teto, atual + delta))
+  carrinho.value = { ...carrinho.value, [o.chave]: novo }
+}
+const escolhidos = computed(() => opcoes.value.filter((o) => (carrinho.value[o.chave] ?? 0) > 0))
+const totalDaCompra = computed(() => escolhidos.value.reduce((s, o) => s + o.precoCents * (carrinho.value[o.chave] ?? 0), 0))
+const meiaSemMotivo = computed(() => escolhidos.value.some((o) => o.meia && !motivoDaMeia.value[o.chave]))
+const recebidoCents = computed(() => {
+  const t = recebido.value.replace(/[^\d,]/g, '').replace(',', '.')
+  const n = Math.round(Number(t) * 100)
+  return Number.isFinite(n) && n > 0 ? n : null
+})
+const troco = computed(() => (forma.value === 'dinheiro' && recebidoCents.value !== null ? recebidoCents.value - totalDaCompra.value : null))
+const faltaNaCompra = computed(() => {
+  const f = [...falta.value]
+  if (!forma.value) f.push('forma de pagamento')
+  if (troco.value !== null && troco.value < 0) f.push('valor recebido maior que o total')
+  return f
+})
+
+async function vender() {
+  if (faltaNaCompra.value.length || enviando.value || !catalogo.value?.evento) return
+  enviando.value = true
+  erro.value = ''
+  try {
+    const r = await chamar<any>('/api/comandas/vender-ingresso', {
+      method: 'POST',
+      timeout: 25_000,
+      body: {
+        eventoId: catalogo.value.evento.id,
+        itens: escolhidos.value.map((o) => ({
+          lotId: o.lotId,
+          ticketTypeId: o.tipoId,
+          quantidade: carrinho.value[o.chave],
+          meia: o.meia ? { motivo: motivoDaMeia.value[o.chave] } : null,
+        })),
+        forma: forma.value,
+        recebidoCents: forma.value === 'dinheiro' ? recebidoCents.value : null,
+        chave: chaveDaVenda.value,
+        comprador: { nome: nome.value.trim(), documento: cpf.value, telefone: telefone.value },
+      },
+    })
+    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: o.nome, valorCents: o.precoCents * carrinho.value[o.chave]! })) }
+    bip('ok')
+    tela.value = 'vendido'
+    imprimirIngressos()
+  } catch (e) {
+    bip('erro')
+    erro.value = mensagemDoErro(e)
+  } finally {
+    enviando.value = false
+  }
+}
+
+async function imprimirIngressos() {
+  const v = venda.value
+  if (!v || imprimindo.value || !mostrarImprimir()) return
+  imprimindo.value = true
+  try {
+    await imprimirVia({
+      titulo: (v.ingressos?.length ?? 0) > 1 ? 'Ingressos' : 'Ingresso',
+      cliente: nome.value.trim(),
+      linhas: v.linhas,
+      extras: v.trocoCents ? [{ rotulo: 'Troco', valorCents: v.trocoCents }] : [],
+      totalCents: v.totalCents,
+      qrs: (v.ingressos ?? []).map((t: any) => ({ texto: t.qr, legenda: [t.tipo ?? t.lote, t.codigo].filter(Boolean).join(' · ') })),
+      rodape: 'Apresente o QR na entrada',
+    })
+  } catch (e) {
+    erro.value = mensagemDoErro(e)
+  } finally {
+    imprimindo.value = false
+  }
+}
+
 function proximoCartao() {
   cpf.value = ''
   telefone.value = ''
@@ -186,6 +329,103 @@ function proximoCartao() {
           <span class="block text-sm text-ink-600">Cartão de consumo com o CPF do cliente</span>
         </span>
       </button>
+      <button type="button" data-acao="comprar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="comprarIngresso">
+        <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
+          <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 6v12" /></svg>
+        </span>
+        <span>
+          <span class="block text-xl font-bold text-ink-900">Comprar ingresso</span>
+          <span class="block text-sm text-ink-600">Vende, imprime o QR, manda no WhatsApp e entrega o cartão</span>
+        </span>
+      </button>
+    </section>
+
+    <!-- COMPRAR INGRESSO: escolher -->
+    <section v-else-if="tela === 'comprar'" class="space-y-4" data-parte="comprar">
+      <h1 class="titulo text-2xl font-bold">Comprar ingresso</h1>
+      <p v-if="carregando" class="card p-6 text-center text-ink-600">Carregando os ingressos…</p>
+      <template v-else-if="catalogo">
+        <p v-if="!catalogo.evento" class="card p-6 text-center text-ink-700">Nenhum evento à venda agora. Ative o evento no painel.</p>
+        <template v-else>
+          <select v-if="catalogo.eventos.length > 1" class="campo text-lg" :value="catalogo.evento.id" @change="carregarIngressos(($event.target as HTMLSelectElement).value)">
+            <option v-for="e in catalogo.eventos" :key="e.id" :value="e.id">{{ e.nome }}</option>
+          </select>
+          <p v-else class="text-ink-600">{{ catalogo.evento.nome }}</p>
+          <p v-if="!opcoes.length" class="card p-6 text-center text-ink-700">Nenhum ingresso liberado para a bilheteria neste evento.</p>
+          <div v-for="o in opcoes" :key="o.chave" class="card space-y-2 p-4" :data-opcao="o.chave">
+            <div class="flex items-center gap-3">
+              <div class="min-w-0 flex-1">
+                <p class="text-lg font-bold leading-tight text-ink-900">{{ o.nome }}</p>
+                <p class="text-ink-700">{{ reais(o.precoCents) }}<span v-if="!o.semLimite" class="text-sm text-ink-600"> · restam {{ o.disponivel }}</span></p>
+              </div>
+              <button type="button" class="btn-secundario h-14 w-14 text-2xl" :disabled="!carrinho[o.chave]" @click="mudarQtd(o, -1)">−</button>
+              <span class="w-8 text-center text-2xl font-bold">{{ carrinho[o.chave] ?? 0 }}</span>
+              <button type="button" class="btn-primario h-14 w-14 text-2xl" :disabled="!o.semLimite && (carrinho[o.chave] ?? 0) >= o.disponivel" @click="mudarQtd(o, 1)">+</button>
+            </div>
+            <select v-if="o.meia && carrinho[o.chave]" v-model="motivoDaMeia[o.chave]" class="campo">
+              <option value="" disabled>Motivo da meia-entrada</option>
+              <option v-for="m in catalogo.motivos" :key="m.id" :value="m.id">{{ m.nome }}</option>
+            </select>
+          </div>
+        </template>
+      </template>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
+        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="continuar-compra" :disabled="!escolhidos.length || meiaSemMotivo" @click="erro = ''; tela = 'comprador'">
+          {{ escolhidos.length ? `Continuar · ${reais(totalDaCompra)}` : 'Continuar' }}
+        </button>
+      </div>
+      <p v-if="meiaSemMotivo" class="text-center text-sm text-erro">Escolha o motivo da meia-entrada.</p>
+    </section>
+
+    <!-- COMPRAR INGRESSO: cliente e pagamento -->
+    <section v-else-if="tela === 'comprador'" class="space-y-4" data-parte="comprador">
+      <h1 class="titulo text-2xl font-bold">Dados do cliente</h1>
+      <div class="card space-y-3 p-5">
+        <label class="block"><span class="rotulo">CPF</span>
+          <input :value="cpf" class="campo text-lg" :class="cpfErrado ? 'border-erro' : ''" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
+        <p v-if="cpfErrado" class="text-sm font-bold text-erro">CPF inválido. Confira os números.</p>
+        <label class="block"><span class="rotulo">Data de nascimento</span>
+          <input :value="nascimento" class="campo text-lg" :class="dataErrada ? 'border-erro' : ''" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-campo="nascimento" @input="digitarNascimento"></label>
+        <p v-if="dataErrada" class="text-sm font-bold text-erro">Data inválida. Confira dia, mês e ano.</p>
+        <label class="block"><span class="rotulo">WhatsApp com DDD (recebe o ingresso)</span>
+          <input :value="telefone" class="campo text-lg" inputmode="tel" maxlength="15" placeholder="(77) 99999-0000" data-campo="telefone" @input="digitarFone"></label>
+        <label class="block"><span class="rotulo">Nome completo</span>
+          <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
+      </div>
+      <div class="card space-y-3 p-5">
+        <p class="rotulo">Pagamento · total {{ reais(totalDaCompra) }}</p>
+        <div class="grid grid-cols-2 gap-2">
+          <button v-for="f in FORMAS" :key="f[0]" type="button"
+                  class="min-h-[56px] text-lg" :class="forma === f[0] ? 'btn-primario' : 'btn-secundario'" :data-forma="f[0]" @click="forma = f[0]">{{ f[1] }}</button>
+        </div>
+        <template v-if="forma === 'dinheiro'">
+          <label class="block"><span class="rotulo">Recebido (opcional, para o troco)</span>
+            <input v-model="recebido" class="campo text-lg" inputmode="decimal" placeholder="0,00" data-campo="recebido"></label>
+          <p v-if="troco !== null" class="text-lg font-bold" :class="troco < 0 ? 'text-erro' : 'text-ok'">{{ troco < 0 ? `Faltam ${reais(-troco)}` : `Troco: ${reais(troco)}` }}</p>
+        </template>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
+        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">{{ enviando ? 'Vendendo…' : `Vender ${reais(totalDaCompra)}` }}</button>
+      </div>
+      <p v-if="faltaNaCompra.length" class="text-center text-sm text-ink-600">Falta: {{ faltaNaCompra.join(', ') }}.</p>
+    </section>
+
+    <!-- COMPRAR INGRESSO: vendido -->
+    <section v-else-if="tela === 'vendido' && venda" class="space-y-4" data-parte="vendido">
+      <div class="card p-8 text-center">
+        <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success-100 text-ok">
+          <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
+        </div>
+        <p class="titulo mt-3 text-2xl font-bold">{{ venda.ingressos?.length > 1 ? `${venda.ingressos.length} ingressos vendidos` : 'Ingresso vendido' }}</p>
+        <p class="mt-1 text-lg">{{ reais(venda.totalCents) }}</p>
+        <p v-if="venda.trocoCents" class="text-xl font-bold text-ok">Troco: {{ reais(venda.trocoCents) }}</p>
+        <p class="mt-1 text-sm text-ink-600">O link do ingresso vai para o WhatsApp {{ telefone }}.</p>
+      </div>
+      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="entregar-cartao-da-compra" :disabled="conferindo" @click="conferirDados">{{ conferindo ? 'Conferindo…' : 'Entregar cartão' }}</button>
+      <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? 'Imprimindo…' : 'Imprimir de novo' }}</button>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Sem cartão, voltar ao início</button>
     </section>
 
     <!-- VALIDAR INGRESSO -->
