@@ -357,15 +357,20 @@ function proximoCartao() {
           </select>
           <p v-else class="text-ink-600">{{ catalogo.evento.nome }}</p>
           <p v-if="!opcoes.length" class="card p-6 text-center text-ink-700">Nenhum lote ligado para a bilheteria neste evento. No painel, abra o evento → Lotes e ligue o lote com o canal Bilheteria.</p>
-          <div v-for="o in opcoes" :key="o.chave" class="card space-y-2 p-4" :data-opcao="o.chave">
-            <div class="flex items-center gap-3">
-              <div class="min-w-0 flex-1">
-                <p class="text-lg font-bold leading-tight text-ink-900">{{ o.nome }}</p>
-                <p class="text-ink-700">{{ reais(o.precoCents) }}<span v-if="o.siteCents !== null && o.siteCents !== o.precoCents" class="text-sm text-ink-600"> (no site {{ reais(o.siteCents) }})</span><span v-if="!o.semLimite" class="text-sm text-ink-600"> · restam {{ o.disponivel }}</span></p>
-              </div>
-              <button type="button" class="btn-secundario h-14 w-14 text-2xl" :disabled="!carrinho[o.chave]" @click="mudarQtd(o, -1)">−</button>
-              <span class="w-8 text-center text-2xl font-bold">{{ carrinho[o.chave] ?? 0 }}</span>
-              <button type="button" class="btn-primario h-14 w-14 text-2xl" :disabled="!o.semLimite && (carrinho[o.chave] ?? 0) >= o.disponivel" @click="mudarQtd(o, 1)">+</button>
+          <div v-for="o in opcoes" :key="o.chave" class="card space-y-3 p-4" :data-opcao="o.chave">
+            <div>
+              <p class="break-words text-lg font-bold leading-snug text-ink-900">{{ o.nome }}</p>
+              <p class="mt-1 text-2xl font-bold text-acao">{{ reais(o.precoCents) }}</p>
+              <p v-if="(o.siteCents !== null && o.siteCents !== o.precoCents) || !o.semLimite" class="text-sm text-ink-600">
+                <span v-if="o.siteCents !== null && o.siteCents !== o.precoCents">No site {{ reais(o.siteCents) }}</span>
+                <span v-if="o.siteCents !== null && o.siteCents !== o.precoCents && !o.semLimite"> · </span>
+                <span v-if="!o.semLimite">restam {{ o.disponivel }}</span>
+              </p>
+            </div>
+            <div class="flex items-center justify-between gap-3 rounded-card bg-ink-100 p-2">
+              <button type="button" class="btn-secundario h-14 w-20 text-3xl" :disabled="!carrinho[o.chave]" @click="mudarQtd(o, -1)">−</button>
+              <span class="flex-1 text-center text-3xl font-bold text-ink-900">{{ carrinho[o.chave] ?? 0 }}</span>
+              <button type="button" class="btn-primario h-14 w-20 text-3xl" :disabled="!o.semLimite && (carrinho[o.chave] ?? 0) >= o.disponivel" @click="mudarQtd(o, 1)">+</button>
             </div>
             <select v-if="o.meia && carrinho[o.chave]" v-model="motivoDaMeia[o.chave]" class="campo">
               <option value="" disabled>Motivo da meia-entrada</option>
