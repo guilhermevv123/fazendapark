@@ -160,7 +160,26 @@ async function conferirDados() {
   }
 }
 /* ---------------------------------------------------------------- comprar ingresso */
-interface Opcao { chave: string; lotId: string; tipoId: string | null; nome: string; precoCents: number; siteCents: number | null; meia: boolean; disponivel: number; semLimite: boolean }
+interface Opcao { chave: string; lotId: string; tipoId: string | null; grupo: string; nome: string; especie: 'inteira' | 'meia' | 'gratuito'; precoCents: number; siteCents: number | null; meia: boolean; disponivel: number; semLimite: boolean }
+/**
+ * Quem tem direito a cada espécie, dito na tela (regra do parque, a mesma do robô do WhatsApp:
+ * até 3 anos, autista e cadeirante não pagam; idoso e PCD pagam meia; a partir de 4 anos, inteira).
+ */
+const AJUDA: Record<Opcao['especie'], string> = {
+  inteira: 'A partir de 4 anos',
+  meia: 'Idoso ou pessoa com deficiência. Peça o documento.',
+  gratuito: 'Peça o documento (certidão, laudo ou carteira).',
+}
+/** as opções em blocos por lote, na ordem do catálogo */
+const grupos = computed(() => {
+  const g: { nome: string; opcoes: Opcao[] }[] = []
+  for (const o of opcoes.value) {
+    const ultimo = g[g.length - 1]
+    if (ultimo && ultimo.nome === o.grupo) ultimo.opcoes.push(o)
+    else g.push({ nome: o.grupo, opcoes: [o] })
+  }
+  return g
+})
 const catalogo = ref<{ eventos: { id: string; nome: string }[]; evento: { id: string; nome: string } | null; motivos: { id: string; nome: string }[] } | null>(null)
 const opcoes = ref<Opcao[]>([])
 const carrinho = ref<Record<string, number>>({})
@@ -191,10 +210,14 @@ async function carregarIngressos(eventoId?: string) {
     catalogo.value = r
     const lista: Opcao[] = []
     for (const l of r.lotes ?? []) {
-      const nomeDoLote = l.setor && l.setor !== l.nome ? `${l.setor} · ${l.nome}` : l.nome
-      lista.push({ chave: l.id, lotId: l.id, tipoId: null, nome: nomeDoLote, precoCents: l.balcaoCents, siteCents: l.siteCents ?? null, meia: false, disponivel: l.disponivel, semLimite: !!l.semLimite })
-      for (const t of l.tipos ?? []) {
-        lista.push({ chave: `${l.id}|${t.id}`, lotId: l.id, tipoId: t.id, nome: `${nomeDoLote} · ${t.nome}`, precoCents: t.balcaoCents, siteCents: t.siteCents ?? null, meia: t.especie === 'meia', disponivel: t.disponivel, semLimite: !!t.semLimite })
+      const tipos = l.tipos ?? []
+      // lote com tipos (Inteira / Meia / Gratuito) vende SÓ pelos tipos, como no site;
+      // sem tipo, o próprio lote é a opção (inteira)
+      if (!tipos.length) {
+        lista.push({ chave: l.id, lotId: l.id, tipoId: null, grupo: l.nome, nome: 'Inteira', especie: 'inteira', precoCents: l.balcaoCents, siteCents: l.siteCents ?? null, meia: false, disponivel: l.disponivel, semLimite: !!l.semLimite })
+      }
+      for (const t of tipos) {
+        lista.push({ chave: `${l.id}|${t.id}`, lotId: l.id, tipoId: t.id, grupo: l.nome, nome: t.nome, especie: t.especie ?? 'inteira', precoCents: t.balcaoCents, siteCents: t.siteCents ?? null, meia: t.especie === 'meia', disponivel: t.disponivel, semLimite: !!t.semLimite })
       }
     }
     opcoes.value = lista
@@ -227,6 +250,7 @@ function mudarQtd(o: Opcao, delta: number) {
 }
 const escolhidos = computed(() => opcoes.value.filter((o) => (carrinho.value[o.chave] ?? 0) > 0))
 const totalDaCompra = computed(() => escolhidos.value.reduce((s, o) => s + o.precoCents * (carrinho.value[o.chave] ?? 0), 0))
+const qtdNoCarrinho = computed(() => escolhidos.value.reduce((s, o) => s + (carrinho.value[o.chave] ?? 0), 0))
 const meiaSemMotivo = computed(() => escolhidos.value.some((o) => o.meia && !motivoDaMeia.value[o.chave]))
 const recebidoCents = computed(() => {
   const t = recebido.value.replace(/[^\d,]/g, '').replace(',', '.')
@@ -236,7 +260,8 @@ const recebidoCents = computed(() => {
 const troco = computed(() => (forma.value === 'dinheiro' && recebidoCents.value !== null ? recebidoCents.value - totalDaCompra.value : null))
 const faltaNaCompra = computed(() => {
   const f = [...falta.value]
-  if (!forma.value) f.push('forma de pagamento')
+  // só gratuito (R$ 0): não tem o que receber
+  if (!forma.value && totalDaCompra.value > 0) f.push('forma de pagamento')
   if (troco.value !== null && troco.value < 0) f.push('valor recebido maior que o total')
   return f
 })
@@ -257,13 +282,14 @@ async function vender() {
           quantidade: carrinho.value[o.chave],
           meia: o.meia ? { motivo: motivoDaMeia.value[o.chave] } : null,
         })),
-        forma: forma.value,
-        recebidoCents: forma.value === 'dinheiro' ? recebidoCents.value : null,
+        // R$ 0 (só gratuito) entra como dinheiro sem troco: o caixa não muda
+        forma: totalDaCompra.value > 0 ? forma.value : 'dinheiro',
+        recebidoCents: totalDaCompra.value > 0 && forma.value === 'dinheiro' ? recebidoCents.value : null,
         chave: chaveDaVenda.value,
         comprador: { nome: nome.value.trim(), documento: cpf.value, telefone: telefone.value },
       },
     })
-    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: o.nome, valorCents: o.precoCents * carrinho.value[o.chave]! })) }
+    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, valorCents: o.precoCents * carrinho.value[o.chave]! })) }
     bip('ok')
     tela.value = 'vendido'
     imprimirIngressos()
@@ -357,13 +383,18 @@ function proximoCartao() {
           </select>
           <p v-else class="text-ink-600">{{ catalogo.evento.nome }}</p>
           <p v-if="!opcoes.length" class="card p-6 text-center text-ink-700">Nenhum lote ligado para a bilheteria neste evento. No painel, abra o evento → Lotes e ligue o lote com o canal Bilheteria.</p>
-          <div v-for="o in opcoes" :key="o.chave" class="card space-y-3 p-4" :data-opcao="o.chave">
+          <template v-for="g in grupos" :key="g.nome">
+          <p class="titulo-bloco break-words pt-1 text-base font-bold uppercase tracking-wide text-ink-700" data-parte="lote">{{ g.nome }}</p>
+          <div v-for="o in g.opcoes" :key="o.chave" class="card space-y-3 p-4" :data-opcao="o.chave" :data-especie="o.especie">
             <div>
-              <p class="break-words text-lg font-bold leading-snug text-ink-900">{{ o.nome }}</p>
-              <p class="mt-1 text-2xl font-bold text-acao">{{ reais(o.precoCents) }}</p>
-              <p v-if="(o.siteCents !== null && o.siteCents !== o.precoCents) || !o.semLimite" class="text-sm text-ink-600">
-                <span v-if="o.siteCents !== null && o.siteCents !== o.precoCents">No site {{ reais(o.siteCents) }}</span>
-                <span v-if="o.siteCents !== null && o.siteCents !== o.precoCents && !o.semLimite"> · </span>
+              <div class="flex items-baseline justify-between gap-3">
+                <p class="min-w-0 break-words text-lg font-bold leading-snug text-ink-900">{{ o.nome }}</p>
+                <p class="shrink-0 whitespace-nowrap text-2xl font-bold" :class="o.precoCents === 0 ? 'text-ok' : 'text-acao'">{{ o.precoCents === 0 ? 'Grátis' : reais(o.precoCents) }}</p>
+              </div>
+              <p class="text-sm text-ink-700">{{ AJUDA[o.especie] }}</p>
+              <p v-if="(o.especie === 'inteira' && o.siteCents !== null && o.siteCents !== o.precoCents) || !o.semLimite" class="text-sm text-ink-600">
+                <span v-if="o.especie === 'inteira' && o.siteCents !== null && o.siteCents !== o.precoCents">No site {{ reais(o.siteCents) }}</span>
+                <span v-if="o.especie === 'inteira' && o.siteCents !== null && o.siteCents !== o.precoCents && !o.semLimite"> · </span>
                 <span v-if="!o.semLimite">restam {{ o.disponivel }}</span>
               </p>
             </div>
@@ -377,8 +408,21 @@ function proximoCartao() {
               <option v-for="m in catalogo.motivos" :key="m.id" :value="m.id">{{ m.nome }}</option>
             </select>
           </div>
+          </template>
         </template>
       </template>
+      <!-- o carrinho: o que já foi escolhido, antes de ir pros dados do cliente -->
+      <div v-if="escolhidos.length" class="card space-y-1 p-4" data-parte="carrinho">
+        <p class="rotulo">Carrinho</p>
+        <div v-for="o in escolhidos" :key="o.chave" class="flex items-baseline justify-between gap-3">
+          <p class="min-w-0 break-words text-ink-800"><b>{{ carrinho[o.chave] }}×</b> {{ o.nome }}</p>
+          <p class="shrink-0 whitespace-nowrap font-semibold">{{ reais(o.precoCents * (carrinho[o.chave] ?? 0)) }}</p>
+        </div>
+        <div class="mt-1 flex items-baseline justify-between border-t border-linha pt-2">
+          <p class="font-bold">Total · {{ qtdNoCarrinho }} {{ qtdNoCarrinho === 1 ? 'ingresso' : 'ingressos' }}</p>
+          <p class="text-xl font-bold">{{ reais(totalDaCompra) }}</p>
+        </div>
+      </div>
       <div class="grid grid-cols-2 gap-3">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="continuar-compra" :disabled="!escolhidos.length || meiaSemMotivo" @click="erro = ''; tela = 'comprador'">
@@ -404,7 +448,21 @@ function proximoCartao() {
         <label class="block"><span class="rotulo">Nome completo</span>
           <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
       </div>
-      <div class="card space-y-3 p-5">
+      <div class="card space-y-1 p-4" data-parte="carrinho-resumo">
+        <div class="flex items-center justify-between gap-3">
+          <p class="rotulo">Carrinho</p>
+          <button type="button" class="text-sm font-semibold text-acao underline" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Alterar</button>
+        </div>
+        <div v-for="o in escolhidos" :key="o.chave" class="flex items-baseline justify-between gap-3">
+          <p class="min-w-0 break-words text-ink-800"><b>{{ carrinho[o.chave] }}×</b> {{ o.nome }}<span v-if="o.meia && motivoDaMeia[o.chave]" class="text-sm text-ink-600"> ({{ catalogo?.motivos.find((m) => m.id === motivoDaMeia[o.chave])?.nome }})</span></p>
+          <p class="shrink-0 whitespace-nowrap font-semibold">{{ reais(o.precoCents * (carrinho[o.chave] ?? 0)) }}</p>
+        </div>
+        <p v-if="escolhidos.some((o) => o.especie !== 'inteira')" class="pt-1 text-sm font-bold text-alerta">Meia e grátis: confira o documento antes de vender.</p>
+      </div>
+      <div v-if="totalDaCompra === 0" class="card p-5 text-center" data-parte="sem-pagamento">
+        <p class="text-lg font-bold text-ok">Tudo grátis: não precisa cobrar.</p>
+      </div>
+      <div v-else class="card space-y-3 p-5">
         <p class="rotulo">Pagamento · total {{ reais(totalDaCompra) }}</p>
         <div class="grid grid-cols-2 gap-2">
           <button v-for="f in FORMAS" :key="f[0]" type="button"
@@ -418,7 +476,10 @@ function proximoCartao() {
       </div>
       <div class="grid grid-cols-2 gap-3">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
-        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">{{ enviando ? 'Vendendo…' : `Vender ${reais(totalDaCompra)}` }}</button>
+        <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">
+          <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : 'Vender' }}</span>
+          <span v-if="!enviando && totalDaCompra > 0" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
+        </button>
       </div>
       <p v-if="faltaNaCompra.length" class="text-center text-sm text-ink-600">Falta: {{ faltaNaCompra.join(', ') }}.</p>
     </section>
