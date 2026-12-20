@@ -868,11 +868,17 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                 </span>
                 <span v-if="i.maior18" class="absolute left-2 top-2 hidden rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha sm:block">+18</span>
               </button>
-              <!-- já no pedido: tira e põe sem sair do produto -->
-              <div v-if="qtdNoCarrinho(i.id)" class="absolute right-1 top-1 flex items-center gap-1 rounded-full bg-acao p-0.5 text-white shadow sm:right-2 sm:top-2">
-                <button type="button" class="flex h-8 w-8 items-center justify-center rounded-full text-lg font-bold hover:bg-acao-escuro" :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">−</button>
-                <span class="min-w-[1.25rem] text-center font-bold">{{ qtdNoCarrinho(i.id) }}</span>
-              </div>
+              <!--
+                já no pedido (20/12/2026, dono: "não estou conseguindo apertar direito nesse menos"): o "−"
+                de 32 px errado por pouco caía no card e PUNHA mais um. Agora a foto inteira vira o botão de
+                tirar (faixa de cima, do tamanho da foto); o nome e o preço embaixo continuam pondo.
+              -->
+              <button v-if="qtdNoCarrinho(i.id)" type="button" data-parte="tirar-um"
+                      class="absolute inset-x-0 top-0 flex h-16 touch-manipulation items-center justify-between rounded-t-card bg-acao/85 px-2 text-white transition active:bg-acao-escuro sm:h-28 sm:px-3"
+                      :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">
+                <span class="flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl font-bold leading-none text-acao shadow sm:h-14 sm:w-14 sm:text-4xl">−</span>
+                <span class="text-2xl font-bold tabular-nums sm:text-3xl">{{ qtdNoCarrinho(i.id) }}</span>
+              </button>
             </div>
           </div>
         </div>
