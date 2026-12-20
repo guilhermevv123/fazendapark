@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
                 WHERE l.org_id = $1 AND l.feito_em BETWEEN $2 AND $3`
   const DIA = `(l.feito_em AT TIME ZONE 'America/Bahia')`
 
-  const [geral, contas, formas, porItem, porCategoria, porLocal, porAtendente, porDia, porHora, porDiaSemana] = await Promise.all([
+  const [geral, contas, formas, porItem, porCategoria, porLocal, porAtendente, porDia, porHora, porDiaSemana, porLocalDia, pontosAtivos] = await Promise.all([
     q1<any>(`SELECT COALESCE(SUM(${VENDA}) FILTER (WHERE NOT i.cancelado), 0) AS vendido,
                     COALESCE(SUM(i.quantidade) FILTER (WHERE NOT i.cancelado), 0) AS itens,
                     COALESCE(SUM(GREATEST(i.preco_cents * i.quantidade - (SELECT COALESCE(SUM(s.preco_cents * s.quantidade), 0) FROM comanda_lancamento_itens s WHERE s.substitui_id = i.id), 0)) FILTER (WHERE i.cancelado), 0) AS cancelado,
@@ -60,6 +60,11 @@ export default defineEventHandler(async (event) => {
               ${ITENS} AND NOT i.cancelado GROUP BY 1 ORDER BY 1`, par),
     q<any>(`SELECT EXTRACT(ISODOW FROM ${DIA})::int AS dsem, SUM(${VENDA}) AS vendido
               ${ITENS} AND NOT i.cancelado GROUP BY 1 ORDER BY 1`, par),
+    // cada local, dia a dia (20/12/2026, dono: "quanto cada ponto faturou por data")
+    q<any>(`SELECT COALESCE(p.nome, 'Sem local') AS nome, to_char(${DIA}, 'YYYY-MM-DD') AS dia, SUM(${VENDA}) AS vendido
+              ${ITENS} AND NOT i.cancelado GROUP BY 1, 2 ORDER BY 2`, par),
+    // os locais ativos entram mesmo sem venda no período (R$ 0 também é informação)
+    q<any>(`SELECT nome FROM comanda_pontos WHERE org_id = $1 AND ativo ORDER BY ordem, nome`, [c.orgId]),
   ])
 
   const n = (v: unknown) => Number(v ?? 0)
@@ -93,7 +98,13 @@ export default defineEventHandler(async (event) => {
     porItem: porItem.map((i) => ({ nome: i.nome, categoria: i.categoria, quantidade: n(i.qtd), vendidoCents: n(i.vendido),
       precoMedioCents: n(i.preco_medio), contas: n(i.contas) })),
     porCategoria: porCategoria.map((k) => ({ nome: k.nome, quantidade: n(k.qtd), vendidoCents: n(k.vendido) })),
-    porLocal: porLocal.map((p) => ({ nome: p.nome, pedidos: n(p.pedidos), quantidade: n(p.qtd), vendidoCents: n(p.vendido), destaque: p.destaque })),
+    porLocal: [
+      ...porLocal.map((p) => ({ nome: p.nome, pedidos: n(p.pedidos), quantidade: n(p.qtd), vendidoCents: n(p.vendido), destaque: p.destaque,
+        mediaPorPedidoCents: n(p.pedidos) ? Math.round(n(p.vendido) / n(p.pedidos)) : 0 })),
+      ...pontosAtivos.filter((a) => !porLocal.some((p) => p.nome === a.nome))
+        .map((a) => ({ nome: a.nome, pedidos: 0, quantidade: 0, vendidoCents: 0, destaque: null, mediaPorPedidoCents: 0 })),
+    ],
+    porLocalDia: porLocalDia.map((r) => ({ nome: r.nome, dia: r.dia, vendidoCents: n(r.vendido) })),
     porAtendente: porAtendente.map((a) => ({ nome: a.nome, pedidos: n(a.pedidos), quantidade: n(a.qtd), vendidoCents: n(a.vendido), cancelados: n(a.cancelados) })),
     porDia: porDia.map((d) => ({ dia: d.dia, pedidos: n(d.pedidos), vendidoCents: n(d.vendido) })),
     porHora: porHora.map((h) => ({ hora: n(h.hora), pedidos: n(h.pedidos), vendidoCents: n(h.vendido) })),

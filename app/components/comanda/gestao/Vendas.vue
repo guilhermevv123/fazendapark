@@ -46,6 +46,37 @@ const itens = computed(() => {
   return [...l].sort((a: any, z: any) => ordem.value === 'nome' ? a.nome.localeCompare(z.nome) : z[ordem.value] - a[ordem.value])
 })
 
+/** tabela local × dia: só os dias com venda, os locais na ordem do que mais faturou */
+const SEMANA_CURTA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb']
+const localDia = computed(() => {
+  const linhas: { nome: string; dia: string; vendidoCents: number }[] = d.value?.porLocalDia ?? []
+  const mapa = new Map(linhas.map((r) => [`${r.nome}|${r.dia}`, r.vendidoCents]))
+  const locais = (d.value?.porLocal ?? []).filter((p: any) => p.vendidoCents > 0).map((p: any) => p.nome as string)
+  const dias = [...new Set(linhas.map((r) => r.dia))].sort()
+  const valor = (l: string, dia: string) => mapa.get(`${l}|${dia}`) ?? 0
+  return {
+    locais, dias, valor,
+    doDia: (dia: string) => locais.reduce((s: number, l: string) => s + valor(l, dia), 0),
+    doLocal: (l: string) => dias.reduce((s, dia) => s + valor(l, dia), 0),
+  }
+})
+function baixarLocalDia() {
+  const t = localDia.value
+  const real = (c: number) => (c / 100).toFixed(2).replace('.', ',')
+  const linhas = [['Dia', ...t.locais, 'Total do dia'],
+    ...t.dias.map((dia) => [dia.split('-').reverse().join('/'), ...t.locais.map((l) => real(t.valor(l, dia))), real(t.doDia(dia))]),
+    ['Total', ...t.locais.map((l) => real(t.doLocal(l))), real(d.value.vendidoCents)]]
+  salvarCsv(linhas, `vendas-por-local-${de.value}_${ate.value}.csv`)
+}
+function salvarCsv(linhas: (string | number)[][], nome: string) {
+  const csv = '\ufeff' + linhas.map((l) => l.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(';')).join('\n')
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  a.download = nome
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
 function baixar() {
   const linhas = [['Item', 'Categoria', 'Quantidade', 'Total (R$)', 'Preço médio (R$)', 'Contas'],
     ...itens.value.map((i: any) => [i.nome, i.categoria, i.quantidade, (i.vendidoCents / 100).toFixed(2).replace('.', ','),
@@ -102,7 +133,8 @@ function baixar() {
               <li v-for="p in d.porLocal" :key="p.nome">
                 <div class="flex justify-between text-sm"><b>{{ p.nome }}</b><span class="tabular-nums"><b>{{ reais(p.vendidoCents) }}</b> · {{ pct(p.vendidoCents, d.vendidoCents) }}</span></div>
                 <div class="mt-1 h-2 rounded-full bg-ink-100"><div class="h-2 rounded-full bg-acao" :style="{ width: `${(p.vendidoCents / maior(d.porLocal)) * 100}%` }" /></div>
-                <p class="mt-0.5 text-xs text-ink-600">{{ p.pedidos }} pedidos · {{ p.quantidade }} itens · mais pedido: {{ p.destaque }}</p>
+                <p v-if="p.pedidos" class="mt-0.5 text-xs text-ink-600">{{ p.pedidos }} pedidos · {{ p.quantidade }} itens · {{ reais(p.mediaPorPedidoCents) }} por pedido · mais pedido: {{ p.destaque }}</p>
+                <p v-else class="mt-0.5 text-xs text-ink-600">Não vendeu neste período</p>
               </li>
             </ul>
           </div>
@@ -116,6 +148,39 @@ function baixar() {
                 <p class="mt-0.5 text-xs text-ink-600">{{ k.quantidade }} itens</p>
               </li>
             </ul>
+          </div>
+        </div>
+
+        <!-- cada local, dia a dia (20/12/2026) -->
+        <div v-if="d.dias > 1 && localDia.locais.length" class="card p-5" data-parte="local-por-dia">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="titulo-bloco">Quanto cada local faturou, dia a dia</p>
+            <button type="button" class="btn-secundario" @click="baixarLocalDia">Baixar planilha</button>
+          </div>
+          <div class="mt-3 overflow-x-auto">
+            <table class="w-full min-w-max text-sm">
+              <thead>
+                <tr class="border-b border-linha text-left text-xs text-ink-600">
+                  <th class="py-2 pr-3">Dia</th>
+                  <th v-for="l in localDia.locais" :key="l" class="py-2 pr-3 text-right">{{ l }}</th>
+                  <th class="py-2 text-right">Total do dia</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-linha">
+                <tr v-for="dia in localDia.dias" :key="dia">
+                  <td class="py-1.5 pr-3">{{ diaBR(dia) }} <span class="text-xs text-ink-600">{{ SEMANA_CURTA[new Date(`${dia}T12:00:00`).getDay()] }}</span></td>
+                  <td v-for="l in localDia.locais" :key="l" class="py-1.5 pr-3 text-right tabular-nums" :class="localDia.valor(l, dia) ? '' : 'text-ink-400'">{{ localDia.valor(l, dia) ? reais(localDia.valor(l, dia)) : '—' }}</td>
+                  <td class="py-1.5 text-right font-bold tabular-nums">{{ reais(localDia.doDia(dia)) }}</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="border-t-2 border-ink-300 font-bold">
+                  <td class="py-2 pr-3">Total</td>
+                  <td v-for="l in localDia.locais" :key="l" class="py-2 pr-3 text-right tabular-nums">{{ reais(localDia.doLocal(l)) }}</td>
+                  <td class="py-2 text-right tabular-nums">{{ reais(d.vendidoCents) }}</td>
+                </tr>
+              </tfoot>
+            </table>
           </div>
         </div>
 

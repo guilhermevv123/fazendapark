@@ -3,7 +3,7 @@
  * ver, mudar a função e desligar. As que ainda esperam pareamento não aparecem: elas não são de
  * ninguém até o gerente digitar o código delas.
  */
-import { exigirNivel, presencaDaMaquininha } from '../../../utils/comandas'
+import { exigirNivel, intervaloDoDia, presencaDaMaquininha } from '../../../utils/comandas'
 import { q } from '../../../utils/db'
 
 export default defineEventHandler(async (event) => {
@@ -20,6 +20,18 @@ export default defineEventHandler(async (event) => {
       WHERE m.org_id = $1
       ORDER BY (m.desativada_em IS NULL) DESC, m.nome`, [c.orgId])
   const pontos = new Map((await q<any>(`SELECT id, nome, ativo FROM comanda_pontos WHERE org_id = $1`, [c.orgId])).map((p) => [p.id, p]))
+  // o que cada maquininha vendeu e recebeu hoje (20/12/2026, dono: "métrica de tudo")
+  const hoje = intervaloDoDia()
+  const [vendas, recebidos] = await Promise.all([
+    q<any>(`SELECT l.aparelho, COUNT(DISTINCT l.id) AS pedidos,
+                   COALESCE(SUM(i.preco_cents * i.quantidade - i.desconto_cents) FILTER (WHERE NOT i.cancelado), 0) AS vendido
+              FROM comanda_lancamentos l JOIN comanda_lancamento_itens i ON i.lancamento_id = l.id
+             WHERE l.org_id = $1 AND l.feito_em BETWEEN $2 AND $3 AND l.aparelho IS NOT NULL GROUP BY l.aparelho`, [c.orgId, hoje.inicio, hoje.fim]),
+    q<any>(`SELECT aparelho, COALESCE(SUM(valor_cents), 0) AS recebido FROM comanda_pagamentos
+             WHERE org_id = $1 AND NOT anulado AND feito_em BETWEEN $2 AND $3 AND aparelho IS NOT NULL GROUP BY aparelho`, [c.orgId, hoje.inicio, hoje.fim]),
+  ])
+  const vendaDe = new Map(vendas.map((v) => [v.aparelho, v]))
+  const recebidoDe = new Map(recebidos.map((r) => [r.aparelho, Number(r.recebido ?? 0)]))
   return {
     maquininhas: linhas.map((m) => {
       const pr = presencaDaMaquininha(m.id)
@@ -41,6 +53,9 @@ export default defineEventHandler(async (event) => {
       localAtivo: ponto ? !!ponto.ativo : null,
       versaoTelas: pr?.telas || null,
       versaoApk: pr?.apk || null,
+      pedidosHoje: Number(vendaDe.get(m.aparelho)?.pedidos ?? 0),
+      vendidoHojeCents: Number(vendaDe.get(m.aparelho)?.vendido ?? 0),
+      recebidoHojeCents: recebidoDe.get(m.aparelho) ?? 0,
       }
     }),
   }
