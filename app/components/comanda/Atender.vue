@@ -270,7 +270,10 @@ const larguraDaCategoria = computed(() => {
 const categoriasDoLocal = computed(() => {
   const todas = estado.value?.categorias ?? []
   const so = pontoAtual.value?.categorias
-  return so ? todas.filter((c) => so.includes(c.id)) : todas
+  // categoria sem nenhum produto à venda aqui não vira botão: um "Cervejas" vazio só confunde (20/12/2026)
+  const comProduto = new Set((estado.value?.itens ?? [])
+    .filter((i) => !(noAppDoTablet.value && i.porPeso)).map((i) => i.categoriaId))
+  return (so ? todas.filter((c) => so.includes(c.id)) : todas).filter((c) => comProduto.has(c.id))
 })
 /** tela de 640 px ou mais (o `sm:` do Tailwind): só o tamanho do ícone reserva muda */
 const telaLarga = ref(false)
