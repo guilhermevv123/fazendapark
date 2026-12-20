@@ -102,13 +102,235 @@ ${linhas || '<tr><td colspan="3">Nenhum item</td></tr>'}</table>
 </body></html>`
 }
 
-/** manda pra impressora; o Android abre a janelinha de impressão e o atendente toca em Imprimir */
+/* ---------- impressão direta (APK 1.20): a via vira imagem e vai em ESC/POS pela InnerPrinter ---------- */
+
+/** largura da cabeça térmica da bobina de 58 mm (203 dpi): 384 pontos = 48 bytes por linha */
+const LARGURA = 384
+const MARGEM = 12
+
+function carregarImagem(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((ok) => {
+    const img = new Image()
+    img.onload = () => ok(img)
+    img.onerror = () => ok(null)
+    img.src = src
+  })
+}
+
+/** quebra o texto em linhas que cabem em `largura` (palavra grande demais é cortada por letra) */
+function quebrar(ctx: CanvasRenderingContext2D, texto: string, largura: number): string[] {
+  const linhas: string[] = []
+  let atual = ''
+  for (const palavra of String(texto ?? '').split(/\s+/).filter(Boolean)) {
+    const tentativa = atual ? `${atual} ${palavra}` : palavra
+    if (ctx.measureText(tentativa).width <= largura) { atual = tentativa; continue }
+    if (atual) linhas.push(atual)
+    atual = palavra
+    while (ctx.measureText(atual).width > largura && atual.length > 1) {
+      let n = atual.length - 1
+      while (n > 1 && ctx.measureText(atual.slice(0, n)).width > largura) n--
+      linhas.push(atual.slice(0, n))
+      atual = atual.slice(n)
+    }
+  }
+  if (atual) linhas.push(atual)
+  return linhas.length ? linhas : ['']
+}
+
+/**
+ * Desenha a via (mesmo conteúdo do htmlDaVia) num canvas de 384 px de largura, só preto e
+ * branco: logo, título entre linhas duplas, dados, itens, total grande e rodapé.
+ */
+export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
+  const rascunho = document.createElement('canvas')
+  rascunho.width = LARGURA
+  rascunho.height = 900 + v.linhas.length * 140 + (v.extras?.length ?? 0) * 40
+  const ctx = rascunho.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, rascunho.width, rascunho.height)
+  ctx.fillStyle = '#000'
+  ctx.strokeStyle = '#000'
+  ctx.textBaseline = 'top'
+  const fam = 'Roboto, Arial, Helvetica, sans-serif'
+  const fonte = (px: number, peso = 600) => { ctx.font = `${peso} ${px}px ${fam}` }
+  const util = LARGURA - MARGEM * 2
+  const dir = LARGURA - MARGEM
+  let y = 6
+
+  const centro = (t: string, px: number, peso = 600) => {
+    fonte(px, peso)
+    for (const l of quebrar(ctx, t, util)) {
+      ctx.textAlign = 'center'
+      ctx.fillText(l, LARGURA / 2, y)
+      y += Math.round(px * 1.25)
+    }
+    ctx.textAlign = 'left'
+  }
+  const linhaCheia = (esp: number) => { ctx.fillRect(MARGEM, y, util, esp); y += esp }
+  const tracejada = () => {
+    for (let x = MARGEM; x < dir; x += 12) ctx.fillRect(x, y, 7, 2)
+    y += 2
+  }
+  const pontilhada = () => {
+    for (let x = MARGEM; x < dir; x += 6) ctx.fillRect(x, y, 2, 2)
+    y += 2
+  }
+  const esqDir = (esq: string, direita: string, px: number, pesoEsq = 600, pesoDir = 700) => {
+    fonte(px, pesoDir)
+    const lDir = ctx.measureText(direita).width
+    ctx.textAlign = 'right'
+    ctx.fillText(direita, dir, y)
+    ctx.textAlign = 'left'
+    fonte(px, pesoEsq)
+    const linhas = quebrar(ctx, esq, util - lDir - 12)
+    for (const l of linhas) { ctx.fillText(l, MARGEM, y); y += Math.round(px * 1.25) }
+  }
+
+  // logo (já é 1 bit, 360 px de largura)
+  const logo = await carregarImagem(LOGO_VIA)
+  if (logo) {
+    const w = 300
+    const h = Math.round(logo.height * (w / logo.width))
+    ctx.drawImage(logo, (LARGURA - w) / 2, y, w, h)
+    y += h + 4
+  }
+  centro('conquistapark.com.br', 18, 500)
+  y += 8
+
+  // título entre linhas duplas
+  linhaCheia(3); y += 3; linhaCheia(2); y += 8
+  centro(String(v.titulo).toUpperCase(), 26, 800)
+  y += 2
+  linhaCheia(2); y += 3; linhaCheia(3); y += 12
+
+  // dados
+  const dado = (rotulo: string, valor: string) => {
+    fonte(22, 800)
+    ctx.fillText(rotulo, MARGEM, y)
+    fonte(22, 500)
+    const linhas = quebrar(ctx, valor, util - 96)
+    for (const l of linhas) { ctx.fillText(l, MARGEM + 96, y); y += 28 }
+  }
+  if (v.conta) dado('Conta', `nº ${v.conta}`)
+  if (v.cliente) dado('Cliente', String(v.cliente))
+  dado('Data', agora(v.quando))
+  y += 8; tracejada(); y += 12
+
+  // itens
+  fonte(18, 800)
+  ctx.fillText('QTD', MARGEM, y)
+  ctx.fillText('PRODUTO', MARGEM + 52, y)
+  ctx.textAlign = 'right'; ctx.fillText('VALOR', dir, y); ctx.textAlign = 'left'
+  y += 24; linhaCheia(2); y += 8
+  if (!v.linhas.length) { fonte(22, 500); ctx.fillText('Nenhum item', MARGEM, y); y += 30 }
+  v.linhas.forEach((l, i) => {
+    fonte(22, 800)
+    ctx.fillText(`${l.qtd}x`, MARGEM, y)
+    const valor = reais(l.valorCents)
+    ctx.textAlign = 'right'; ctx.fillText(valor, dir, y); ctx.textAlign = 'left'
+    const lValor = ctx.measureText(valor).width
+    fonte(22, 600)
+    const nomes = quebrar(ctx, l.nome, util - 52 - lValor - 10)
+    for (const n of nomes) { ctx.fillText(n, MARGEM + 52, y); y += 28 }
+    if (l.qtd > 1 && l.valorCents) {
+      fonte(18, 500)
+      ctx.fillText(`${reais(Math.round(l.valorCents / l.qtd))} cada`, MARGEM + 52, y)
+      y += 24
+    }
+    y += 4
+    if (i < v.linhas.length - 1) { pontilhada(); y += 8 }
+  })
+  y += 6; tracejada(); y += 12
+
+  // resumo
+  const qtdItens = v.linhas.reduce((s, l) => s + (Number(l.qtd) || 0), 0)
+  esqDir('Itens', String(qtdItens), 22, 600, 700)
+  for (const e of v.extras ?? []) esqDir(e.rotulo, e.valorCents < 0 ? `- ${reais(-e.valorCents)}` : reais(e.valorCents), 22, 600, 700)
+  y += 10
+
+  // total
+  linhaCheia(3); y += 3; linhaCheia(2); y += 10
+  centro(String(v.totalRotulo ?? 'Total').toUpperCase(), 20, 800)
+  y += 2
+  centro(reais(v.totalCents), 52, 800)
+  y += 4
+  linhaCheia(2); y += 3; linhaCheia(3); y += 16
+
+  // rodapé
+  centro(v.rodape ?? 'Obrigado pela visita!', 24, 800)
+  centro('Volte sempre ao Conquista Park', 20, 500)
+  y += 6
+  centro('Via do cliente - não é documento fiscal', 16, 500)
+  y += 10
+
+  const final = document.createElement('canvas')
+  final.width = LARGURA
+  final.height = Math.ceil(y / 8) * 8
+  const fctx = final.getContext('2d')!
+  fctx.fillStyle = '#fff'
+  fctx.fillRect(0, 0, final.width, final.height)
+  fctx.drawImage(rascunho, 0, 0)
+  return final
+}
+
+/** canvas → ESC/POS: inicia, centraliza, imagem em faixas (GS v 0) e avança o papel pra destacar */
+export function escposDaImagem(canvas: HTMLCanvasElement): Uint8Array {
+  const { width: w, height: h } = canvas
+  const px = canvas.getContext('2d')!.getImageData(0, 0, w, h).data
+  const bytesLinha = Math.ceil(w / 8)
+  const partes: number[] = [0x1b, 0x40, 0x1b, 0x61, 0x01]
+  const FAIXA = 96
+  for (let y0 = 0; y0 < h; y0 += FAIXA) {
+    const alt = Math.min(FAIXA, h - y0)
+    partes.push(0x1d, 0x76, 0x30, 0x00, bytesLinha & 0xff, bytesLinha >> 8, alt & 0xff, alt >> 8)
+    for (let y = y0; y < y0 + alt; y++) {
+      for (let b = 0; b < bytesLinha; b++) {
+        let byte = 0
+        for (let bit = 0; bit < 8; bit++) {
+          const x = b * 8 + bit
+          if (x >= w) continue
+          const i = (y * w + x) * 4
+          const lum = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!
+          if (px[i + 3]! > 0 && lum < 170) byte |= 0x80 >> bit
+        }
+        partes.push(byte)
+      }
+    }
+  }
+  partes.push(0x1b, 0x64, 0x05) // avança 5 linhas: a via sai inteira da serrilha
+  return Uint8Array.from(partes)
+}
+
+function paraBase64(bytes: Uint8Array): string {
+  let s = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+
+const naoImplementado = (msg: string) => /not implemented|não implementado|UNIMPLEMENTED/i.test(msg)
+
+/**
+ * Imprime a via. APK 1.20+: direto na impressora interna (sem janela). Se o APK for antigo, ou a
+ * impressora Bluetooth não responder, cai na janelinha de impressão do Android (APK 1.19); o motivo
+ * fica guardado em localStorage `impressora:erro` pra diagnóstico.
+ */
 export async function imprimirVia(v: Via): Promise<void> {
   // os erros levam `statusMessage`: o mensagemDoErro das telas mostra o motivo real, não o genérico
   const falha = (msg: string) => Object.assign(new Error(msg), { statusMessage: msg })
   let p: any = null
   try { p = plugin() } catch (e: any) { throw falha(`Impressora indisponível: ${e?.message ?? e}`) }
   if (!p) throw falha('Esta maquininha ainda não imprime: instale o app novo em conquistapark.com.br/app e tente de novo.')
+  try {
+    const dados = paraBase64(escposDaImagem(await desenharVia(v)))
+    await p.enviar({ dados })
+    try { localStorage.removeItem('impressora:erro') } catch { /* sem armazenamento */ }
+    return
+  } catch (e: any) {
+    const msg = String(e?.message ?? e ?? '')
+    if (!naoImplementado(msg)) {
+      try { localStorage.setItem('impressora:erro', `${new Date().toISOString()} ${msg}`) } catch { /* sem armazenamento */ }
+    }
+  }
   try {
     await p.imprimir({ html: htmlDaVia(v), titulo: `${v.titulo}${v.conta ? ` - conta ${v.conta}` : ''}` })
   } catch (e: any) {
