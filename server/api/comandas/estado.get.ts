@@ -33,7 +33,7 @@ export default defineEventHandler(async (event) => {
     pontos: c.pontos?.length ? pontos.filter((p) => c.pontos!.includes(p.id)) : pontos,
     categorias,
     itens: itens.map((i) => ({ id: i.id, categoriaId: i.categoria_id, nome: i.nome, icone: i.icone, foto: i.foto, precoCents: Number(i.preco_cents),
-      maior18: i.maior_18, esgotado: i.esgotado, porPeso: i.por_peso, taraGramas: Number(i.tara_gramas ?? 0) })),
+      maior18: i.maior_18, esgotado: false, porPeso: i.por_peso, taraGramas: Number(i.tara_gramas ?? 0) })),
     contas: contas.map((r) => ({ id: r.id, numero: Number(r.numero), nome: r.nome, responsavelNome: r.responsavel_nome,
       limiteCents: Number(r.limite_cents), menorDeIdade: r.menor_de_idade, totalCents: Number(r.total_cents),
       pulseira: r.pulseira })),

@@ -31,14 +31,14 @@ onMounted(async () => {
 
 const categoria = ref('')
 const busca = ref('')
-const mostrar = ref<'ativos' | 'balanca' | 'esgotados' | 'desativados'>('ativos')
+const mostrar = ref<'ativos' | 'balanca' | 'desativados'>('ativos')
 const catDe = (id: string) => d.value?.categorias.find((c: any) => c.id === id)
 const produtos = computed(() => {
   const b = busca.value.trim().toLowerCase()
   return (d.value?.itens ?? []).filter((i: any) =>
     (!categoria.value || i.categoriaId === categoria.value)
     && (!b || i.nome.toLowerCase().includes(b))
-    && (mostrar.value === 'desativados' ? !i.ativo : i.ativo && (mostrar.value !== 'esgotados' || i.esgotado) && (mostrar.value !== 'balanca' || i.porPeso)))
+    && (mostrar.value === 'desativados' ? !i.ativo : i.ativo &&(mostrar.value !== 'balanca' || i.porPeso)))
 })
 const contar = (catId: string) => (d.value?.itens ?? []).filter((i: any) => i.ativo && i.categoriaId === catId).length
 const locaisDa = (catId: string) => (d.value?.pontos ?? []).filter((p: any) => p.ativo && (!p.categorias || p.categorias.includes(catId))).map((p: any) => p.nome)
@@ -50,7 +50,7 @@ function novoProduto(porPeso = mostrar.value === 'balanca') {
   erroForm.value = ''
   editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, porPeso, taraGramas: 0, esgotado: false, ativo: true }
 }
-function editarProduto(i: any) { erroForm.value = ''; confirmando.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', foto: i.foto ?? null } }
+function editarProduto(i: any) { erroForm.value = ''; confirmando.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', esgotado: false, foto: i.foto ?? null } }
 
 /* ---- foto do produto (057): null = automática pelo nome, 'nenhuma' = só ícone, ou a enviada */
 const enviandoFoto = ref(false)
@@ -111,9 +111,9 @@ async function salvar() {
     await carregar()
   } catch (e) { erroForm.value = mensagemDoErro(e) }
 }
-async function alternar(i: any, campo: 'esgotado' | 'ativo') {
+async function alternar(i: any, campo: 'ativo') {
   try {
-    await chamar('/api/comandas/cardapio', { method: 'POST', body: { tipo: 'item', ...i, [campo]: !i[campo] } })
+    await chamar('/api/comandas/cardapio', { method: 'POST', body: { tipo: 'item', ...i, esgotado: false, [campo]: !i[campo] } })
     await carregar()
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
@@ -210,8 +210,8 @@ async function usarPadrao() {
         <div class="flex flex-wrap gap-2">
           <input v-model="busca" class="campo w-full sm:max-w-xs" placeholder="Buscar produto" type="search">
           <div class="flex gap-1">
-            <button v-for="m in (['ativos', 'balanca', 'esgotados', 'desativados'] as const)" :key="m" type="button" class="chip" :class="mostrar === m ? 'chip-ativo' : ''" :data-acao="`mostrar-${m}`" @click="mostrar = m">
-              {{ { ativos: 'À venda', balanca: 'Balança (ao quilo)', esgotados: 'Esgotados', desativados: 'Desativados' }[m] }}
+            <button v-for="m in (['ativos', 'balanca', 'desativados'] as const)" :key="m" type="button" class="chip" :class="mostrar === m ? 'chip-ativo' : ''" :data-acao="`mostrar-${m}`" @click="mostrar = m">
+              {{ { ativos: 'À venda', balanca: 'Balança (ao quilo)', desativados: 'Desativados' }[m] }}
             </button>
           </div>
         </div>
@@ -231,11 +231,10 @@ async function usarPadrao() {
               <div class="mt-1 flex flex-wrap gap-1">
                 <span v-if="i.maior18" class="selo-neutro">+18</span>
                 <span v-if="i.porPeso" class="selo-neutro">ao peso{{ i.taraGramas ? ` · prato ${i.taraGramas} g` : ' · sem prato' }}</span>
-                <span v-if="i.esgotado" class="selo-erro">esgotado</span>
               </div>
               <div class="mt-2 flex gap-1.5">
                 <button type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="editarProduto(i)">Editar</button>
-                <button v-if="i.ativo" type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="alternar(i, 'esgotado')">{{ i.esgotado ? 'Voltou' : 'Esgotou' }}</button>
+                <button v-if="i.ativo" type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="alternar(i, 'ativo')">Desligar</button>
                 <button v-else type="button" class="btn-secundario min-h-[40px] px-4 py-2 text-sm sm:min-h-0 sm:px-3 sm:py-1.5 sm:text-xs" @click="alternar(i, 'ativo')">Reativar</button>
               </div>
             </div>
@@ -327,7 +326,6 @@ async function usarPadrao() {
         </div>
         <template v-if="editando.tipo === 'item'">
           <label class="flex items-center gap-2"><input v-model="editando.maior18" type="checkbox" class="h-5 w-5"> Bebida alcoólica (só para maior de 18)</label>
-          <label class="flex items-center gap-2"><input v-model="editando.esgotado" type="checkbox" class="h-5 w-5"> Esgotado agora</label>
         </template>
         <label class="flex items-center gap-2"><input v-model="editando.ativo" type="checkbox" class="h-5 w-5"> {{ editando.tipo === 'item' ? 'À venda (aparece nos tablets)' : 'Ativa (aparece nos tablets)' }}</label>
         <p v-if="erroForm" class="faixa-erro">{{ erroForm }}</p>

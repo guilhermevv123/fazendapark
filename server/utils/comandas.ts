@@ -591,10 +591,11 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       }
 
       const avisos: string[] = []
-      const indisponivel = cardapio.filter((r: any) => !r.ativo || r.esgotado)
-      if (indisponivel.length && dizSemInternet) paraConferir.push(`${indisponivel.map((r: any) => r.nome).join(', ')} estava esgotado`)
+      // "esgotado" saiu do sistema (20/12, dono: "não precisa colocar isso de esgotado"): só o produto desligado barra
+      const indisponivel = cardapio.filter((r: any) => !r.ativo)
+      if (indisponivel.length && dizSemInternet) paraConferir.push(`${indisponivel.map((r: any) => r.nome).join(', ')} estava desligado`)
       else if (indisponivel.length) {
-        return falha('esgotado', `${indisponivel.map((r: any) => r.nome).join(', ')} está esgotado ou fora do cardápio.`)
+        return falha('esgotado', `${indisponivel.map((r: any) => r.nome).join(', ')} saiu do cardápio.`)
       }
       if (conta.menor_de_idade && cardapio.some((r: any) => r.maior_18)) {
         const nomes = cardapio.filter((r: any) => r.maior_18).map((r: any) => r.nome).join(', ')

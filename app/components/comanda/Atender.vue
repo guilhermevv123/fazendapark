@@ -314,7 +314,6 @@ const totalCarrinho = computed(() => carrinho.value.reduce((s, i) => s + i.preco
 const qtdCarrinho = computed(() => carrinho.value.reduce((s, i) => s + i.quantidade, 0))
 
 function por(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado: boolean; porPeso?: boolean }) {
-  if (item.esgotado) return
   if (item.porPeso) { abrirPeso(item); return }
   const l = carrinho.value.find((c) => c.itemId === item.id && !c.pesoGramas)
   if (l) l.quantidade++
@@ -347,7 +346,6 @@ const pesoEmKg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
 const kgSoNumero = (g: number) => (g / 1000).toFixed(3).replace('.', ',')
 const valorDoPeso = computed(() => pesando.value ? Math.round((pesando.value.precoCents * pesoGramas.value) / 1000) : 0)
 function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado?: boolean; taraGramas?: number }) {
-  if (item.esgotado) return
   if (soBalanca.value && semLocal()) return
   pesando.value = item
   pesoDigitado.value = ''
@@ -784,12 +782,12 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <p v-if="erro" class="faixa-erro">{{ erro }}</p>
       <ul v-if="itensPorPeso.length" class="card divide-y divide-linha overflow-hidden">
         <li v-for="i in itensPorPeso" :key="i.id">
-          <button type="button" :disabled="i.esgotado" data-acao="pesar"
+          <button type="button" data-acao="pesar"
                   class="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition active:bg-acao-claro disabled:opacity-40"
                   @click="abrirPeso(i)">
             <span class="min-w-0 flex-1">
               <span class="block break-words text-lg font-bold leading-tight text-ink-900 line-clamp-2">{{ i.nome }}</span>
-              <span class="block text-sm text-ink-600">{{ i.esgotado ? 'Esgotado' : `${reais(i.precoCents)} o kg${i.taraGramas ? ` · prato ${i.taraGramas} g` : ''}` }}</span>
+              <span class="block text-sm text-ink-600">{{ `${reais(i.precoCents)} o kg${i.taraGramas ? ` · prato ${i.taraGramas} g` : ''}` }}</span>
             </span>
             <svg viewBox="0 0 24 24" class="h-6 w-6 shrink-0 text-ink-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
           </button>
@@ -842,7 +840,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <!-- celular: 3 por linha, lado a lado (foto em cima, nome e preço embaixo) -->
           <div class="grid grid-cols-3 gap-2 sm:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] sm:gap-3">
             <div v-for="i in g.itens" :key="i.id" class="relative">
-              <button type="button" :disabled="i.esgotado" data-parte="produto"
+              <button type="button" data-parte="produto"
                       class="flex h-full w-full flex-col items-stretch overflow-hidden rounded-card border bg-white text-left shadow-sm transition-transform active:scale-[0.97] disabled:opacity-40"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
                 <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="hidden h-28 w-full bg-gradient-to-b from-ink-50 to-white sm:flex" />
@@ -852,10 +850,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                   <span class="line-clamp-2 min-h-[2.1rem] text-[13px] font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem] sm:text-base">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">
                     <span class="titulo min-w-0 font-bold text-acao sm:text-lg" :class="tamanhoDoPreco(i.precoCents)"><span class="valor-inteiro">{{ reais(i.precoCents) }}</span><span v-if="i.porPeso" class="text-xs font-semibold"> o kg</span></span>
-                    <span v-if="i.esgotado" class="selo-erro">esgotado</span>
                   </span>
                 </span>
-                <span v-if="i.maior18 && !i.esgotado" class="absolute left-2 top-2 hidden rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha sm:block">+18</span>
+                <span v-if="i.maior18" class="absolute left-2 top-2 hidden rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink-700 shadow-sm ring-1 ring-linha sm:block">+18</span>
               </button>
               <!-- já no pedido: tira e põe sem sair do produto -->
               <div v-if="qtdNoCarrinho(i.id)" class="absolute right-1 top-1 flex items-center gap-1 rounded-full bg-acao p-0.5 text-white shadow sm:right-2 sm:top-2">
