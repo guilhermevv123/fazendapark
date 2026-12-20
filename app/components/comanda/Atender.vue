@@ -150,12 +150,6 @@ async function aoLer(uid: string) {
 }
 useLeitorDePulseira(aoLer)
 let pulseiraNaFila: { uid: string; em: number } | null = null
-watch(() => enviando.value || carregando.value, (ocupada) => {
-  if (ocupada || !pulseiraNaFila) return
-  const p = pulseiraNaFila
-  pulseiraNaFila = null
-  if (Date.now() - p.em < 5000) aoLer(p.uid)
-})
 
 /** pedido primeiro, pelo caminho completo: consulta a pulseira e, se tiver conta, lança nela */
 async function lerELancar(uid: string) {
@@ -593,6 +587,13 @@ const cancelando = ref(false)
 const cancelado = ref<Feito | null>(null)
 const feito = ref<Feito | null>(null)
 const enviando = ref(false)
+// leitura que chegou com a tela ocupada roda quando liberar (fica aqui: precisa de `enviando` já criado)
+watch(() => enviando.value || carregando.value, (ocupada) => {
+  if (ocupada || !pulseiraNaFila) return
+  const p = pulseiraNaFila
+  pulseiraNaFila = null
+  if (Date.now() - p.em < 5000) aoLer(p.uid)
+})
 /* Balança: depois de lançar, volta sozinha pra lista (pausa se o atendente for cancelar) */
 let voltaDaBalanca: ReturnType<typeof setTimeout> | undefined
 const SEGUNDOS_VOLTA_BALANCA = 5
