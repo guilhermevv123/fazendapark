@@ -18,6 +18,51 @@ export interface CpfConferido {
   cliente: { id: string; email: string } | null
 }
 
+/** Ingresso já comprado (site ou maquininha) por este CPF, do evento que está acontecendo. */
+export interface IngressoDoCpf {
+  id: string
+  codigo: string
+  orderId: string | null
+  customerId: string | null
+  evento: string
+  /** quantos ingressos deste CPF, no evento de agora, ainda sem conta aberta (este incluso) */
+  livres: number
+}
+
+/*
+ * Entregar cartão (20/12/2026, pedido do dono: "se o CPF já tem ingresso comprado do evento que
+ * está ativo lá no site, a gente já vincula"). O CPF pode estar no ingresso (titular) ou no
+ * cadastro de quem comprou. Só pedido pago; ingresso cancelado/transferido não entra. Ingresso já
+ * ligado a uma conta ABERTA fica de fora: com 3 ingressos no mesmo CPF, cada cartão pega um.
+ * "Evento ativo" = status ativo e acontecendo de ontem a amanhã (o evento sem data também vale).
+ */
+const SQL_INGRESSO_DO_CPF = `
+  SELECT t.id, t.code, t.order_id, o.customer_id, e.name AS evento,
+         COUNT(*) OVER () AS livres
+    FROM tickets t
+    JOIN events e ON e.id = t.event_id
+    LEFT JOIN orders o ON o.id = t.order_id
+    LEFT JOIN customers cu ON cu.id = o.customer_id
+   WHERE t.org_id = $1
+     AND e.status = 'ativo' AND e.excluido_em IS NULL
+     AND (e.starts_at IS NULL OR (e.starts_at <= now() + interval '1 day'
+          AND COALESCE(e.ends_at, e.starts_at + interval '1 day') >= now() - interval '1 day'))
+     AND t.status IN ('valido', 'usado')
+     AND (t.order_id IS NULL OR o.status IN ('pago', 'estornado_parcial'))
+     AND (regexp_replace(coalesce(t.holder_document, ''), '\\D', '', 'g') = $2
+          OR regexp_replace(coalesce(cu.document, ''), '\\D', '', 'g') = $2)
+     AND NOT EXISTS (SELECT 1 FROM comandas c WHERE c.org_id = t.org_id AND c.ticket_id = t.id AND c.situacao = 'aberta')
+   ORDER BY (regexp_replace(coalesce(t.holder_document, ''), '\\D', '', 'g') = $2) DESC, e.starts_at NULLS LAST, t.issued_at, t.id
+   LIMIT 1`
+
+export async function ingressoDoCpf(orgId: string, documento: string): Promise<IngressoDoCpf | null> {
+  const doc = String(documento ?? '').replace(/\D/g, '')
+  if (doc.length !== 11) return null
+  const r = await q1<any>(SQL_INGRESSO_DO_CPF, [orgId, doc])
+  if (!r) return null
+  return { id: r.id, codigo: r.code, orderId: r.order_id, customerId: r.customer_id, evento: r.evento, livres: Number(r.livres) }
+}
+
 export async function conferirCpfDoCartao(orgId: string, documento: unknown, nascimento: unknown): Promise<CpfConferido> {
   const doc = cpfValido(documento)
   if (!doc) recusa(documento ? 'CPF inválido. Confira os 11 números.' : 'Digite o CPF.', 'documento')

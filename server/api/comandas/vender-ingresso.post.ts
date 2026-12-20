@@ -3,7 +3,7 @@
  * pedido do dono: "na hora que ela compra, sai o QR impresso, vai pro WhatsApp dela e já entrega
  * o cartão; tudo vinculado ao CPF").
  *
- * A venda é a do BALCÃO do painel (`venderNoBalcao`): mesmo preço, mesmas travas, ingresso emitido
+ * A venda é a do BALCÃO do painel (`venderNoBalcao`): mesmas travas, ingresso emitido
  * no mesmo commit, dinheiro no relatório da bilheteria. O que muda é só de onde vem o caixa:
  *   - cada maquininha vira um ponto de venda do evento ("Maquininha <nome>"), criado na 1ª venda;
  *   - o caixa desse ponto abre sozinho (fundo zero) e é fechado no painel, como os outros.
@@ -13,7 +13,7 @@ import { q, q1 } from '../../utils/db'
 import { cpfValido } from '../../utils/documento'
 import { montarQr } from '../../utils/ingresso'
 import { autorDaRequisicao, registrarAuditoria } from '../../utils/auditoria'
-import { exigirFuncao, recusa, telefoneLimpo, texto } from '../../utils/comandas'
+import { configDaComanda, exigirFuncao, recusa, telefoneLimpo, texto } from '../../utils/comandas'
 import { venderNoBalcao } from '../admin/evento/[id]/pdv/venda.post'
 
 interface Corpo {
@@ -27,6 +27,8 @@ interface Corpo {
 
 export default defineEventHandler(async (event) => {
   const c = exigirFuncao(event, 'abrir')
+  // só a maquininha marcada no painel vende (065, dono: "lança apenas na maquininha 8")
+  if (!c.vendeIngresso) recusa('Esta maquininha não vende ingresso. O gerente libera no painel, em Maquininhas.', 'nao_vende_ingresso')
   const b = ((await readBody<Corpo>(event)) ?? {}) as Corpo
 
   const documento = String(b.comprador?.documento ?? '').replace(/\D/g, '')
@@ -83,7 +85,7 @@ export default defineEventHandler(async (event) => {
     recebidoCents: b.recebidoCents ?? null,
     comprador: { nome, documento, telefone: fone },
     chave: b.chave ?? null,
-  })
+  }, { acrescimoPresencialCents: (await configDaComanda(c.orgId)).acrescimoPresencialCents })
 
   // o ingresso no WhatsApp: a mesma fila do pagamento online (o gatilho só acha telefone de cadastro)
   await q(

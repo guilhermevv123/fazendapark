@@ -14,7 +14,7 @@
  *   link vai pro WhatsApp e a tela segue direto pro "Encoste o cartão" com os mesmos dados (CPF).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, estado, mensagemDoErro } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 import { reais } from '~/composables/formato'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
@@ -56,6 +56,10 @@ const nascimento = ref('')
 const conferindo = ref(false)
 const menorDoCartao = ref(false)
 const entregue = ref<{ nome: string; numero: number | null } | null>(null)
+/** Ingresso comprado no site com este CPF (evento ativo): a conta abre ligada a ele. */
+const ingressoDoSite = ref<{ codigo: string; evento: string; livres: number } | null>(null)
+/** Só as maquininhas marcadas no painel ("Vende ingresso") mostram o Comprar ingresso. */
+const vendeIngresso = computed(() => !!estado.value?.eu?.vendeIngresso)
 
 /*
  * 20/12/2026 (dono: "posso colocar vários números"): o campo cortava no limite, mas quando o valor
@@ -147,6 +151,7 @@ async function conferirDados() {
   try {
     const r = await chamar<any>('/api/comandas/conferir-cpf', { method: 'POST', body: { documento: cpf.value, nascimento: nascimento.value } })
     menorDoCartao.value = !!r.menor
+    ingressoDoSite.value = r.ingresso ?? null
     tela.value = 'encostar'
   } catch (e) {
     bip('erro')
@@ -156,7 +161,7 @@ async function conferirDados() {
   }
 }
 /* ---------------------------------------------------------------- comprar ingresso */
-interface Opcao { chave: string; lotId: string; tipoId: string | null; nome: string; precoCents: number; meia: boolean; disponivel: number; semLimite: boolean }
+interface Opcao { chave: string; lotId: string; tipoId: string | null; nome: string; precoCents: number; siteCents: number | null; meia: boolean; disponivel: number; semLimite: boolean }
 const catalogo = ref<{ eventos: { id: string; nome: string }[]; evento: { id: string; nome: string } | null; motivos: { id: string; nome: string }[] } | null>(null)
 const opcoes = ref<Opcao[]>([])
 const carrinho = ref<Record<string, number>>({})
@@ -188,9 +193,9 @@ async function carregarIngressos(eventoId?: string) {
     const lista: Opcao[] = []
     for (const l of r.lotes ?? []) {
       const nomeDoLote = l.setor && l.setor !== l.nome ? `${l.setor} · ${l.nome}` : l.nome
-      lista.push({ chave: l.id, lotId: l.id, tipoId: null, nome: nomeDoLote, precoCents: l.balcaoCents, meia: false, disponivel: l.disponivel, semLimite: !!l.semLimite })
+      lista.push({ chave: l.id, lotId: l.id, tipoId: null, nome: nomeDoLote, precoCents: l.balcaoCents, siteCents: l.siteCents ?? null, meia: false, disponivel: l.disponivel, semLimite: !!l.semLimite })
       for (const t of l.tipos ?? []) {
-        lista.push({ chave: `${l.id}|${t.id}`, lotId: l.id, tipoId: t.id, nome: `${nomeDoLote} · ${t.nome}`, precoCents: t.balcaoCents, meia: t.especie === 'meia', disponivel: t.disponivel, semLimite: !!t.semLimite })
+        lista.push({ chave: `${l.id}|${t.id}`, lotId: l.id, tipoId: t.id, nome: `${nomeDoLote} · ${t.nome}`, precoCents: t.balcaoCents, siteCents: t.siteCents ?? null, meia: t.especie === 'meia', disponivel: t.disponivel, semLimite: !!t.semLimite })
       }
     }
     opcoes.value = lista
@@ -298,6 +303,7 @@ function proximoCartao() {
   nome.value = ''
   nascimento.value = ''
   menorDoCartao.value = false
+  ingressoDoSite.value = null
   entregue.value = null
   erro.value = ''
   tela.value = 'dados'
@@ -329,7 +335,7 @@ function proximoCartao() {
           <span class="block text-sm text-ink-600">Cartão de consumo com o CPF do cliente</span>
         </span>
       </button>
-      <button type="button" data-acao="comprar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="comprarIngresso">
+      <button v-if="vendeIngresso" type="button" data-acao="comprar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="comprarIngresso">
         <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 6v12" /></svg>
         </span>
@@ -356,7 +362,7 @@ function proximoCartao() {
             <div class="flex items-center gap-3">
               <div class="min-w-0 flex-1">
                 <p class="text-lg font-bold leading-tight text-ink-900">{{ o.nome }}</p>
-                <p class="text-ink-700">{{ reais(o.precoCents) }}<span v-if="!o.semLimite" class="text-sm text-ink-600"> · restam {{ o.disponivel }}</span></p>
+                <p class="text-ink-700">{{ reais(o.precoCents) }}<span v-if="o.siteCents !== null && o.siteCents !== o.precoCents" class="text-sm text-ink-600"> (no site {{ reais(o.siteCents) }})</span><span v-if="!o.semLimite" class="text-sm text-ink-600"> · restam {{ o.disponivel }}</span></p>
               </div>
               <button type="button" class="btn-secundario h-14 w-14 text-2xl" :disabled="!carrinho[o.chave]" @click="mudarQtd(o, -1)">−</button>
               <span class="w-8 text-center text-2xl font-bold">{{ carrinho[o.chave] ?? 0 }}</span>
@@ -474,6 +480,9 @@ function proximoCartao() {
         </div>
         <p class="titulo text-2xl font-bold">{{ enviando ? 'Salvando…' : 'Encoste o cartão' }}</p>
         <p class="line-clamp-2 text-ink-600">{{ nome }}</p>
+        <p v-if="ingressoDoSite" class="rounded-md bg-success-100 px-3 py-2 text-sm font-bold text-ok" data-parte="ingresso-do-cpf">
+          Ingresso do site encontrado: {{ ingressoDoSite.evento }} (código {{ ingressoDoSite.codigo }}). A conta fica ligada a ele.
+        </p>
       </div>
       <button type="button" class="btn-secundario min-h-[56px] w-full" :disabled="enviando" @click="erro = ''; tela = 'dados'">Voltar</button>
     </section>

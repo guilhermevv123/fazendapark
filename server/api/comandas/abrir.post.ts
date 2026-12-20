@@ -15,7 +15,7 @@
 import { configDaComanda, cpfValido, idadeEm, liberacaoDoGerente, nascimentoLimpo, recusa, registrar, resumoDaComanda, telefoneLimpo, texto, uidLimpo, exigirFuncao } from '../../utils/comandas'
 import { acharIngresso } from '../../utils/comandas-ingresso'
 import { conferirCodigo } from '../../utils/comandas-whatsapp'
-import { conferirCpfDoCartao } from '../../utils/comandas-cpf'
+import { conferirCpfDoCartao, ingressoDoCpf } from '../../utils/comandas-cpf'
 import { tx } from '../../utils/db'
 
 interface Corpo {
@@ -87,8 +87,11 @@ export default defineEventHandler(async (event) => {
     if (!fone) recusa('Telefone inválido. Digite com DDD.', 'telefone')
     if (!nome || nome.trim().split(/\s+/).length < 2) recusa('Digite o nome completo (nome e sobrenome).', 'nome')
     const cliente = conferido!.cliente
+    // 20/12/2026 (dono): CPF com ingresso do evento de hoje (site ou maquininha) → a conta já nasce ligada a ele
+    const ing = await ingressoDoCpf(c.orgId, doc)
     dados = { nome, responsavelNome: nome, telefone: fone, email: cliente?.email ?? null, documento: doc, endereco: null,
-      origem: 'atendimento', confirmados: false, ticketId: null, orderId: null, customerId: cliente?.id ?? null }
+      origem: 'atendimento', confirmados: false, ticketId: ing?.id ?? null, orderId: ing?.orderId ?? null,
+      customerId: cliente?.id ?? ing?.customerId ?? null }
   } else if (b.modo === 'rapido') {
     // Pulseira nova no meio de um pedido (pedido do dono, 11/11/2026): a conta abre na hora,
     // só com o nome que o atendente digitou, e o pedido é gravado. O contato fica "não
@@ -161,6 +164,7 @@ export default defineEventHandler(async (event) => {
         + (dados.origem === 'whatsapp' ? ' — telefone confirmado pelo código no WhatsApp' : '')
         + (dados.origem === 'gerente' ? ' — ABERTA SEM CÓDIGO, liberada pelo gerente' : '')
         + (b.modo === 'cartao' ? (dados.customerId ? ' — cartão entregue; CPF já é cliente do parque' : ' — cartão entregue; CPF sem cadastro de cliente') : '')
+        + (b.modo === 'cartao' && dados.ticketId ? ' — ligada ao ingresso comprado no CPF' : '')
         + (menor ? ' — pulseira de MENOR (sem itens +18)' : ''),
       detalhes: { uid, origem: dados.origem, limiteCents: limite },
     })

@@ -23,8 +23,9 @@ export interface ItemDoCardapio { id: string; categoriaId: string; nome: string;
 export interface ContaGuardada { id: string; numero: number; nome: string; responsavelNome: string; limiteCents: number; menorDeIdade: boolean; totalCents: number; pulseira: string | null }
 export interface EstadoDoTablet {
   agora: string
-  eu: { nome: string; nivel: 'abertura' | 'balcao' | 'atendente' | 'caixa' | 'gerente'; master: boolean; pontoFixo?: boolean }
-  config: { ativo: boolean; limitePadraoCents: number; atendenteFechaConta: boolean; minutosParaDesfazer: number; avisoContaAltaCents: number; exigeCodigoWhatsapp: boolean }
+  /** `vendeIngresso`: esta maquininha mostra "Comprar ingresso" (marcada no painel, 065) */
+  eu: { nome: string; nivel: 'abertura' | 'balcao' | 'atendente' | 'caixa' | 'gerente'; master: boolean; pontoFixo?: boolean; vendeIngresso?: boolean }
+  config: { ativo: boolean; limitePadraoCents: number; atendenteFechaConta: boolean; minutosParaDesfazer: number; avisoContaAltaCents: number; exigeCodigoWhatsapp: boolean; acrescimoPresencialCents?: number }
   pontos: { id: string; nome: string; categorias: string[] | null }[]
   categorias: { id: string; nome: string; icone?: string | null }[]
   itens: ItemDoCardapio[]

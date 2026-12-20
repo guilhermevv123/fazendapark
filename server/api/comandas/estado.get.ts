@@ -28,7 +28,7 @@ export default defineEventHandler(async (event) => {
   return {
     agora: new Date().toISOString(),
     // `pontoFixo`: a pessoa atende só nesses locais (056) — o tablet não deixa escolher outro
-    eu: { nome: c.nome, nivel: c.nivel, master: c.master, pontoFixo: !!c.pontos?.length },
+    eu: { nome: c.nome, nivel: c.nivel, master: c.master, pontoFixo: !!c.pontos?.length, vendeIngresso: !!c.vendeIngresso },
     config,
     pontos: c.pontos?.length ? pontos.filter((p) => c.pontos!.includes(p.id)) : pontos,
     categorias,

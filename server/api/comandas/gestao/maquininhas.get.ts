@@ -10,7 +10,7 @@ export default defineEventHandler(async (event) => {
   setHeader(event, 'Cache-Control', 'no-store')
   const c = exigirNivel(event, 'gerente')
   const linhas = await q<any>(
-    `SELECT m.id, m.nome, m.aparelho, m.modelo, m.nivel, m.liberada_em, m.desativada_em, m.ultimo_uso_em,
+    `SELECT m.id, m.nome, m.aparelho, m.modelo, m.nivel, m.vende_ingresso, m.liberada_em, m.desativada_em, m.ultimo_uso_em,
             u.name AS liberada_por_nome,
             -- local do último pedido desta maquininha (quando o servidor ainda não ouviu ela)
             (SELECT l.ponto_id FROM comanda_lancamentos l
@@ -43,6 +43,7 @@ export default defineEventHandler(async (event) => {
       aparelho: m.aparelho,
       modelo: m.modelo,
       nivel: m.nivel,
+      vendeIngresso: !!m.vende_ingresso,
       ativa: !m.desativada_em,
       liberadaEm: m.liberada_em,
       liberadaPor: m.liberada_por_nome,

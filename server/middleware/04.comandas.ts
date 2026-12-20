@@ -111,6 +111,7 @@ export default defineEventHandler(async (event) => {
       aparelho: m.aparelho,
       maquininhaId: m.id,
       pontos: null,
+      vendeIngresso: !!m.vende_ingresso,
     } satisfies ContextoDaComanda
     return
   }

@@ -63,6 +63,8 @@ export interface ContextoDaComanda {
   maquininhaId?: string | null
   /** os locais de venda em que esta pessoa atende (056); null = todos */
   pontos?: string[] | null
+  /** maquininha marcada no painel para vender ingresso presencial (065) */
+  vendeIngresso?: boolean
 }
 
 export interface ConfigDaComanda {
@@ -74,6 +76,8 @@ export interface ConfigDaComanda {
   exigeCodigoWhatsapp: boolean
   /** "HH:MM", horário da Bahia: a partir daí o resumo do dia conta quem saiu sem pagar */
   horaFechamento: string
+  /** quanto o ingresso comprado na maquininha custa A MAIS que no site (065; dono: "R$ 10 mais caro") */
+  acrescimoPresencialCents: number
 }
 
 export const CONFIG_PADRAO: ConfigDaComanda = {
@@ -84,6 +88,7 @@ export const CONFIG_PADRAO: ConfigDaComanda = {
   avisoContaAltaCents: 50000,
   exigeCodigoWhatsapp: true,
   horaFechamento: '18:00',
+  acrescimoPresencialCents: 1000,
 }
 
 /*
@@ -115,7 +120,7 @@ export async function maquininhaPeloSegredo(tokenHash: string): Promise<any | nu
   const guardada = maquininhas.get(tokenHash)
   if (guardada && Date.now() - guardada.em < MAQUININHA_GUARDADA_MS) return guardada.linha
   const linha = await q1<any>(
-    `SELECT id, org_id, aparelho, codigo, nome, nivel, liberada_por, ultimo_uso_em
+    `SELECT id, org_id, aparelho, codigo, nome, nivel, liberada_por, ultimo_uso_em, vende_ingresso
        FROM comanda_maquininhas WHERE token_hash = $1 AND desativada_em IS NULL`, [tokenHash])
   // só guarda a liberada (com função): a que espera o gerente pergunta a cada 4 s e precisa ver na hora
   if (linha?.nivel) maquininhas.set(tokenHash, { em: Date.now(), linha })
@@ -135,6 +140,7 @@ async function lerConfigDaComanda(orgId: string): Promise<ConfigDaComanda> {
     avisoContaAltaCents: Number(r.aviso_conta_alta_cents),
     exigeCodigoWhatsapp: r.exige_codigo_whatsapp,
     horaFechamento: r.hora_fechamento ?? CONFIG_PADRAO.horaFechamento,
+    acrescimoPresencialCents: r.acrescimo_presencial_cents == null ? CONFIG_PADRAO.acrescimoPresencialCents : Number(r.acrescimo_presencial_cents),
   }
 }
 

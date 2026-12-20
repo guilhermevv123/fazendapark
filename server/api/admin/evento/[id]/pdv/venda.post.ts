@@ -22,6 +22,7 @@ import { q, q1, tx } from '../../../../../utils/db'
 import { autorDaRequisicao, registrarAuditoria } from '../../../../../utils/auditoria'
 import { EstoqueInsuficiente, LoteIndisponivel, reservar } from '../../../../../utils/estoque'
 import { faceDoTipo, type ModoTaxa } from '../../../../../utils/dinheiro'
+import { faceDoTotalNoBalcao, totalPresencial, type TipoParaPreco } from '../../../../../utils/preco-presencial'
 import { aplicarCupom, CupomRecusado, resgatarCupom } from '../../../../../utils/cupom'
 import { gerarCodigo } from '../../../../../utils/ingresso'
 import { emitirNaTransacao } from '../../../../../utils/emissao'
@@ -108,8 +109,13 @@ export default defineEventHandler(async (event) => {
  * A venda de balcão em si. Exportada (20/12/2026) pra a maquininha vender ingresso pela MESMA
  * regra (`/api/comandas/vender-ingresso`): quem chama põe em `event.context.sessao` quem vende
  * (`usuarioId`, `orgId`, `nome`) e já conferiu que o evento é da organização.
+ *
+ * `opcoes.acrescimoPresencialCents` (só a maquininha manda): o preço deixa de ser o do balcão e
+ * passa a ser o do SITE + o acréscimo (`utils/preco-presencial`). Continua relido do banco.
  */
-export async function venderNoBalcao(event: any, eventId: string, corpo: unknown) {
+export interface OpcoesDaVenda { acrescimoPresencialCents?: number | null }
+
+export async function venderNoBalcao(event: any, eventId: string, corpo: unknown, opcoes: OpcoesDaVenda = {}) {
   const sessao = (event.context as any).sessao
   if (!sessao?.usuarioId) {
     throw createError({ statusCode: 401, statusMessage: 'Faça login para continuar' })
@@ -129,7 +135,7 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
 
   // --------------------------------------------------------------- evento
   const ev = await q1<any>(
-    `SELECT id, org_id, name, slug, status, fee_bps, fee_mode_pos, sales_end_at, timezone
+    `SELECT id, org_id, name, slug, status, fee_bps, fee_mode_online, fee_mode_pos, sales_end_at, timezone
        FROM events WHERE id = $1`, [eventId])
   if (!ev) throw createError({ statusCode: 404, statusMessage: 'Evento não encontrado' })
   if (ev.status !== 'ativo') {
@@ -205,9 +211,11 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
 
   const documento = d.comprador?.documento?.replace(/\D/g, '') || null
 
+  const presencial = opcoes.acrescimoPresencialCents != null
   const linhas = d.itens.map((it) => {
     const lote = porLote.get(it.lotId)!
     let face = Number(lote.price_cents)
+    let tipoDoPreco: TipoParaPreco | null = null
     if (it.ticketTypeId) {
       const t = porTipo.get(it.ticketTypeId)
       if (!t) throw createError({ statusCode: 404, statusMessage: 'Tipo de ingresso não encontrado' })
@@ -222,7 +230,13 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
           statusMessage: `${t.name} exige o documento do beneficiário. Peça o documento antes de vender.`,
         })
       }
-      face = faceDoTipo(face, Number(t.discount_bps), Number(ev.fee_bps), ev.fee_mode_pos as ModoTaxa, (t.price_cents == null ? null : Number(t.price_cents)))
+      tipoDoPreco = { descontoBps: Number(t.discount_bps), precoProprioCents: t.price_cents == null ? null : Number(t.price_cents) }
+      face = faceDoTipo(face, Number(t.discount_bps), Number(ev.fee_bps), ev.fee_mode_pos as ModoTaxa, tipoDoPreco.precoProprioCents)
+    }
+    if (presencial) {
+      // maquininha: o preço do site + o acréscimo presencial, com a taxa do balcão
+      const alvo = totalPresencial(Number(lote.price_cents), tipoDoPreco, Number(ev.fee_bps), ev.fee_mode_online as ModoTaxa, opcoes.acrescimoPresencialCents!)
+      face = faceDoTotalNoBalcao(alvo, Number(ev.fee_bps), ev.fee_mode_pos as ModoTaxa)
     }
     return { quantidade: it.quantidade, faceUnitCents: face }
   })

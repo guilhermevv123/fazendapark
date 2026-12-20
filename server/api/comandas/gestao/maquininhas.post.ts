@@ -3,7 +3,8 @@
  *
  * `{ acao: 'parear', codigo, nome, nivel }` → a maquininha que está mostrando esse código passa
  *   a ser desta organização, com esse nome e essa função. Ela percebe sozinha em segundos.
- * `{ acao: 'mudar', id, nome?, nivel? }` → troca o nome ou a função (vale na próxima chamada dela).
+ * `{ acao: 'mudar', id, nome?, nivel?, vendeIngresso? }` → troca o nome, a função ou se ela vende
+ *   ingresso presencial (065). Vale na próxima chamada dela.
  * `{ acao: 'desligar', id }` → para de funcionar na hora; o app volta a mostrar um código novo.
  */
 import { NIVEIS, NOME_DO_NIVEL, esquecerMaquininhas, exigirNivel, recusa, registrar, texto, type Nivel } from '../../../utils/comandas'
@@ -36,16 +37,18 @@ export default defineEventHandler(async (event) => {
     return { id: m.id }
   }
 
-  const m = await q1<any>(`SELECT id, nome, nivel FROM comanda_maquininhas WHERE org_id = $1 AND id::text = $2`, [c.orgId, String(b.id ?? '')])
+  const m = await q1<any>(`SELECT id, nome, nivel, vende_ingresso FROM comanda_maquininhas WHERE org_id = $1 AND id::text = $2`, [c.orgId, String(b.id ?? '')])
   if (!m) recusa('Maquininha não encontrada.', 'maquininha')
 
   if (b.acao === 'mudar') {
     const nome = b.nome === undefined ? m.nome : texto(b.nome, 60)
     if (!nome || nome.length < 2) recusa('Dê um nome à maquininha.', 'nome')
     const nivel = b.nivel === undefined ? m.nivel : nivelValido(b.nivel)
-    await q1(`UPDATE comanda_maquininhas SET nome = $2, nivel = $3 WHERE id = $1 RETURNING id`, [m.id, nome, nivel])
+    const vende = typeof b.vendeIngresso === 'boolean' ? b.vendeIngresso : !!m.vende_ingresso
+    await q1(`UPDATE comanda_maquininhas SET nome = $2, nivel = $3, vende_ingresso = $4 WHERE id = $1 RETURNING id`, [m.id, nome, nivel, vende])
     esquecerMaquininhas() // a função nova vale já na próxima chamada dela
-    const mudou = [nome !== m.nome ? `nome para ${nome}` : '', nivel !== m.nivel ? `função para ${NOME_DO_NIVEL[nivel as Nivel]}` : ''].filter(Boolean).join(' e ')
+    const mudou = [nome !== m.nome ? `nome para ${nome}` : '', nivel !== m.nivel ? `função para ${NOME_DO_NIVEL[nivel as Nivel]}` : '',
+      vende !== !!m.vende_ingresso ? (vende ? 'passa a vender ingresso' : 'não vende mais ingresso') : ''].filter(Boolean).join(' e ')
     if (mudou) await registrar(null, c, { acao: 'maquininha', descricao: `Mudou a maquininha ${m.nome}: ${mudou}`, detalhes: { maquininha: m.id } })
     return { ok: true }
   }

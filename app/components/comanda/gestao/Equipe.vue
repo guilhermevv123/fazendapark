@@ -168,6 +168,8 @@ const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abr
         <label class="block"><span class="rotulo">Horário em que o parque fecha</span><input v-model="config.horaFechamento" type="time" class="campo">
           <span class="mt-1 block text-xs text-ink-600">A partir deste horário, o Resumo do dia conta quem saiu sem pagar.</span></label>
         <label class="block"><span class="rotulo">Minutos para o atendente desfazer o próprio pedido</span><input v-model.number="config.minutosParaDesfazer" type="number" min="0" max="60" class="campo"></label>
+        <label class="block" data-parte="acrescimo-presencial"><span class="rotulo">Ingresso comprado na maquininha: quanto a mais que no site</span><CampoMoeda v-model="config.acrescimoPresencialCents" />
+          <span class="mt-1 block text-xs text-ink-600">Somado ao preço de cada ingresso do site. A meia-entrada fica com a metade do preço presencial.</span></label>
       </div>
       <label class="flex items-center gap-2"><input v-model="config.atendenteFechaConta" type="checkbox" class="h-5 w-5"> Atendente também pode fechar conta</label>
       <label class="flex items-center gap-2"><input v-model="config.exigeCodigoWhatsapp" type="checkbox" class="h-5 w-5"> Conta sem ingresso exige código no WhatsApp</label>
@@ -228,8 +230,13 @@ const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abr
             <span class="inline-block rounded px-2 py-0.5 text-xs font-semibold"
                   :class="{ 'bg-success-50 text-success-700': situacaoDoApp(m).tom === 'ok', 'bg-warning-50 text-warning-700': situacaoDoApp(m).tom === 'alerta', 'bg-ink-100 text-ink-700': situacaoDoApp(m).tom === 'neutro' }">{{ situacaoDoApp(m).texto }}</span>
           </div>
-          <!-- função e desligar -->
+          <!-- função, venda de ingresso e desligar -->
           <div class="flex flex-wrap items-center gap-2">
+            <label class="flex items-center gap-1.5 text-xs font-semibold text-ink-700" title="Mostra Comprar ingresso na tela Abrir conta desta maquininha" data-parte="vende-ingresso">
+              <input type="checkbox" class="h-4 w-4" :checked="m.vendeIngresso"
+                     @change="acaoMaquininha({ acao: 'mudar', id: m.id, vendeIngresso: ($event.target as HTMLInputElement).checked }, ($event.target as HTMLInputElement).checked ? `${m.nome} passa a vender ingresso.` : `${m.nome} não vende mais ingresso.`)">
+              Vende ingresso
+            </label>
             <select :value="m.nivel" class="campo w-auto py-1.5 text-sm" aria-label="Função" @change="acaoMaquininha({ acao: 'mudar', id: m.id, nivel: ($event.target as HTMLSelectElement).value }, 'Função mudada.')">
               <option v-for="(t, k) in NIVEL" :key="k" :value="k">{{ t.split(' — ')[0] }}</option>
             </select>

@@ -22,7 +22,6 @@ import Historico from './Historico.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, atualizacaoPronta, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
-import { imprimirTesteDeFormatos, mostrarImprimir } from '~/composables/impressora'
 
 noAppDoTablet.value = true
 const route = useRoute()
@@ -254,29 +253,6 @@ function teclaDosLocais(e: KeyboardEvent) { if (e.key === 'Escape' && escolhendo
 onMounted(() => document.addEventListener('keydown', teclaDosLocais))
 onBeforeUnmount(() => document.removeEventListener('keydown', teclaDosLocais))
 const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
-/*
- * Testar impressora (20/12/2026, pedido do dono: "veja se a impressora está funcionando mesmo").
- * Imprime uma via curta de teste e diz na tela se foi direto pra impressora interna ou se caiu
- * na janela do Android (com o motivo guardado em `impressora:erro`).
- */
-const temImpressora = ref(false)
-onMounted(() => { temImpressora.value = mostrarImprimir() })
-const testandoImpressora = ref(false)
-const testeImpressora = ref<{ ok: boolean; texto: string } | null>(null)
-async function testarImpressora() {
-  testandoImpressora.value = true
-  testeImpressora.value = null
-  try {
-    /* 20/12: a via saiu fraca e só na beirada esquerda → imprime 3 formatos de imagem (A, B, C)
-     * e um só de texto (D); o que sair inteiro e escuro vira o padrão pelo Wi-Fi */
-    await imprimirTesteDeFormatos()
-    testeImpressora.value = { ok: true, texto: 'Enviado. No papel saem os formatos A, B, C e D: diga qual saiu inteiro (de borda a borda, com FIM na direita) e escuro.' }
-    bip('ok')
-  } catch (e) {
-    testeImpressora.value = { ok: false, texto: mensagemDoErro(e) }
-    bip('erro')
-  } finally { testandoImpressora.value = false }
-}
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
 const avisoNfcRuim = ref(false)
@@ -431,12 +407,6 @@ watch(() => nfc.ultima.value, (u) => {
                 <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
               </RouterLink>
             </nav>
-            <div v-if="temImpressora" class="grid gap-2" data-parte="testar-impressora">
-              <button type="button" class="btn-secundario min-h-[48px] w-full text-base" :disabled="testandoImpressora" @click="testarImpressora">
-                {{ testandoImpressora ? 'Imprimindo o teste…' : 'Testar impressora' }}
-              </button>
-              <p v-if="testeImpressora" :class="testeImpressora.ok ? 'rounded-card bg-acao-claro px-3 py-2 font-semibold text-acao' : 'faixa-erro'" class="text-sm" role="status">{{ testeImpressora.texto }}</p>
-            </div>
             <p class="text-center text-xs text-ink-600" data-parte="versao">
               <template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
             </p>
