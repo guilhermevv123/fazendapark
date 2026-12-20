@@ -43,6 +43,10 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   ['POST', /^\/api\/comandas\/ingresso$/],
   ['POST', /^\/api\/comandas\/codigo$/],
   ['POST', /^\/api\/comandas\/conta\/[^/]+\/cobrar$/],
+  // 20/12/2026: "Entregar cartão" e "Validar ingresso" (Entrada.vue) davam "A maquininha não abre
+  // esta parte" porque estas duas rotas ficaram fora da lista. As duas exigem a função 'abrir'.
+  ['POST', /^\/api\/comandas\/conferir-cpf$/],
+  ['POST', /^\/api\/comandas\/validar-ingresso$/],
 ]
 
 /** quando o "visto por último" de cada maquininha foi gravado (pra não gravar a cada chamada) */
