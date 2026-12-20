@@ -272,14 +272,34 @@ const categoriasDoLocal = computed(() => {
   const so = pontoAtual.value?.categorias
   return so ? todas.filter((c) => so.includes(c.id)) : todas
 })
+/** tela de 640 px ou mais (o `sm:` do Tailwind): só o tamanho do ícone reserva muda */
+const telaLarga = ref(false)
+let mqLarga: MediaQueryList | null = null
+const mudouLargura = (e: { matches: boolean }) => { telaLarga.value = e.matches }
+onMounted(() => {
+  mqLarga = window.matchMedia('(min-width: 640px)')
+  telaLarga.value = mqLarga.matches
+  mqLarga.addListener(mudouLargura) // addListener: o WebView do Android 7 não tem addEventListener aqui
+})
+onBeforeUnmount(() => mqLarga?.removeListener(mudouLargura))
 const buscaItem = ref('')
+/** texto para comparar: sem acento, minúsculo */
+const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+/** cada palavra buscada sem o "s" do plural: "cervejas" acha "Cerveja long neck" (20/12/2026) */
+const palavrasDaBusca = computed(() => semAcento(buscaItem.value).split(/\s+/).filter(Boolean)
+  .map((p) => (p.length > 3 && p.endsWith('s') ? p.slice(0, -1) : p)))
+/** a busca olha o nome do produto E o da categoria dele (a pessoa digita "cerveja", "doce", "drink") */
+function casaComBusca(i: { nome: string; categoriaId: string }) {
+  const onde = `${semAcento(i.nome)} ${semAcento(catDoItem(i.categoriaId)?.nome ?? '')}`
+  return palavrasDaBusca.value.every((p) => onde.includes(p))
+}
 const itensVisiveis = computed(() => {
   const ids = new Set(categoriasDoLocal.value.map((c) => c.id))
-  const b = buscaItem.value.trim().toLowerCase()
+  const b = palavrasDaBusca.value.length > 0
   return (estado.value?.itens ?? []).filter((i) => ids.has(i.categoriaId)
     // no app da maquininha o que é vendido ao quilo fica na opção Balança do Menu, não aqui (19/12/2026)
     && !(noAppDoTablet.value && i.porPeso)
-    && (b ? i.nome.toLowerCase().includes(b) : !categoria.value || i.categoriaId === categoria.value))
+    && (b ? casaComBusca(i) : !categoria.value || i.categoriaId === categoria.value))
 })
 /** o que é vendido ao quilo (a lista da Balança): todos, sem depender do local escolhido */
 /** valor alto (R$ 10 mil+, R$ 1 milhão+) usa letra menor para caber na largura da maquininha (360 px) */
@@ -867,9 +887,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
               <button type="button" data-parte="produto"
                       class="flex h-full w-full flex-col items-stretch overflow-hidden rounded-card border bg-white text-left shadow-sm transition-transform active:scale-[0.97] disabled:opacity-40"
                       :class="qtdNoCarrinho(i.id) ? 'border-acao ring-2 ring-acao' : 'border-linha hover:border-acao hover:shadow'" @click="por(i)">
-                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="76" class="hidden h-28 w-full bg-gradient-to-b from-ink-50 to-white sm:flex" />
-                <!-- celular: foto em cima, menor -->
-                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="40" class="h-16 w-full bg-gradient-to-b from-ink-50 to-white sm:hidden" />
+                <!-- UMA foto por produto (antes eram duas, uma escondida: a maquininha baixava as duas); celular: menor -->
+                <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="telaLarga ? 76 : 40" class="h-16 w-full bg-gradient-to-b from-ink-50 to-white sm:h-28" />
                 <span class="flex w-full min-w-0 flex-1 flex-col justify-between gap-0.5 px-2 pb-2 pt-1 sm:gap-1 sm:px-3 sm:pb-3 sm:pt-0">
                   <span class="line-clamp-2 min-h-[2.1rem] text-[13px] font-semibold leading-tight text-ink-900 sm:min-h-[2.5rem] sm:text-base">{{ i.nome }}<span v-if="i.maior18" class="ml-1.5 text-[11px] font-bold text-ink-600 sm:hidden">+18</span></span>
                   <span class="flex items-center justify-between gap-2">

@@ -24,6 +24,7 @@ import LerCartao from './LerCartao.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, atualizacaoPronta, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
+import { fotoDoItem } from '~/composables/comandaFotos'
 
 noAppDoTablet.value = true
 const route = useRoute()
@@ -140,6 +141,23 @@ async function abrirComandas() {
 
 // o gerente mudou a função da maquininha no painel: o menu acompanha na próxima sincronia
 watch(() => estado.value?.eu?.nivel, (n) => { if (n && etapa.value === 'dentro') nivelId.value = n })
+
+/**
+ * As fotos enviadas pelo painel vêm da internet (as prontas já estão dentro do app). Baixa todas
+ * assim que o cardápio chega, ainda no Menu: quando o atendente abre a venda, já estão guardadas
+ * (o servidor manda guardar para sempre, `cardapio-foto/[arquivo].get.ts`) e aparecem na hora (20/12/2026).
+ */
+const fotosJaPedidas = new Set<string>()
+watch(() => estado.value?.itens, (itens) => {
+  for (const i of itens ?? []) {
+    const src = fotoDoItem(i)
+    if (!src || !src.includes('/api/cardapio-foto/') || fotosJaPedidas.has(src)) continue
+    fotosJaPedidas.add(src)
+    const img = new Image()
+    img.onerror = () => fotosJaPedidas.delete(src) // sem internet agora: tenta de novo na próxima atualização
+    img.src = src
+  }
+}, { immediate: true })
 // …e o nome que ele deu (ex.: "Bar 1") aparece no topo do menu, acompanhando se ele renomear
 watch(() => estado.value?.eu?.nome, (n) => { if (n && etapa.value === 'dentro') quem.value = n })
 
