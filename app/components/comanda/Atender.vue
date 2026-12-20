@@ -322,6 +322,40 @@ const iconeDe = (i: { nome: string; icone?: string | null; categoriaId: string }
 const qtdNoCarrinho = (id: string) => carrinho.value.find((c) => c.itemId === id)?.quantidade ?? 0
 watch(pontoId, () => { categoria.value = '' })
 
+/*
+  arrastar o dedo para o lado em cima dos produtos troca a categoria (20/12/2026, dono: "se ela mover
+  pro lado, vai trocando as categorias"). Para a esquerda vai para a próxima, para a direita volta.
+  Só conta movimento claramente de lado (não atrapalha rolar a lista) e não anda além da primeira/última.
+*/
+let toqueIni: { x: number; y: number; t: number } | null = null
+function comecouToque(e: TouchEvent) {
+  const t = e.touches[0]
+  toqueIni = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY, t: Date.now() } : null
+}
+function terminouToque(e: TouchEvent) {
+  const ini = toqueIni
+  toqueIni = null
+  const t = e.changedTouches[0]
+  if (!ini || !t || buscaItem.value.trim()) return
+  const dx = t.clientX - ini.x
+  const dy = t.clientY - ini.y
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5 || Date.now() - ini.t > 800) return
+  const ordem = ['', ...categoriasDoLocal.value.map((c) => c.id)]
+  const aqui = Math.max(0, ordem.indexOf(categoria.value))
+  const prox = Math.min(ordem.length - 1, Math.max(0, aqui + (dx < 0 ? 1 : -1)))
+  if (prox === aqui) return
+  categoria.value = ordem[prox] ?? ''
+  // a fila de categorias acompanha: o botão escolhido vem para o meio da faixa
+  nextTick(() => {
+    const faixa = faixaCategorias.value
+    const botao = faixa?.children[prox] as HTMLElement | undefined
+    if (!faixa || !botao) return
+    const f = faixa.getBoundingClientRect()
+    const b = botao.getBoundingClientRect()
+    faixa.scrollLeft += (b.left + b.width / 2) - (f.left + f.width / 2)
+  })
+}
+
 /* locais de venda: o gerente cria, renomeia e exclui num painel, sem sair do tablet */
 const gerindoLocais = ref(false)
 const novoLocal = ref('')
@@ -877,7 +911,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           </button>
         </div>
 
-        <!-- produtos, separados por categoria -->
+        <!-- produtos, separados por categoria (arrastar para o lado troca a categoria) -->
+        <div class="space-y-3 sm:space-y-4" data-parte="produtos" @touchstart.passive="comecouToque" @touchend="terminouToque">
         <div v-for="g in gruposVisiveis" :key="g.id" class="space-y-2">
           <p v-if="!categoria || buscaItem.trim()" class="flex items-center gap-2 pt-1 text-xs font-bold uppercase tracking-wide text-ink-600 sm:text-sm">
             <span class="hidden sm:inline-flex"><ComandaIcone :icone="g.icone" :tamanho="22" /></span>{{ g.nome }}
@@ -915,6 +950,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p v-if="!gruposVisiveis.length" class="card p-8 text-center text-ink-600">
           {{ buscaItem.trim() ? `Nenhum produto com "${buscaItem.trim()}".` : 'Este local ainda não tem produtos. Cadastre em Gestão → Produtos.' }}
         </p>
+        </div>
       </div>
 
       <!-- o pedido -->
