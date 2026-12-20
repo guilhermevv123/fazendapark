@@ -20,6 +20,7 @@ import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import AjustarLimite from './AjustarLimite.vue'
+import LerCartao from './LerCartao.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, atualizacaoPronta, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
@@ -200,14 +201,16 @@ const OPCOES: Record<string, Opcao> = {
   hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   // Ajustar limite (20/12/2026, dono): no menu de todas; encosta o cartão e muda o limite
   limite: { id: 'limite', nome: 'Ajustar limite', resumo: 'Aumentar ou diminuir o limite do cartão', icone: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
+  // Ler cartão (20/12/2026, dono): só consulta — quanto gastou, limite e o que foi lançado
+  ler: { id: 'ler', nome: 'Ler cartão', resumo: 'Ver quanto o cliente já gastou', icone: 'M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4' },
   historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
 }
 const opcoes = computed<Opcao[]>(() => {
-  const ids = nivelId.value === 'abertura' ? ['abrir', 'limite', 'historico']
-    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'limite', 'historico']
+  const ids = nivelId.value === 'abertura' ? ['abrir', 'ler', 'limite', 'historico']
+    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'ler', 'limite', 'historico']
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'pagar', 'devolver', 'limite', 'hoje', 'historico']
-    : ['abrir', 'pedido', 'balanca', 'pagar', 'limite', 'hoje', 'historico']
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'ler', 'pagar', 'devolver', 'limite', 'hoje', 'historico']
+    : ['abrir', 'pedido', 'balanca', 'ler', 'pagar', 'limite', 'hoje', 'historico']
   // a Balança só aparece se houver produto vendido ao quilo cadastrado
   const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
   return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
@@ -468,6 +471,7 @@ watch(() => nfc.ultima.value, (u) => {
           <ComandaHoje v-else-if="aba === 'hoje'" />
           <Historico v-else-if="aba === 'historico'" />
           <AjustarLimite v-else-if="aba === 'limite'" />
+          <LerCartao v-else-if="aba === 'ler'" />
         </ComandaSituacao>
       </main>
     </template>

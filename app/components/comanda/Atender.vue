@@ -347,7 +347,7 @@ function tirarLinha(chave: string) {
 
 /* ---- refeição ao peso (17/12/2026): o atendente digita o peso da balança e o valor sai na hora.
    Os números entram como na balança: 4-5-2 = 0,452 kg. O servidor refaz a conta com o preço dele. */
-const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean; taraGramas?: number } | null>(null)
+const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean; taraGramas?: number; categoriaId?: string; foto?: string | null; icone?: string | null } | null>(null)
 const pesoDigitado = ref('')
 /** o que a balança mostra (com o prato) */
 const pesoBruto = computed(() => Number(pesoDigitado.value || '0'))
@@ -793,20 +793,30 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <p class="text-sm text-ink-600">Toque no produto e digite o peso da balança</p>
         </div>
       </div>
+      <!-- os 3 passos sempre à vista (20/12/2026, dono: "mais interativo, mais simples") -->
+      <ol class="flex items-center gap-1.5 text-xs font-bold" data-parte="balanca-passos">
+        <li class="flex items-center gap-1 rounded-full bg-acao px-2.5 py-1 text-white"><span>1</span> Produto</li>
+        <li class="h-px flex-1 bg-linha-forte" aria-hidden="true" />
+        <li class="flex items-center gap-1 rounded-full bg-ink-200 px-2.5 py-1 text-ink-700"><span>2</span> Peso</li>
+        <li class="h-px flex-1 bg-linha-forte" aria-hidden="true" />
+        <li class="flex items-center gap-1 rounded-full bg-ink-200 px-2.5 py-1 text-ink-700"><span>3</span> Cartão</li>
+      </ol>
       <p v-if="erro" class="faixa-erro">{{ erro }}</p>
-      <ul v-if="itensPorPeso.length" class="card divide-y divide-linha overflow-hidden">
-        <li v-for="i in itensPorPeso" :key="i.id">
-          <button type="button" data-acao="pesar"
-                  class="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition active:bg-acao-claro disabled:opacity-40"
-                  @click="abrirPeso(i)">
-            <span class="min-w-0 flex-1">
-              <span class="block break-words text-lg font-bold leading-tight text-ink-900 line-clamp-2">{{ i.nome }}</span>
-              <span class="block text-sm text-ink-600">{{ `${reais(i.precoCents)} o kg${i.taraGramas ? ` · prato ${i.taraGramas} g` : ''}` }}</span>
+      <!-- produtos com FOTO, 2 por linha, toque grande -->
+      <div v-if="itensPorPeso.length" class="grid grid-cols-2 gap-3">
+        <button v-for="i in itensPorPeso" :key="i.id" type="button" data-acao="pesar"
+                class="flex flex-col overflow-hidden rounded-card border border-linha bg-white text-left shadow-sm transition-transform active:scale-[0.96] active:border-acao"
+                @click="abrirPeso(i)">
+          <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="64" class="h-28 w-full bg-gradient-to-b from-ink-50 to-white" />
+          <span class="flex flex-1 flex-col gap-1 p-2.5">
+            <span class="break-words font-bold leading-tight text-ink-900 line-clamp-2">{{ i.nome }}</span>
+            <span class="mt-auto flex items-baseline gap-1">
+              <span class="titulo text-lg font-bold text-acao tabular-nums">{{ reais(i.precoCents) }}</span>
+              <span class="text-xs font-semibold text-ink-600">o kg</span>
             </span>
-            <svg viewBox="0 0 24 24" class="h-6 w-6 shrink-0 text-ink-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </li>
-      </ul>
+          </span>
+        </button>
+      </div>
       <p v-else class="card p-6 text-center text-ink-600">Nenhum produto vendido por quilo. Cadastre no painel marcando "vendido ao quilo".</p>
     </section>
 
@@ -1128,6 +1138,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <div class="flex h-full w-full flex-col bg-ink-50 sm:h-auto sm:max-w-sm sm:overflow-hidden sm:rounded-card">
         <header class="flex items-center gap-2 border-b border-linha bg-white px-3 py-2">
           <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="pesando = null">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
+          <FotoDoItem :item="pesando" :categoria="catDoItem(pesando.categoriaId ?? '')" :tamanho="30" class="h-12 w-12 shrink-0 rounded-card bg-ink-50" />
           <div class="min-w-0 flex-1">
             <p class="line-clamp-2 break-words font-bold leading-tight">{{ pesando.nome }}</p>
             <p class="text-xs text-ink-600"><span class="valor-inteiro">{{ reais(pesando.precoCents) }}</span> o kg</p>
