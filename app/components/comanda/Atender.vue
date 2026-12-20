@@ -445,7 +445,33 @@ function confirmarPeso() {
  */
 const perguntaBebida = ref(false)
 const comBebida = ref(false)
-const pratoDaBalanca = computed(() => carrinho.value.find((c) => c.pesoGramas) ?? null)
+/*
+ * Vários pratos num cartão só (20/12/2026, dono: "esse cartão vai atender 3 pessoas… vai poder colocar de
+ * vários… e depois vai dar a soma total"). Cada prato pesado entra como uma linha; a janela mostra todos
+ * e a soma, com "+ Pesar outro prato" antes de decidir se vai mais alguma coisa.
+ */
+const pratosDaBalanca = computed(() => carrinho.value.filter((c) => c.pesoGramas))
+const totalDosPratos = computed(() => pratosDaBalanca.value.reduce((s, c) => s + c.precoCents * c.quantidade, 0))
+/** + Pesar outro prato: com um produto ao quilo só, abre o peso direto; com mais de um, volta à lista (os pratos ficam) */
+function pesarOutroPrato() {
+  perguntaBebida.value = false
+  if (itensPorPeso.value.length === 1) abrirPeso(itensPorPeso.value[0]!)
+}
+/** tira um prato pesado errado; sem nenhum, a janela fecha e volta à lista */
+function tirarPrato(chave: string) {
+  carrinho.value = carrinho.value.filter((c) => c.chave !== chave)
+  if (!pratosDaBalanca.value.length) perguntaBebida.value = false
+}
+/** fechar o teclado do peso: na Balança com pratos já pesados, volta à janela deles */
+function fecharPeso() {
+  pesando.value = null
+  if (soBalanca.value && pratosDaBalanca.value.length && !comBebida.value) perguntaBebida.value = true
+}
+/** "Voltar" da tela da pulseira: na Balança volta à janela dos pratos (ou ao cardápio dos itens), sem perder nada */
+function voltarDaLeitura() {
+  if (soBalanca.value && !comBebida.value && pratosDaBalanca.value.length) perguntaBebida.value = true
+  tela.value = 'cardapio'
+}
 function soOPrato() {
   perguntaBebida.value = false
   continuar()
@@ -463,21 +489,11 @@ function voltarDaBebida() {
   buscaItem.value = ''
   perguntaBebida.value = true
 }
-/** pesou errado: volta ao teclado do peso com o número de antes */
-function pesarDeNovo() {
-  const l = pratoDaBalanca.value
-  const item = l && estado.value?.itens.find((i) => i.id === l.itemId)
-  perguntaBebida.value = false
-  carrinho.value = []
-  if (!item) return
-  abrirPeso(item)
-  pesoDigitado.value = String(l?.pesoBrutoGramas ?? '')
-}
 /*
  * Balança: voltar pra lista sempre começa um prato novo (carrinho vazio). Depois de lançar, volta
  * sozinha pra lista em alguns segundos, pra fila andar (pausa se o atendente for cancelar).
  */
-watch(tela, (t) => { if (soBalanca.value && t === 'cardapio' && !comBebida.value) { carrinho.value = []; lida.value = null; erro.value = '' } })
+watch(tela, (t) => { if (soBalanca.value && t === 'cardapio' && !comBebida.value && !perguntaBebida.value) { carrinho.value = []; lida.value = null; erro.value = '' } })
 function limparPedido() {
   carrinho.value = []
   mesa.value = ''
@@ -538,15 +554,16 @@ function voltarInicio() {
  */
 function voltarUmPasso(e: Event) {
   if (enviando.value) { e.preventDefault(); return }
-  if (pesando.value) { e.preventDefault(); pesando.value = null; return }
-  if (perguntaBebida.value) { e.preventDefault(); pesarDeNovo(); return }
+  if (pesando.value) { e.preventDefault(); fecharPeso(); return }
+  if (perguntaBebida.value) { e.preventDefault(); perguntaBebida.value = false; return }
   if (comBebida.value && tela.value === 'cardapio') { e.preventDefault(); voltarDaBebida(); return }
   const t = tela.value
   if (t === 'inicio') return
   // direto no cardápio (app da maquininha): o voltar leva ao Menu do app
   if (direto.value && t === 'cardapio' && !lida.value) return
   e.preventDefault()
-  if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
+  if (t === 'ler' && carrinho.value.length) voltarDaLeitura()
+  else if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
   else if (t === 'conta' || t === 'fechar') tela.value = 'menu'
   else if (t === 'abrir' && carrinho.value.length) tela.value = 'ler'
   else if (t === 'abrir' && !soAbre.value) tela.value = 'menu'
@@ -896,6 +913,10 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <li class="flex items-center gap-1 rounded-full bg-ink-200 px-2.5 py-1 text-ink-700"><span>3</span> Cartão</li>
       </ol>
       <p v-if="erro" class="faixa-erro">{{ erro }}</p>
+      <div v-if="pratosDaBalanca.length" class="flex items-center gap-2 rounded-card bg-acao-claro px-3 py-2" data-parte="pratos-ja-pesados">
+        <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>{{ pratosDaBalanca.length }} {{ pratosDaBalanca.length === 1 ? 'prato pesado' : 'pratos pesados' }}</b> · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span><br>Toque no produto do próximo prato</p>
+        <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="ver-pratos" @click="perguntaBebida = true">Ver pratos</button>
+      </div>
       <!-- produtos com FOTO, 2 por linha, toque grande -->
       <div v-if="itensPorPeso.length" class="grid grid-cols-2 gap-3">
         <button v-for="i in itensPorPeso" :key="i.id" type="button" data-acao="pesar"
@@ -919,7 +940,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <!-- Balança + bebida: o prato já está no pedido; aqui só escolhe o que vai beber -->
         <div v-if="comBebida" class="flex items-center gap-2 rounded-card bg-acao-claro px-2 py-2" data-parte="bebida-aviso">
           <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="bebida-voltar" @click="voltarDaBebida">‹ Voltar</button>
-          <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>Prato já no pedido.</b> Escolha o que mais vai querer e toque em Continuar.</p>
+          <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>{{ pratosDaBalanca.length > 1 ? `${pratosDaBalanca.length} pratos já no pedido.` : 'Prato já no pedido.' }}</b> Escolha o que mais vai querer e toque em Continuar.</p>
         </div>
         <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
         <div class="flex flex-wrap items-center gap-2 sm:gap-3">
@@ -1060,7 +1081,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
         </div>
       </div>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="tela = 'cardapio'">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
+      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
     </section>
 
     <!-- CONFIRMAR -->
@@ -1233,31 +1254,42 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     </section>
 
     <!-- BALANÇA: pesou o prato → vai querer mais alguma coisa? (20/12/2026; dono: não só bebida, qualquer item) -->
-    <div v-if="perguntaBebida && pratoDaBalanca" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" data-parte="bebida-pergunta">
-      <div class="w-full space-y-3 rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
-        <div class="flex items-center gap-3 rounded-card bg-ink-50 p-3">
-          <FotoDoItem :item="estado!.itens.find((x) => x.id === pratoDaBalanca!.itemId) ?? { nome: pratoDaBalanca.nome }"
-                      :categoria="catDoItem(estado!.itens.find((x) => x.id === pratoDaBalanca!.itemId)?.categoriaId ?? '')" :tamanho="34" class="h-12 w-12 shrink-0 rounded-card bg-white" />
-          <p class="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink-800">{{ pratoDaBalanca.nome }}</p>
-          <b class="titulo shrink-0 text-xl text-acao valor-inteiro">{{ reais(pratoDaBalanca.precoCents) }}</b>
+    <div v-if="perguntaBebida && pratosDaBalanca.length" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" data-parte="bebida-pergunta">
+      <div class="max-h-full w-full space-y-3 overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
+        <div class="rounded-card bg-ink-50 p-2" data-parte="pratos">
+          <ul class="max-h-[30vh] divide-y divide-linha overflow-y-auto">
+            <li v-for="(c, n) in pratosDaBalanca" :key="c.chave" class="flex items-center gap-2 py-1.5 pl-1">
+              <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-acao text-sm font-bold text-white">{{ n + 1 }}</span>
+              <p class="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink-800">{{ c.nome }}</p>
+              <b class="shrink-0 text-base text-ink-900 valor-inteiro">{{ reais(c.precoCents) }}</b>
+              <button type="button" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold text-ink-600" :aria-label="`Tirar o prato ${n + 1}`" data-acao="tirar-prato" @click="tirarPrato(c.chave)">×</button>
+            </li>
+          </ul>
+          <p v-if="pratosDaBalanca.length > 1" class="mt-1 flex items-baseline justify-between border-t border-linha px-1 pt-2">
+            <span class="text-sm font-semibold text-ink-600">Total dos {{ pratosDaBalanca.length }} pratos</span>
+            <b class="titulo text-2xl text-acao valor-inteiro" data-parte="total-pratos">{{ reais(totalDosPratos) }}</b>
+          </p>
         </div>
+        <button type="button" class="btn-secundario flex min-h-[56px] w-full items-center justify-center gap-2 text-lg font-bold" data-acao="outro-prato" @click="pesarOutroPrato">
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z" /></svg>
+          + Pesar outro prato
+        </button>
         <p class="titulo text-center text-2xl font-bold leading-tight">Vai querer mais alguma coisa?</p>
-        <p class="-mt-2 text-center text-sm text-ink-600">Bebida, doce, sobremesa… entra junto com o prato</p>
+        <p class="-mt-2 text-center text-sm text-ink-600">Bebida, doce, sobremesa… entra junto com {{ pratosDaBalanca.length > 1 ? 'os pratos' : 'o prato' }}</p>
         <button type="button" class="btn-primario flex min-h-[72px] w-full items-center justify-center gap-3 text-xl" data-acao="adicionar-item" @click="querBebida">
           <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
           Sim, adicionar item
         </button>
-        <button type="button" class="btn-secundario min-h-[64px] w-full text-lg font-bold" data-acao="so-prato" @click="soOPrato">Não, só o prato</button>
-        <button type="button" class="w-full py-2 text-sm font-semibold text-ink-600" data-acao="pesar-de-novo" @click="pesarDeNovo">‹ Pesar de novo</button>
+        <button type="button" class="btn-secundario min-h-[64px] w-full text-lg font-bold" data-acao="so-prato" @click="soOPrato">Não, encostar a pulseira · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span></button>
       </div>
     </div>
 
     <!-- PESO: item vendido ao quilo (17/12/2026). 20/12 (dono: "ficou ruim, enquadramento"): tela cheia
          na maquininha (antes era janela por cima da lista, apertada), com a tara do prato descontada. -->
-    <div v-if="pesando" class="fixed inset-0 z-50 flex justify-center bg-black/50 sm:items-center sm:p-4" data-parte="peso" @click.self="pesando = null">
+    <div v-if="pesando" class="fixed inset-0 z-50 flex justify-center bg-black/50 sm:items-center sm:p-4" data-parte="peso" @click.self="fecharPeso">
       <div class="flex h-full w-full flex-col bg-ink-50 sm:h-auto sm:max-w-sm sm:overflow-hidden sm:rounded-card">
         <header class="flex items-center gap-2 border-b border-linha bg-white px-3 py-2">
-          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="pesando = null">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
+          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="fecharPeso">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
           <FotoDoItem :item="pesando" :categoria="catDoItem(pesando.categoriaId ?? '')" :tamanho="30" class="h-12 w-12 shrink-0 rounded-card bg-ink-50" />
           <div class="min-w-0 flex-1">
             <p class="line-clamp-2 break-words font-bold leading-tight">{{ pesando.nome }}</p>
