@@ -782,3 +782,23 @@ export function intervaloDoDia(dia?: unknown): { dia: string; inicio: string; fi
   // Bahia é UTC−3 o ano todo (sem horário de verão)
   return { dia: d, inicio: `${d}T00:00:00-03:00`, fim: `${d}T23:59:59.999-03:00` }
 }
+
+/* ---- presença das maquininhas (19/12/2026, dono: "identificar todas as maquininhas, os locais")
+ * Cada chamada da maquininha traz o local escolhido nela e as versões (telas e APK). Fica na
+ * memória do servidor (some se o servidor reinicia; volta na próxima chamada, ≤ 1 min com o app
+ * aberto). O painel junta isso com a lista de maquininhas. Nada disso decide permissão. */
+export type PresencaDaMaquininha = { pontoId: string; telas: string; apk: string; em: number }
+const presencas = new Map<string, PresencaDaMaquininha>()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export function anotarPresencaDaMaquininha(id: string, p: { pontoId: string; telas: string; apk: string }) {
+  const antes = presencas.get(id)
+  presencas.set(id, {
+    pontoId: UUID.test(p.pontoId) ? p.pontoId : antes?.pontoId ?? '',
+    telas: /^[\w.-]{1,40}$/.test(p.telas) ? p.telas : antes?.telas ?? '',
+    apk: /^[\w.-]{1,20}$/.test(p.apk) ? p.apk : antes?.apk ?? '',
+    em: Date.now(),
+  })
+}
+export function presencaDaMaquininha(id: string): PresencaDaMaquininha | null {
+  return presencas.get(id) ?? null
+}

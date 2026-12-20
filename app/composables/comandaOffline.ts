@@ -103,6 +103,19 @@ export function contaDaPulseiraGuardada(uid: string): ContaGuardada | null {
   return e?.contas.find((c) => c.pulseira === uid) ?? null
 }
 
+/** Local escolhido + versões (telas e APK) que a maquininha manda a cada chamada. */
+function identificacaoDaMaquininha(): Record<string, string> {
+  const h: Record<string, string> = {}
+  try {
+    const ponto = localStorage.getItem('dt_comanda_ponto') ?? ''
+    if (/^[0-9a-f-]{36}$/i.test(ponto)) h['x-ponto'] = ponto
+  } catch { /* sem storage */ }
+  const v = (globalThis as any).__versaoDoApp as { telas?: string; apk?: string } | undefined
+  if (v?.telas && /^[\w.-]{1,40}$/.test(v.telas)) h['x-versao-telas'] = v.telas
+  if (v?.apk && /^[\w.-]{1,20}$/.test(v.apk)) h['x-versao-apk'] = v.apk
+  return h
+}
+
 /** `$fetch` com a identidade do tablet e um tempo máximo (rede ruim ≠ rede ausente). */
 export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promise<T> {
   // Sem rede nenhuma (Wi-Fi e chip desligados ou fora de área): falha NA HORA, sem esperar o
@@ -121,6 +134,9 @@ export function chamar<T>(url: string, opcoes: Record<string, any> = {}): Promis
       // o app do tablet tem sessão longa (1 ano, ver `server/utils/sessao.ts`)
       ...(noAppDoTablet.value ? { 'x-app-comandas': 'tablet' } : {}),
       ...(noAppDoTablet.value && segredoDaMaquininha() ? { 'x-maquininha': segredoDaMaquininha() } : {}),
+      // o painel mostra em que local cada maquininha está e que versão roda (19/12, dono:
+      // "identificar todas as maquininhas")
+      ...(noAppDoTablet.value ? identificacaoDaMaquininha() : {}),
       ...(opcoes.headers ?? {}),
     },
   }) as Promise<T>

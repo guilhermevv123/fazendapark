@@ -75,7 +75,25 @@ const pareando = ref(false)
 async function carregarMaquininhas() {
   try { maquininhas.value = (await chamar<any>('/api/comandas/gestao/maquininhas')).maquininhas } catch (e) { erro.value = mensagemDoErro(e) }
 }
-onMounted(carregarMaquininhas)
+/* quem está ligada agora, em que local e com que versão (19/12): atualiza sozinho a cada 20 s */
+const telasPublicadas = ref('')
+let lacoMaquininhas: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  carregarMaquininhas()
+  lacoMaquininhas = setInterval(() => { if (!document.hidden) carregarMaquininhas() }, 20_000)
+  $fetch<any>('/comandas-app/versao.json', { query: { t: Date.now() } }).then((v) => { telasPublicadas.value = String(v?.versao ?? '') }).catch(() => {})
+})
+onBeforeUnmount(() => clearInterval(lacoMaquininhas))
+/** "1.19" > "1.9"? por partes, como número */
+function apkMaior(a: string, b: string) {
+  const pa = a.split('.').map(Number), pb = b.split('.').map(Number)
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) > (pb[i] ?? 0)
+  return false
+}
+/** o APK mais novo entre as maquininhas: quem está abaixo dele precisa instalar */
+const apkMaisNovo = computed(() => maquininhas.value.reduce((m: string, x: any) => x.versaoApk && (!m || apkMaior(x.versaoApk, m)) ? x.versaoApk : m, ''))
+const ligadas = computed(() => maquininhas.value.filter((m) => m.ativa && m.online).length)
+const ativas = computed(() => maquininhas.value.filter((m) => m.ativa).length)
 async function acaoMaquininha(body: Record<string, any>, ok = '') {
   erro.value = ''
   try {
@@ -138,10 +156,24 @@ const NIVEL: Record<string, string> = { abertura: 'Abertura de conta — só abr
         <button type="submit" class="btn-primario" :disabled="pareando || parear.codigo.replace(/\D/g, '').length !== 6 || parear.nome.trim().length < 2">{{ pareando ? 'Liberando…' : 'Liberar' }}</button>
       </form>
       <p class="text-xs text-ink-600">{{ NIVEL[parear.nivel] }}</p>
+      <p v-if="ativas" class="text-sm font-semibold text-ink-800" data-parte="maquininhas-ligadas">{{ ligadas }} de {{ ativas }} maquininha(s) ligada(s) agora</p>
       <ul v-if="maquininhas.length" class="divide-y divide-linha">
         <li v-for="m in maquininhas" :key="m.id" class="flex flex-wrap items-center justify-between gap-2 py-3" :class="m.ativa ? '' : 'opacity-50'">
-          <span class="min-w-0"><b>{{ m.nome }}</b>
-            <span class="block text-xs text-ink-600">{{ m.modelo || m.aparelho }} · último uso {{ quando(m.ultimoUso) }}<template v-if="!m.ativa"> · desligada</template></span></span>
+          <span class="min-w-0">
+            <span class="flex flex-wrap items-center gap-2">
+              <b>{{ m.nome }}</b>
+              <span v-if="m.ativa" class="inline-flex items-center gap-1 text-xs font-semibold" :class="m.online ? 'text-success-700' : 'text-ink-600'">
+                <span class="inline-block h-2 w-2 rounded-full" :class="m.online ? 'bg-success-600' : 'bg-ink-300'" />{{ m.online ? 'Ligada agora' : 'Sem sinal' }}
+              </span>
+              <span v-if="m.local" class="rounded bg-ink-100 px-1.5 py-0.5 text-xs font-semibold text-ink-800" :title="m.localAtivo ? '' : 'Este local está desativado'">{{ m.local }}<template v-if="m.localAtivo === false"> (desativado)</template></span>
+              <span v-else-if="m.ativa" class="text-xs text-ink-600">sem local escolhido</span>
+            </span>
+            <span class="block text-xs text-ink-600">{{ m.modelo || m.aparelho }} · último sinal {{ quando(m.ultimoUso) }}<template v-if="!m.ativa"> · desligada</template></span>
+            <span v-if="m.ativa && (m.versaoApk || m.versaoTelas)" class="block text-xs text-ink-600">
+              <template v-if="m.versaoApk">App {{ m.versaoApk }}<b v-if="apkMaisNovo && m.versaoApk !== apkMaisNovo && apkMaior(apkMaisNovo, m.versaoApk)" class="text-warning-700"> · instalar o {{ apkMaisNovo }}</b> · </template>
+              <template v-if="m.versaoTelas">telas {{ m.versaoTelas }}<b v-if="telasPublicadas && m.versaoTelas !== telasPublicadas" class="text-warning-700"> · atualizando</b><template v-else-if="telasPublicadas"> · em dia</template></template>
+            </span>
+          </span>
           <span v-if="m.ativa" class="flex flex-wrap items-center gap-2">
             <select :value="m.nivel" class="campo w-auto" aria-label="Função" @change="acaoMaquininha({ acao: 'mudar', id: m.id, nivel: ($event.target as HTMLSelectElement).value }, 'Função mudada.')">
               <option v-for="(t, k) in NIVEL" :key="k" :value="k">{{ t.split(' — ')[0] }}</option>

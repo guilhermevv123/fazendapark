@@ -10,7 +10,7 @@
  * cardápio, cadastra pulseira e liga quando estiver pronto.
  */
 import { caminhoDaRota, mutacaoDeOutroSite } from '../utils/caminho'
-import { conferirPinDoLink, configDaComanda, hashDoLink, maquininhaPeloSegredo, type ContextoDaComanda, type Nivel } from '../utils/comandas'
+import { anotarPresencaDaMaquininha, conferirPinDoLink, configDaComanda, hashDoLink, maquininhaPeloSegredo, type ContextoDaComanda, type Nivel } from '../utils/comandas'
 import { q1 } from '../utils/db'
 import { lerSessao } from '../utils/sessao'
 
@@ -69,6 +69,11 @@ export default defineEventHandler(async (event) => {
     if (!m) {
       throw createError({ statusCode: 401, statusMessage: 'Esta maquininha foi desligada no painel. Ela vai pedir um código novo.', data: { codigo: 'maquininha' } })
     }
+    anotarPresencaDaMaquininha(m.id, {
+      pontoId: String(getRequestHeader(event, 'x-ponto') ?? ''),
+      telas: String(getRequestHeader(event, 'x-versao-telas') ?? ''),
+      apk: String(getRequestHeader(event, 'x-versao-apk') ?? ''),
+    })
     if (caminho === SITUACAO_DA_MAQUININHA && event.method === 'GET') {
       ;(event.context as any).maquininha = m
       return

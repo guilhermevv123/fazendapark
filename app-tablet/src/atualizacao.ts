@@ -26,6 +26,10 @@ export const versaoDasTelas = ref('')
 export const atualizacaoPronta = ref(false)
 /** versão do APK instalado ("1.19"); vazio no navegador */
 export const versaoDoApk = ref('')
+/** deixa as versões onde o `chamar` (composables/comandaOffline) lê, pro painel saber quem é quem */
+function avisarVersao() {
+  ;(globalThis as any).__versaoDoApp = { telas: versaoDasTelas.value, apk: versaoDoApk.value }
+}
 
 let pronto: { id: string; versao: string } | null = null
 let conferindo = false
@@ -48,6 +52,7 @@ async function lerVersaoLocal() {
     const r = await fetch(`./versao-telas.json?t=${Date.now()}`)
     versaoDasTelas.value = String((await r.json())?.versao ?? '')
   } catch { versaoDasTelas.value = '' }
+  avisarVersao()
 }
 
 async function conferir() {
@@ -97,7 +102,7 @@ export async function ligarAtualizacao(podeTrocarAgora: () => boolean) {
   if (!Capacitor.isNativePlatform()) return
   podeTrocar = podeTrocarAgora
   CapacitorUpdater.notifyAppReady().catch(() => {})
-  CapacitorUpdater.getBuiltinVersion().then((v) => { versaoDoApk.value = v.version }).catch(() => {})
+  CapacitorUpdater.getBuiltinVersion().then((v) => { versaoDoApk.value = v.version; avisarVersao() }).catch(() => {})
   await lerVersaoLocal()
   conferir()
   setInterval(conferir, MINUTOS_ENTRE_CONFERENCIAS * 60_000)
