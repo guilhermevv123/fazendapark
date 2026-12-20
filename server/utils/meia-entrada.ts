@@ -60,7 +60,7 @@ export const MOTIVOS: Record<string, MotivoDeMeia> = {
     exigeNumero: true,
   },
   idoso: {
-    rotulo: 'Idoso (60 anos ou mais)',
+    rotulo: 'Idoso (65 anos ou mais)',
     documento: 'Documento oficial com foto que mostre a data de nascimento',
     base: 'Lei 10.741/2003 (Estatuto do Idoso), art. 23',
     exigeNumero: false,
@@ -94,7 +94,7 @@ export const MOTIVOS: Record<string, MotivoDeMeia> = {
 /** As chaves, na ordem em que o painel e o checkout listam. */
 export const CHAVES_DE_MOTIVO = Object.keys(MOTIVOS)
 
-/** "Estudante, Idoso (60 anos ou mais), …" — pra dentro de mensagem de erro. */
+/** "Estudante, Idoso (65 anos ou mais), …" — pra dentro de mensagem de erro. */
 export const MOTIVOS_EM_TEXTO = CHAVES_DE_MOTIVO.map((k) => MOTIVOS[k].rotulo).join(', ')
 
 export const motivoValido = (m: unknown): m is string =>

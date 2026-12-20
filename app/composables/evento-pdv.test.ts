@@ -149,7 +149,7 @@ describe('balcão — a tela', () => {
     expect(w.text()).toContain('Motivo da meia-entrada')
     const opcoes = w.findAll('select option').map((o) => o.text())
     expect(opcoes).toContain('Estudante')
-    expect(opcoes).toContain('Idoso (60 anos ou mais)')
+    expect(opcoes).toContain('Idoso (65 anos ou mais)')
   })
 })
 

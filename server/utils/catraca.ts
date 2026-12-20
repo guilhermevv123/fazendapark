@@ -481,7 +481,7 @@ export function mensagemDoPassaporte(p: PassagemDePassaporte): string {
 export type MeiaDoIngresso = {
   /** o motivo declarado na compra; `null` na meia velha e na do balcão */
   motivo: string | null
-  /** "Estudante", "Idoso (60 anos ou mais)"… — o que o operador lê primeiro */
+  /** "Estudante", "Idoso (65 anos ou mais)"… — o que o operador lê primeiro */
   rotulo: string
   /** QUAL papel pedir, em uma frase */
   documento: string

@@ -1203,7 +1203,7 @@ describe('meiaDoIngresso (sem banco)', () => {
       half_reason: 'idoso', half_document: null, especie: 'meia',
       half_document_required: 'Certidão de nascimento — texto da época da compra',
     })
-    expect(m!.rotulo).toBe('Idoso (60 anos ou mais)')
+    expect(m!.rotulo).toBe('Idoso (65 anos ou mais)')
     expect(m!.documento, 'a lei mudou e a tela deixou de mostrar o que foi prometido')
       .toBe('Certidão de nascimento — texto da época da compra')
   })

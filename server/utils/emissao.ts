@@ -158,7 +158,7 @@ export function eCortesia(
  */
 export const EXIGENCIA_SEM_MOTIVO =
   'Documento que comprove o direito à meia-entrada: carteira de estudante, '
-  + 'documento com foto que mostre a idade (60 anos ou mais), laudo ou cartão de PCD, '
+  + 'documento com foto que mostre a idade (65 anos ou mais), laudo ou cartão de PCD, '
   + 'ID Jovem, ou carteira funcional de professor da rede pública.'
 
 /**

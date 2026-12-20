@@ -1941,7 +1941,7 @@ useHead({
           MEIA-ENTRADA SEM MOTIVO REGISTRADO
         </p>
         <p class="mt-2 text-xl font-semibold leading-snug text-tinta">
-          Peça o documento de estudante, idoso (60+), PCD, ID Jovem ou professor,
+          Peça o documento de estudante, idoso (65+), PCD, ID Jovem ou professor,
           conforme a regra do evento.
         </p>
         <p class="titulo mt-4 text-base font-semibold text-tinta-rotulo">

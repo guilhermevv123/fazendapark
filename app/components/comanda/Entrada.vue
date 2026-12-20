@@ -164,11 +164,11 @@ async function conferirDados() {
 interface Opcao { chave: string; lotId: string; tipoId: string | null; grupo: string; nome: string; especie: 'inteira' | 'meia' | 'gratuito'; precoCents: number; siteCents: number | null; meia: boolean; disponivel: number; semLimite: boolean }
 /**
  * Quem tem direito a cada espécie, dito na tela (regra do parque, a mesma do robô do WhatsApp:
- * até 3 anos, autista e cadeirante não pagam; idoso e PCD pagam meia; a partir de 4 anos, inteira).
+ * até 3 anos, autista e cadeirante não pagam; idoso 65+ e PCD pagam meia; a partir de 4 anos, inteira).
  */
 const AJUDA: Record<Opcao['especie'], string> = {
   inteira: 'A partir de 4 anos',
-  meia: 'Idoso ou pessoa com deficiência. Peça o documento.',
+  meia: 'Idoso (65 anos ou mais) ou pessoa com deficiência. Peça o documento.',
   gratuito: 'Peça o documento (certidão, laudo ou carteira).',
 }
 /** as opções em blocos por lote, na ordem do catálogo */
