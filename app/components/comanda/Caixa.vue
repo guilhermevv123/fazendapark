@@ -8,7 +8,7 @@
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, estado, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
-import { dataHora, reais } from '~/composables/formato'
+import { dataHora, reais, semAcento } from '~/composables/formato'
 import CampoMoeda from '~/components/CampoMoeda.vue'
 import ComandaAbrirConta from '~/components/comanda/AbrirConta.vue'
 import ComandaConta from '~/components/comanda/Conta.vue'
@@ -64,10 +64,10 @@ watch(busca, (t) => {
 })
 // a lista da esquerda: as contas abertas (da cópia que o tablet já tem), filtradas na hora
 const abertas = computed(() => {
-  const t = busca.value.trim().toLowerCase()
+  const t = semAcento(busca.value.trim())
   const todas = estado.value?.contas ?? []
   if (!t) return todas
-  return todas.filter((c) => c.nome.toLowerCase().includes(t) || c.responsavelNome.toLowerCase().includes(t)
+  return todas.filter((c) => semAcento(c.nome).includes(t) || semAcento(c.responsavelNome).includes(t)
     || String(c.numero) === t || (c.pulseira ?? '').includes(t))
 })
 const listaDaEsquerda = computed(() => {

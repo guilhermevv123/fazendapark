@@ -8,7 +8,7 @@
  * Mudar o preço não mexe em conta já lançada.
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
-import { reais } from '~/composables/formato'
+import { reais, semAcento } from '~/composables/formato'
 import { buscarIcones, iconeDaCategoria, iconeDoItem, nomeDoIcone } from '~/composables/comandaIcones'
 import ComandaIcone from '~/components/comanda/Icone.vue'
 import FotoDoItem from '~/components/comanda/FotoDoItem.vue'
@@ -34,10 +34,10 @@ const busca = ref('')
 const mostrar = ref<'ativos' | 'balanca' | 'desativados'>('ativos')
 const catDe = (id: string) => d.value?.categorias.find((c: any) => c.id === id)
 const produtos = computed(() => {
-  const b = busca.value.trim().toLowerCase()
+  const b = semAcento(busca.value.trim())
   return (d.value?.itens ?? []).filter((i: any) =>
     (!categoria.value || i.categoriaId === categoria.value)
-    && (!b || i.nome.toLowerCase().includes(b))
+    && (!b || semAcento(i.nome).includes(b))
     && (mostrar.value === 'desativados' ? !i.ativo : i.ativo &&(mostrar.value !== 'balanca' || i.porPeso)))
 })
 const contar = (catId: string) => (d.value?.itens ?? []).filter((i: any) => i.ativo && i.categoriaId === catId).length

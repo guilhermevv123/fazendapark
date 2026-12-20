@@ -5,7 +5,7 @@
  * "Baixar planilha" leva a tabela de itens (a mais pedida pra conferir estoque).
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
-import { diaLocal, diaLocalMais, primeiroDiaDoMes, reais } from '~/composables/formato'
+import { diaLocal, diaLocalMais, primeiroDiaDoMes, reais, semAcento } from '~/composables/formato'
 
 const de = ref(diaLocal())
 const ate = ref(diaLocal())
@@ -41,8 +41,8 @@ const buscaItem = ref('')
 const catItem = ref('')
 const ordem = ref<'vendidoCents' | 'quantidade' | 'nome'>('vendidoCents')
 const itens = computed(() => {
-  const b = buscaItem.value.trim().toLowerCase()
-  const l = (d.value?.porItem ?? []).filter((i: any) => (!b || i.nome.toLowerCase().includes(b)) && (!catItem.value || i.categoria === catItem.value))
+  const b = semAcento(buscaItem.value.trim())
+  const l = (d.value?.porItem ?? []).filter((i: any) => (!b || semAcento(i.nome).includes(b)) && (!catItem.value || i.categoria === catItem.value))
   return [...l].sort((a: any, z: any) => ordem.value === 'nome' ? a.nome.localeCompare(z.nome) : z[ordem.value] - a[ordem.value])
 })
 

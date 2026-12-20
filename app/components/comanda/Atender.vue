@@ -17,7 +17,7 @@ import {
   chamar, conferirLocalAutomatico, contaDaPulseiraGuardada, desfazerDaFila, ehFaltaDeRede, enfileirar, falhouARede, estado, faixaLarga, marcarLocalAutomatico, mensagemDoErro, semRedeNenhuma, noAppDoTablet, novoIdLocal, online, sincronizar,
   type ContaGuardada,
 } from '~/composables/comandaOffline'
-import { dataHora, reais } from '~/composables/formato'
+import { dataHora, reais, semAcento } from '~/composables/formato'
 import { iconeDaCategoria, iconeDoItem } from '~/composables/comandaIcones'
 import ComandaIcone from '~/components/comanda/Icone.vue'
 import FotoDoItem from '~/components/comanda/FotoDoItem.vue'
@@ -283,8 +283,6 @@ onMounted(() => {
 })
 onBeforeUnmount(() => mqLarga?.removeListener(mudouLargura))
 const buscaItem = ref('')
-/** texto para comparar: sem acento, minúsculo */
-const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 /** cada palavra buscada sem o "s" do plural: "cervejas" acha "Cerveja long neck" (20/12/2026) */
 const palavrasDaBusca = computed(() => semAcento(buscaItem.value).split(/\s+/).filter(Boolean)
   .map((p) => (p.length > 3 && p.endsWith('s') ? p.slice(0, -1) : p)))

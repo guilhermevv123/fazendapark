@@ -358,3 +358,6 @@ export function centavosDaTecla(antes: string, depois: string, sel?: { ini: numb
   if (d.length < a.length) return Number(valor.slice(0, -1) || '0')
   return centavosDigitados(d)
 }
+
+/** texto para busca: sem acento e minúsculo — "picole" acha "PICOLÉ" e vice-versa (20/12/2026) */
+export const semAcento = (s: string) => (s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
