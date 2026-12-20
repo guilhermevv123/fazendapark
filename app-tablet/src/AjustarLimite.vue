@@ -96,14 +96,14 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltar))
       <div class="card p-5">
         <p class="text-sm font-semibold text-ink-600">Conta nº {{ conta.numero }} · cartão {{ uid }}</p>
         <p class="titulo line-clamp-2 text-2xl font-bold">{{ conta.nome }}</p>
-        <div class="mt-3 grid grid-cols-2 gap-3">
-          <div class="rounded-card bg-fundo-cinza p-3">
-            <p class="text-xs font-semibold uppercase tracking-wider text-ink-600">Limite atual</p>
-            <p class="titulo text-xl font-bold tabular-nums" data-parte="limite-atual">{{ conta.limiteCents ? reais(conta.limiteCents) : 'Sem limite' }}</p>
+        <div class="mt-3 grid grid-cols-2 gap-2">
+          <div class="rounded-card bg-fundo-cinza p-2.5">
+            <p class="text-xs font-semibold uppercase tracking-wider text-ink-600">Limite</p>
+            <p class="titulo whitespace-nowrap text-lg font-bold tabular-nums" data-parte="limite-atual">{{ conta.limiteCents ? reais(conta.limiteCents) : 'Sem limite' }}</p>
           </div>
-          <div class="rounded-card bg-fundo-cinza p-3">
-            <p class="text-xs font-semibold uppercase tracking-wider text-ink-600">Já gastou</p>
-            <p class="titulo text-xl font-bold tabular-nums">{{ reais(gasto) }}</p>
+          <div class="rounded-card bg-fundo-cinza p-2.5">
+            <p class="text-xs font-semibold uppercase tracking-wider text-ink-600">Gastou</p>
+            <p class="titulo whitespace-nowrap text-lg font-bold tabular-nums">{{ reais(gasto) }}</p>
           </div>
         </div>
       </div>
@@ -111,12 +111,12 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltar))
       <div class="card space-y-3 p-5">
         <label class="block">
           <span class="rotulo">Novo limite</span>
-          <CampoMoeda v-model="novo" :maximo="10_000_000" class="text-2xl" />
+          <CampoMoeda v-model="novo" :maximo="10_000_000" class="text-xl" />
         </label>
         <div class="grid grid-cols-3 gap-2">
-          <button type="button" class="btn-secundario min-h-[52px] text-base font-bold" data-acao="menos-100" @click="somar(-10000)">− R$ 100</button>
-          <button type="button" class="btn-secundario min-h-[52px] text-base font-bold" data-acao="mais-100" @click="somar(10000)">+ R$ 100</button>
-          <button type="button" class="btn-secundario min-h-[52px] text-base font-bold" data-acao="mais-500" @click="somar(50000)">+ R$ 500</button>
+          <button type="button" class="btn-secundario min-h-[52px] whitespace-nowrap px-1 text-sm font-bold" data-acao="menos-100" @click="somar(-10000)">− R$ 100</button>
+          <button type="button" class="btn-secundario min-h-[52px] whitespace-nowrap px-1 text-sm font-bold" data-acao="mais-100" @click="somar(10000)">+ R$ 100</button>
+          <button type="button" class="btn-secundario min-h-[52px] whitespace-nowrap px-1 text-sm font-bold" data-acao="mais-500" @click="somar(50000)">+ R$ 500</button>
         </div>
         <p v-if="abaixoDoGasto" class="faixa-aviso text-sm">O limite não pode ficar abaixo do que já foi gasto ({{ reais(gasto) }}).</p>
         <p v-else-if="novo === 0" class="text-sm text-ink-600">R$ 0,00 = sem limite.</p>
