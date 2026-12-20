@@ -51,13 +51,23 @@ const conferindo = ref(false)
 const menorDoCartao = ref(false)
 const entregue = ref<{ nome: string; numero: number | null } | null>(null)
 
+/*
+ * 20/12/2026 (dono: "posso colocar vários números"): o campo cortava no limite, mas quando o valor
+ * cortado era igual ao anterior o Vue não redesenhava e o dígito a mais ficava na tela. Agora a
+ * máscara escreve de volta no próprio campo, sempre: CPF 11 dígitos, data 8, telefone 11.
+ */
+function escreverNoCampo(e: Event, texto: string) {
+  const el = e.target as HTMLInputElement
+  if (el.value !== texto) el.value = texto
+  return texto
+}
 function digitarCpf(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
-  cpf.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2')
+  cpf.value = escreverNoCampo(e, d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2'))
 }
 function digitarNascimento(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 8)
-  nascimento.value = d.replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3')
+  nascimento.value = escreverNoCampo(e, d.replace(/^(\d{2})(\d)/, '$1/$2').replace(/^(\d{2})\/(\d{2})(\d)/, '$1/$2/$3'))
 }
 /** Dígitos verificadores do CPF (o servidor confere de novo). */
 function cpfConfere(v: string): boolean {
@@ -82,7 +92,7 @@ const dataErrada = computed(() => nascimento.value.length === 10 && idadePela(na
 const idade = computed(() => idadePela(nascimento.value))
 function digitarFone(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
-  telefone.value = d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? '-' + d.slice(d.length > 10 ? 7 : 6) : ''}` : d
+  telefone.value = escreverNoCampo(e, d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? '-' + d.slice(d.length > 10 ? 7 : 6) : ''}` : d)
 }
 const falta = computed(() => {
   const f: string[] = []
@@ -198,14 +208,14 @@ function proximoCartao() {
       <h1 class="titulo text-2xl font-bold">Entregar cartão</h1>
       <div class="card space-y-3 p-5">
         <label class="block"><span class="rotulo">CPF</span>
-          <input :value="cpf" class="campo text-lg" :class="cpfErrado ? 'border-erro' : ''" inputmode="numeric" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
+          <input :value="cpf" class="campo text-lg" :class="cpfErrado ? 'border-erro' : ''" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
         <p v-if="cpfErrado" class="text-sm font-bold text-erro" data-aviso="cpf">CPF inválido. Confira os números.</p>
         <label class="block"><span class="rotulo">Data de nascimento</span>
-          <input :value="nascimento" class="campo text-lg" :class="dataErrada ? 'border-erro' : ''" inputmode="numeric" placeholder="dd/mm/aaaa" data-campo="nascimento" @input="digitarNascimento"></label>
+          <input :value="nascimento" class="campo text-lg" :class="dataErrada ? 'border-erro' : ''" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-campo="nascimento" @input="digitarNascimento"></label>
         <p v-if="dataErrada" class="text-sm font-bold text-erro" data-aviso="nascimento">Data inválida. Confira dia, mês e ano.</p>
         <p v-else-if="idade !== null && idade < 18" class="text-sm font-bold text-erro" data-aviso="menor">Menor de 18 anos: o cartão não lança bebida alcoólica.</p>
         <label class="block"><span class="rotulo">Telefone com DDD</span>
-          <input :value="telefone" class="campo text-lg" inputmode="tel" placeholder="(77) 99999-0000" data-campo="telefone" @input="digitarFone"></label>
+          <input :value="telefone" class="campo text-lg" inputmode="tel" maxlength="15" placeholder="(77) 99999-0000" data-campo="telefone" @input="digitarFone"></label>
         <label class="block"><span class="rotulo">Nome completo</span>
           <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
       </div>

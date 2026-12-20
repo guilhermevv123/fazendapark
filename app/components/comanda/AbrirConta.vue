@@ -53,6 +53,8 @@ const codigo = ref('')
 function digitarCpf(e: Event) {
   const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
   documento.value = d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d{1,2})$/, '.$1-$2')
+  // valor cortado igual ao anterior não redesenha: escreve de volta no campo (20/12/2026)
+  ;(e.target as HTMLInputElement).value = documento.value
 }
 /** o que ainda falta preencher no "sem ingresso" (mostrado embaixo do botão) */
 const faltaManual = computed(() => {
@@ -126,7 +128,7 @@ async function abrir() {
       <label class="block"><span class="rotulo">Nome completo</span><input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words"></label>
       <div class="grid gap-3 sm:grid-cols-2">
         <label class="block"><span class="rotulo">WhatsApp com DDD</span><input v-model="telefone" class="campo" inputmode="tel" placeholder="77 99999-0000"></label>
-        <label class="block"><span class="rotulo">CPF</span><input :value="documento" class="campo" inputmode="numeric" placeholder="000.000.000-00" @input="digitarCpf"></label>
+        <label class="block"><span class="rotulo">CPF</span><input :value="documento" class="campo" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" @input="digitarCpf"></label>
       </div>
       <label class="block"><span class="rotulo">Endereço (rua, número, bairro e cidade)</span><input v-model="endereco" class="campo" autocomplete="off" maxlength="300"></label>
       <template v-if="!semCodigo">
