@@ -20,7 +20,7 @@ import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import { nfc } from './nfc'
-import { atualizacaoPronta, ligarAtualizacao, versaoDasTelas } from './atualizacao'
+import { atualizacaoPronta, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
 
 noAppDoTablet.value = true
@@ -312,7 +312,7 @@ watch(() => nfc.ultima.value, (u) => {
         </p>
         <p v-if="erro" class="faixa-erro text-left" role="alert">{{ erro }}</p>
         <p v-else class="text-[14px] text-ink-600">Assim que o gerente liberar, ela abre sozinha. Não precisa de login.</p>
-        <p class="text-xs text-ink-600" data-parte="versao">Versão {{ versaoDasTelas || 'de fábrica' }}</p>
+        <p class="text-xs text-ink-600" data-parte="versao"><template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}</p>
       </section>
         </div>
       </main>
@@ -389,7 +389,7 @@ watch(() => nfc.ultima.value, (u) => {
               </RouterLink>
             </nav>
             <p class="text-center text-xs text-ink-600" data-parte="versao">
-              Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
+              <template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
             </p>
           </section>
           <ComandaEntrada v-else-if="aba === 'abrir'" />

@@ -24,6 +24,8 @@ const MINUTOS_ENTRE_CONFERENCIAS = 5
 export const versaoDasTelas = ref('')
 /** versão baixada esperando a maquininha ficar parada no menu */
 export const atualizacaoPronta = ref(false)
+/** versão do APK instalado ("1.19"); vazio no navegador */
+export const versaoDoApk = ref('')
 
 let pronto: { id: string; versao: string } | null = null
 let conferindo = false
@@ -95,6 +97,7 @@ export async function ligarAtualizacao(podeTrocarAgora: () => boolean) {
   if (!Capacitor.isNativePlatform()) return
   podeTrocar = podeTrocarAgora
   CapacitorUpdater.notifyAppReady().catch(() => {})
+  CapacitorUpdater.getBuiltinVersion().then((v) => { versaoDoApk.value = v.version }).catch(() => {})
   await lerVersaoLocal()
   conferir()
   setInterval(conferir, MINUTOS_ENTRE_CONFERENCIAS * 60_000)
