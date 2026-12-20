@@ -60,7 +60,8 @@ export async function instalarApkNovo() {
 }
 
 let pronto: { id: string; versao: string } | null = null
-let conferindo = false
+let conferindo: Promise<void> | null = null
+let falhouAUltima = false
 let podeTrocar: () => boolean = () => false
 
 /** "1.17" ≥ "1.9"? (por partes, como número) */
@@ -83,12 +84,16 @@ async function lerVersaoLocal() {
   avisarVersao()
 }
 
-async function conferir() {
-  if (conferindo || pronto) return
-  conferindo = true
+function conferir(): Promise<void> {
+  if (pronto) return Promise.resolve()
+  return conferindo ??= conferirDeVerdade().finally(() => { conferindo = null })
+}
+
+async function conferirDeVerdade() {
+  falhouAUltima = false
   try {
     const r = await fetch(`${ENDERECO_DO_SISTEMA}/comandas-app/versao.json?t=${Date.now()}`)
-    if (!r.ok) return
+    if (!r.ok) { falhouAUltima = true; return }
     const v = await r.json() as { versao?: string; arquivo?: string; checksum?: string; apkMinimo?: string; apk?: { versao?: string; url?: string } }
     const { version: apk } = await CapacitorUpdater.getBuiltinVersion()
     // APK novo publicado? (vale mesmo quando as telas não mudaram)
@@ -113,10 +118,21 @@ async function conferir() {
     atualizacaoPronta.value = true
     tentarTrocar()
   } catch (e) {
+    falhouAUltima = true
     console.warn('[atualizacao] não conferiu agora', e)
-  } finally {
-    conferindo = false
   }
+}
+
+/**
+ * Puxou a tela do menu pra baixo (pedido do dono, 20/12/2026: "sempre que eu descer a tela, ela
+ * dá uma recarregada e vê se está na versão mais atualizada"). Confere NA HORA; tendo versão
+ * nova, já troca (o menu está parado). Devolve o que dizer na tela.
+ */
+export async function conferirAgora(): Promise<'nova' | 'em-dia' | 'erro'> {
+  if (!Capacitor.isNativePlatform()) return 'em-dia'
+  await conferir()
+  if (pronto) { tentarTrocar(); return 'nova' }
+  return falhouAUltima ? 'erro' : 'em-dia'
 }
 
 function tentarTrocar() {

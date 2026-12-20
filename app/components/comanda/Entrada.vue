@@ -14,7 +14,7 @@
  *   link vai pro WhatsApp e a tela segue direto pro "Encoste o cartão" com os mesmos dados (CPF).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, estado, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 import { reais } from '~/composables/formato'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
@@ -59,7 +59,6 @@ const entregue = ref<{ nome: string; numero: number | null } | null>(null)
 /** Ingresso comprado no site com este CPF (evento ativo): a conta abre ligada a ele. */
 const ingressoDoSite = ref<{ codigo: string; evento: string; livres: number } | null>(null)
 /** Só as maquininhas marcadas no painel ("Vende ingresso") mostram o Comprar ingresso. */
-const vendeIngresso = computed(() => !!estado.value?.eu?.vendeIngresso)
 
 /*
  * 20/12/2026 (dono: "posso colocar vários números"): o campo cortava no limite, mas quando o valor
@@ -335,7 +334,7 @@ function proximoCartao() {
           <span class="block text-sm text-ink-600">Cartão de consumo com o CPF do cliente</span>
         </span>
       </button>
-      <button v-if="vendeIngresso" type="button" data-acao="comprar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="comprarIngresso">
+      <button type="button" data-acao="comprar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="comprarIngresso">
         <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4zM14 6v12" /></svg>
         </span>
@@ -357,7 +356,7 @@ function proximoCartao() {
             <option v-for="e in catalogo.eventos" :key="e.id" :value="e.id">{{ e.nome }}</option>
           </select>
           <p v-else class="text-ink-600">{{ catalogo.evento.nome }}</p>
-          <p v-if="!opcoes.length" class="card p-6 text-center text-ink-700">Nenhum ingresso liberado para a bilheteria neste evento.</p>
+          <p v-if="!opcoes.length" class="card p-6 text-center text-ink-700">Nenhum lote ligado para a bilheteria neste evento. No painel, abra o evento → Lotes e ligue o lote com o canal Bilheteria.</p>
           <div v-for="o in opcoes" :key="o.chave" class="card space-y-2 p-4" :data-opcao="o.chave">
             <div class="flex items-center gap-3">
               <div class="min-w-0 flex-1">

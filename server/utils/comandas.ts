@@ -82,7 +82,7 @@ export interface ConfigDaComanda {
 
 export const CONFIG_PADRAO: ConfigDaComanda = {
   ativo: false,
-  limitePadraoCents: 0, // sem limite (o dono, 11/11/2026); o gerente pode pôr um em Equipe e regras
+  limitePadraoCents: 70000, // R$ 700 por cartão (o dono, 20/12/2026; antes: sem limite). Muda em Equipe e regras
   atendenteFechaConta: true, // atendente e caixa fecham conta (o dono, 11/11/2026)
   minutosParaDesfazer: 5,
   avisoContaAltaCents: 50000,

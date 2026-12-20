@@ -9,7 +9,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { aparelho, chamar, conferirLocalAutomatico, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha, tempoDaInternet } from '~/composables/comandaOffline'
+import { aparelho, chamar, conferirLocalAutomatico, sincronizar, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha, tempoDaInternet } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -19,8 +19,9 @@ import ComandaEntrada from '~/components/comanda/Entrada.vue'
 import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
+import AjustarLimite from './AjustarLimite.vue'
 import { nfc } from './nfc'
-import { apkNovo, apkSeAtualiza, atualizacaoPronta, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
+import { apkNovo, apkSeAtualiza, atualizacaoPronta, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
 
 noAppDoTablet.value = true
@@ -197,14 +198,16 @@ const OPCOES: Record<string, Opcao> = {
   pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
   devolver: { id: 'devolver', nome: 'Devolver item', resumo: 'Cliente devolve o que sobrou', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' },
   hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+  // Ajustar limite (20/12/2026, dono): no menu de todas; encosta o cartão e muda o limite
+  limite: { id: 'limite', nome: 'Ajustar limite', resumo: 'Aumentar ou diminuir o limite do cartão', icone: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
   historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
 }
 const opcoes = computed<Opcao[]>(() => {
-  const ids = nivelId.value === 'abertura' ? ['abrir', 'historico']
-    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'historico']
+  const ids = nivelId.value === 'abertura' ? ['abrir', 'limite', 'historico']
+    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'limite', 'historico']
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'pagar', 'devolver', 'hoje', 'historico']
-    : ['abrir', 'pedido', 'balanca', 'pagar', 'hoje', 'historico']
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'pagar', 'devolver', 'limite', 'hoje', 'historico']
+    : ['abrir', 'pedido', 'balanca', 'pagar', 'limite', 'hoje', 'historico']
   // a Balança só aparece se houver produto vendido ao quilo cadastrado
   const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
   return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
@@ -252,6 +255,44 @@ function escolherLocal(id: string) {
 function teclaDosLocais(e: KeyboardEvent) { if (e.key === 'Escape' && escolhendoLocal.value) escolhendoLocal.value = false }
 onMounted(() => document.addEventListener('keydown', teclaDosLocais))
 onBeforeUnmount(() => document.removeEventListener('keydown', teclaDosLocais))
+/*
+ * Puxar pra atualizar (20/12/2026, dono: "sempre que eu descer a tela, ela dá uma recarregada e vê
+ * se está na versão mais atualizada"). No menu, arrastar o dedo pra baixo (com a tela no topo)
+ * confere a versão na hora e recarrega o cardápio/locais. Tocar na linha da versão faz o mesmo.
+ */
+const PUXAR_PX = 110
+const puxado = ref(0)
+const atualizando = ref(false)
+const avisoAtualizacao = ref('')
+let inicioY: number | null = null
+let tempoAvisoAtualizacao: ReturnType<typeof setTimeout> | undefined
+function dedoDesceu(e: TouchEvent) { inicioY = window.scrollY <= 0 && !atualizando.value ? e.touches[0]!.clientY : null }
+function dedoAndou(e: TouchEvent) {
+  if (inicioY === null) return
+  puxado.value = Math.max(0, Math.min(e.touches[0]!.clientY - inicioY, PUXAR_PX * 1.5))
+}
+function dedoSubiu() {
+  const foi = puxado.value >= PUXAR_PX
+  inicioY = null
+  puxado.value = 0
+  if (foi) procurarAtualizacao()
+}
+async function procurarAtualizacao() {
+  if (atualizando.value) return
+  atualizando.value = true
+  avisoAtualizacao.value = 'Procurando atualização…'
+  clearTimeout(tempoAvisoAtualizacao)
+  try {
+    const [r] = await Promise.all([conferirAgora(), sincronizar().catch(() => null)])
+    avisoAtualizacao.value = r === 'nova' ? 'Versão nova! Atualizando agora…'
+      : r === 'erro' ? 'Sem internet para conferir agora. Tente de novo.'
+      : 'Tudo atualizado. Esta é a versão mais nova.'
+    bip(r === 'erro' ? 'erro' : 'ok')
+  } finally {
+    atualizando.value = false
+    tempoAvisoAtualizacao = setTimeout(() => { avisoAtualizacao.value = '' }, 4000)
+  }
+}
 const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
@@ -343,7 +384,14 @@ watch(() => nfc.ultima.value, (u) => {
       <main class="mx-auto px-4 py-4 sm:px-5 sm:py-6" :class="coluna">
         <ComandaSituacao discreta>
           <!-- MENU -->
-          <section v-if="aba === 'menu'" class="space-y-5" data-tela="menu">
+          <section v-if="aba === 'menu'" class="space-y-5" data-tela="menu"
+                   @touchstart.passive="dedoDesceu" @touchmove.passive="dedoAndou" @touchend="dedoSubiu" @touchcancel="dedoSubiu">
+            <!-- puxar pra atualizar -->
+            <div v-if="puxado || atualizando || avisoAtualizacao" class="flex items-center justify-center gap-2 overflow-hidden text-sm font-semibold text-acao transition-[height]"
+                 :style="{ height: (puxado ? Math.max(puxado / 1.5, 28) : 32) + 'px' }" data-parte="puxar-atualizar">
+              <svg viewBox="0 0 24 24" class="h-5 w-5" :class="atualizando ? 'animate-spin' : ''" :style="puxado ? { transform: `rotate(${puxado * 2}deg)` } : undefined" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7M21 4v5h-5" /></svg>
+              <span>{{ puxado ? (puxado >= PUXAR_PX ? 'Solte para atualizar' : 'Puxe para atualizar') : avisoAtualizacao }}</span>
+            </div>
             <button type="button" class="card flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition active:scale-[0.99] active:bg-acao-claro"
                     data-parte="maquininha" data-acao="trocar-local" @click="abrirLocais">
               <span class="min-w-0">
@@ -407,9 +455,10 @@ watch(() => nfc.ultima.value, (u) => {
                 <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
               </RouterLink>
             </nav>
-            <p class="text-center text-xs text-ink-600" data-parte="versao">
+            <button type="button" class="block w-full py-2 text-center text-xs text-ink-600" data-parte="versao" data-acao="procurar-atualizacao" @click="procurarAtualizacao">
               <template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
-            </p>
+              <span class="mt-0.5 block font-semibold text-acao">{{ atualizando ? 'Procurando…' : 'Puxe a tela para baixo ou toque aqui para atualizar' }}</span>
+            </button>
           </section>
           <ComandaEntrada v-else-if="aba === 'abrir'" />
           <ComandaAtender v-else-if="aba === 'pedido'" :key="aba" :modo="modoAtender" />
@@ -418,6 +467,7 @@ watch(() => nfc.ultima.value, (u) => {
           <ComandaDevolver v-else-if="aba === 'devolver'" />
           <ComandaHoje v-else-if="aba === 'hoje'" />
           <Historico v-else-if="aba === 'historico'" />
+          <AjustarLimite v-else-if="aba === 'limite'" />
         </ComandaSituacao>
       </main>
     </template>

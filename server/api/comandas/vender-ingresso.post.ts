@@ -28,7 +28,6 @@ interface Corpo {
 export default defineEventHandler(async (event) => {
   const c = exigirFuncao(event, 'abrir')
   // só a maquininha marcada no painel vende (065, dono: "lança apenas na maquininha 8")
-  if (!c.vendeIngresso) recusa('Esta maquininha não vende ingresso. O gerente libera no painel, em Maquininhas.', 'nao_vende_ingresso')
   const b = ((await readBody<Corpo>(event)) ?? {}) as Corpo
 
   const documento = String(b.comprador?.documento ?? '').replace(/\D/g, '')

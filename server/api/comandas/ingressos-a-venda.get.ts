@@ -7,10 +7,10 @@
  *
  * Preço: o do SITE + o acréscimo presencial (`comanda_config`, R$ 10 de padrão; dono: "de maneira
  * presencial é R$ 10 mais caro"). `siteCents` vai junto pra a tela mostrar a diferença.
- * Só a maquininha marcada no painel vende (`vendeIngresso`, 065).
+ * Toda maquininha que abre conta vende (o dono, 20/12/2026: "fixo no app, em todas").
  */
 import { q } from '../../utils/db'
-import { configDaComanda, exigirFuncao, recusa } from '../../utils/comandas'
+import { configDaComanda, exigirFuncao } from '../../utils/comandas'
 import { totalNoSite, totalPresencial } from '../../utils/preco-presencial'
 import type { ModoTaxa } from '../../utils/dinheiro'
 import { MOTIVOS } from '../../utils/meia-entrada'
@@ -18,7 +18,6 @@ import { catalogoDoBalcao } from '../admin/evento/[id]/pdv/catalogo.get'
 
 export default defineEventHandler(async (event) => {
   const c = exigirFuncao(event, 'abrir')
-  if (!c.vendeIngresso) recusa('Esta maquininha não vende ingresso. O gerente libera no painel, em Maquininhas.', 'nao_vende_ingresso')
   const eventos = await q<{ id: string; nome: string; inicio: string | null }>(
     `SELECT e.id, e.name AS nome, e.starts_at AS inicio
        FROM events e
