@@ -20,7 +20,7 @@ import LogoMarca from '~/components/LogoMarca.vue'
 import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import { nfc } from './nfc'
-import { atualizacaoPronta, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
+import { apkNovo, apkSeAtualiza, atualizacaoPronta, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
 
 noAppDoTablet.value = true
@@ -380,6 +380,18 @@ watch(() => nfc.ultima.value, (u) => {
                   </li>
                 </ul>
               </div>
+            </div>
+            <!-- APK novo publicado: do 1.21 em diante baixa pelo Wi-Fi e abre o instalador (um toque) -->
+            <div v-if="apkNovo" class="faixa-aviso grid gap-2 text-center" data-parte="apk-novo">
+              <template v-if="apkSeAtualiza">
+                <p class="text-[15px] font-semibold">Tem app novo ({{ apkNovo }}) para esta maquininha.</p>
+                <button type="button" class="btn-primario min-h-[48px] w-full text-base" :disabled="instalandoApk" @click="instalarApkNovo">
+                  {{ instalandoApk ? 'Baixando pelo Wi-Fi…' : 'Atualizar o app' }}
+                </button>
+                <p class="text-xs">Depois toque em <b>Instalar</b> e em <b>Abrir</b>. Nada se perde.</p>
+                <p v-if="erroApk" class="faixa-erro text-left" role="alert">{{ erroApk }}</p>
+              </template>
+              <p v-else class="text-[14px]">Tem app novo ({{ apkNovo }}). No navegador desta maquininha, abra <b>conquistapark.com.br/app</b> e instale. Esta é a última vez: depois ele se atualiza por aqui.</p>
             </div>
             <nav class="grid grid-cols-2 gap-3" aria-label="O que fazer">
               <RouterLink v-for="(o, i) in opcoes" :key="o.id" :class="opcoes.length % 2 && i === opcoes.length - 1 ? 'col-span-2' : ''" :to="{ query: { aba: o.id } }" :data-acao="o.id"

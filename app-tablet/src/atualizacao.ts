@@ -12,9 +12,10 @@
  *  - se as telas novas não chegarem a avisar "estou de pé" (`notifyAppReady`, chamado quando o
  *    menu monta) em 15 s, o próprio plugin volta para a versão anterior sozinho;
  *  - telas que exigem uma parte nativa nova (`apkMinimo`) não vão para APK antigo.
- * O que muda o lado Android (leitor NFC, plugin novo) ainda pede o APK novo.
+ * O que muda o lado Android (leitor NFC, plugin novo) pede APK novo: o `apk` do versao.json diz
+ * qual é o mais novo, e do 1.21 em diante a própria maquininha baixa e abre o instalador.
  */
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { CapacitorUpdater } from '@capgo/capacitor-updater'
 import { ENDERECO_DO_SISTEMA } from './nuxt'
 
@@ -29,6 +30,33 @@ export const versaoDoApk = ref('')
 /** deixa as versões onde o `chamar` (composables/comandaOffline) lê, pro painel saber quem é quem */
 function avisarVersao() {
   ;(globalThis as any).__versaoDoApp = { telas: versaoDasTelas.value, apk: versaoDoApk.value }
+}
+
+/**
+ * APK mais novo publicado, quando o desta maquininha é mais velho ("1.21"); vazio se está em dia.
+ * O menu mostra "Atualizar o app": do APK 1.21 em diante baixa pelo Wi-Fi e abre o instalador
+ * (um toque em Instalar, exigência do Android); nos mais velhos, avisa para instalar pelo navegador.
+ */
+export const apkNovo = ref('')
+let enderecoApkNovo = ''
+let atualizador: any = null
+/** o APK instalado já sabe se atualizar sozinho (plugin Atualizador, 1.21+)? */
+export const apkSeAtualiza = ref(false)
+export const instalandoApk = ref(false)
+export const erroApk = ref('')
+
+export async function instalarApkNovo() {
+  if (!enderecoApkNovo || instalandoApk.value) return
+  erroApk.value = ''
+  instalandoApk.value = true
+  try {
+    const p = atualizador ??= registerPlugin<any>('Atualizador')
+    await p.instalar({ url: enderecoApkNovo })
+  } catch (e: any) {
+    erroApk.value = String(e?.message ?? e ?? 'Não deu para atualizar agora.')
+  } finally {
+    instalandoApk.value = false
+  }
 }
 
 let pronto: { id: string; versao: string } | null = null
@@ -61,9 +89,17 @@ async function conferir() {
   try {
     const r = await fetch(`${ENDERECO_DO_SISTEMA}/comandas-app/versao.json?t=${Date.now()}`)
     if (!r.ok) return
-    const v = await r.json() as { versao?: string; arquivo?: string; checksum?: string; apkMinimo?: string }
-    if (!v?.versao || !v.arquivo || !v.checksum || v.versao === versaoDasTelas.value) return
+    const v = await r.json() as { versao?: string; arquivo?: string; checksum?: string; apkMinimo?: string; apk?: { versao?: string; url?: string } }
     const { version: apk } = await CapacitorUpdater.getBuiltinVersion()
+    // APK novo publicado? (vale mesmo quando as telas não mudaram)
+    const novo = String(v?.apk?.versao ?? '')
+    if (novo && v.apk?.url && !versaoApkAtende(apk, novo)) {
+      apkNovo.value = novo
+      enderecoApkNovo = v.apk.url
+    } else {
+      apkNovo.value = ''
+    }
+    if (!v?.versao || !v.arquivo || !v.checksum || v.versao === versaoDasTelas.value) return
     if (!versaoApkAtende(apk, String(v.apkMinimo ?? '0'))) return
     // já baixada antes (ex.: o app fechou antes de trocar)? usa a que está guardada
     const { bundles } = await CapacitorUpdater.list()
@@ -103,6 +139,7 @@ export async function ligarAtualizacao(podeTrocarAgora: () => boolean) {
   podeTrocar = podeTrocarAgora
   CapacitorUpdater.notifyAppReady().catch(() => {})
   CapacitorUpdater.getBuiltinVersion().then((v) => { versaoDoApk.value = v.version; avisarVersao() }).catch(() => {})
+  apkSeAtualiza.value = Capacitor.isPluginAvailable('Atualizador')
   await lerVersaoLocal()
   conferir()
   setInterval(conferir, MINUTOS_ENTRE_CONFERENCIAS * 60_000)

@@ -4,7 +4,7 @@
  *
  * Gera, dentro de `public/comandas-app/` (o site serve esses arquivos):
  *  - `telas-<versao>.zip` → as telas que a maquininha baixa;
- *  - `versao.json`        → { versao, arquivo, checksum, apkMinimo } que ela consulta.
+ *  - `versao.json`        → { versao, arquivo, checksum, apkMinimo, apk } que ela consulta.
  * E grava `app-tablet/dist/versao-telas.json`, para o app saber qual versão das telas ele roda.
  *
  * A versão é o hash do conteúdo das telas: mesmo código → mesma versão (não baixa à toa).
@@ -79,7 +79,14 @@ function montarZip(lista) {
 }
 
 const zip = montarZip(entradas)
-const apkMinimo = String(JSON.parse(readFileSync(join(raiz, 'app-tablet', 'package.json'), 'utf8')).apkMinimo ?? '0')
+const pacoteTablet = JSON.parse(readFileSync(join(raiz, 'app-tablet', 'package.json'), 'utf8'))
+const apkMinimo = String(pacoteTablet.apkMinimo ?? '0')
+/** APK mais novo publicado (release `comandas-app-<versao>` no GitHub): a maquininha com APK mais
+ *  velho mostra "Atualizar o app" e baixa pelo Wi-Fi (APK 1.21+) */
+const apkAtual = String(pacoteTablet.apkAtual ?? '')
+const apk = apkAtual
+  ? { versao: apkAtual, url: `https://github.com/guilhermevv123/fazendapark/releases/download/comandas-app-${apkAtual}/Comandas-Conquista-Park-${apkAtual}.apk` }
+  : undefined
 const arquivo = `telas-${versao}.zip`
 
 rmSync(saida, { recursive: true, force: true })
@@ -90,5 +97,6 @@ writeFileSync(join(saida, 'versao.json'), JSON.stringify({
   arquivo,
   checksum: createHash('sha256').update(zip).digest('hex'),
   apkMinimo,
+  apk,
 }, null, 2))
 console.log(`app das comandas: telas ${versao} (${(zip.length / 1024).toFixed(0)} KB, ${entradas.length} arquivos, APK mínimo ${apkMinimo})`)

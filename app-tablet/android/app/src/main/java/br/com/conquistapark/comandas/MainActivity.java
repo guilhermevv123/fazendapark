@@ -21,6 +21,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LeitorNfcPlugin.class);
         // a impressora da maquininha (via de consumo, APK 1.19), pelo serviço de impressão do Android
         registerPlugin(ImpressoraPlugin.class);
+        // atualiza o próprio APK pelo Wi-Fi (1.21): baixa e abre o instalador do Android
+        registerPlugin(AtualizadorPlugin.class);
         super.onCreate(savedInstanceState);
         // a tela não apaga no meio do atendimento
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
