@@ -1280,7 +1280,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
           Sim, adicionar item
         </button>
-        <button type="button" class="btn-secundario min-h-[64px] w-full text-lg font-bold" data-acao="so-prato" @click="soOPrato">Não, encostar a pulseira · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span></button>
+        <button type="button" class="btn-secundario min-h-[64px] w-full text-base font-bold" data-acao="so-prato" @click="soOPrato">Não, encostar a pulseira · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span></button>
       </div>
     </div>
 
