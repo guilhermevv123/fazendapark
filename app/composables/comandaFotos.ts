@@ -9,11 +9,15 @@
  *  4. sem foto pronta para o nome: o ícone (`comandaIcones.ts`).
  */
 
-/** [começo de palavra no nome, arquivo]: o primeiro que casar vale, então o específico vem antes */
+/**
+ * [palavra do nome, arquivo]: o primeiro que casar vale, então o específico vem antes.
+ * Casa a PALAVRA inteira (aceita plural com s): 'coca' não pega 'COCADA' (20/12/2026, a cocada saía
+ * com foto de lata de refrigerante). Termina em `*` = vale como começo de palavra ('refri*' → refrigerante).
+ */
 const POR_NOME: [string, string][] = [
   ['agua de coco', 'agua-de-coco'], ['agua com gas', 'agua-com-gas'], ['agua tonica', 'agua-com-gas'], ['agua', 'agua-mineral'],
   ['refrigerante 2', 'refrigerante-garrafa'], ['refrigerante 1', 'refrigerante-garrafa'], ['refrigerante 600', 'refrigerante-garrafa'],
-  ['refri', 'refrigerante-lata'], ['coca', 'refrigerante-lata'], ['guarana', 'refrigerante-lata'], ['fanta', 'refrigerante-lata'],
+  ['refri*', 'refrigerante-lata'], ['coca', 'refrigerante-lata'], ['guarana', 'refrigerante-lata'], ['fanta', 'refrigerante-lata'],
   ['suco', 'suco'], ['energetico', 'energetico'], ['isotonico', 'isotonico'], ['gatorade', 'isotonico'],
   ['balde', 'cerveja-balde'], ['cerveja long', 'cerveja-long-neck'], ['long neck', 'cerveja-long-neck'],
   ['cerveja lata', 'cerveja-lata'], ['latao', 'cerveja-lata'], ['latinha', 'cerveja-lata'],
@@ -26,7 +30,7 @@ const POR_NOME: [string, string][] = [
   ['carne do sol', 'carne-do-sol'], ['carne de sol', 'carne-do-sol'],
   ['aipim', 'aipim-frito'], ['mandioca', 'aipim-frito'], ['macaxeira', 'aipim-frito'], ['batata', 'batata-frita'], ['fritas', 'batata-frita'],
   ['calabresa', 'calabresa'], ['frango', 'frango-passarinho'], ['isca', 'isca-de-peixe'], ['peixe', 'isca-de-peixe'],
-  ['espet', 'espetinho'], ['churrasco', 'espetinho'],
+  ['espet*', 'espetinho'], ['churrasco', 'espetinho'],
   ['prato kids', 'prato-kids'], ['prato infantil', 'prato-kids'], ['kids', 'prato-kids'], ['prato', 'prato-feito'], ['pf', 'prato-feito'],
   ['refeicao', 'prato-feito'], ['acai', 'acai'], ['picole', 'picole'], ['sorvete', 'sorvete'], ['casquinha', 'sorvete'],
   ['toalha', 'toalha'], ['boia', 'boia'], ['protetor', 'protetor-solar'], ['oculos', 'oculos-natacao'], ['armario', 'armario'],
@@ -36,11 +40,22 @@ const COM_FOTO = new Set<string>(/* FOTOS-PRONTAS */['acai', 'agua-com-gas', 'ag
 
 const limpo = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
+/** `p` aparece em `n` (já limpo, com espaço nas pontas) como palavra inteira, ou como começo se terminar em `*` */
+function casaPalavra(n: string, p: string): boolean {
+  const comeco = p.endsWith('*')
+  const k = comeco ? p.slice(0, -1) : p
+  for (let i = n.indexOf(` ${k}`); i >= 0; i = n.indexOf(` ${k}`, i + 1)) {
+    const depois = n.slice(i + 1 + k.length)
+    if (comeco || /[^a-z]$/.test(k) || /^s?[^a-z0-9]/.test(depois)) return true
+  }
+  return false
+}
+
 /** a foto pronta para este nome de produto, ou null */
 export function fotoPronta(nome: string | null | undefined): string | null {
   if (!nome) return null
-  const n = ` ${limpo(nome)}`
-  const achou = POR_NOME.find(([p, arquivo]) => n.includes(` ${p}`) && COM_FOTO.has(arquivo))
+  const n = ` ${limpo(nome)} `
+  const achou = POR_NOME.find(([p, arquivo]) => COM_FOTO.has(arquivo) && casaPalavra(n, p))
   return achou ? `/comandas/fotos/${achou[1]}.webp` : null
 }
 
