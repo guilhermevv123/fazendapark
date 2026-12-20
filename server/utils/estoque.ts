@@ -168,7 +168,9 @@ export async function reservar(
     if (lote.event_status !== 'ativo') {
       throw new LoteIndisponivel(item.lotId, 'O evento não está com vendas abertas')
     }
-    if (lote.sales_end_at && new Date(lote.sales_end_at) <= agora) {
+    // O encerramento das vendas é do SITE ("o site vende até a meia-noite que começa o último dia").
+    // A bilheteria/maquininha da portaria segue vendendo no dia (20/12/2026: barrava a portaria no domingo).
+    if (opts.canal === 'online' && lote.sales_end_at && new Date(lote.sales_end_at) <= agora) {
       throw new LoteIndisponivel(item.lotId, 'As vendas deste evento já encerraram')
     }
     if (!opts.pagamentoAtrasado) {

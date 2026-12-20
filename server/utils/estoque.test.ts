@@ -172,6 +172,13 @@ describe('portas de venda', () => {
       .rejects.toThrow(/encerraram/)
     await q(`UPDATE events SET sales_end_at = NULL WHERE id = $1`, [eventId])
   })
+  it('a bilheteria da portaria vende depois do encerramento do site', async () => {
+    const lot = await novoLote({ channels: ['bilheteria'] })
+    await q(`UPDATE events SET sales_end_at = now() - interval '1 minute' WHERE id = $1`, [eventId])
+    await tx((c) => reservar(c, [{ lotId: lot, quantidade: 1 }], { canal: 'bilheteria' }))
+    expect(await saldo(lot)).toMatchObject({ reserved: 1 })
+    await q(`UPDATE events SET sales_end_at = NULL WHERE id = $1`, [eventId])
+  })
 })
 
 describe('CONCORRÊNCIA — o teste que justifica o arquivo', () => {

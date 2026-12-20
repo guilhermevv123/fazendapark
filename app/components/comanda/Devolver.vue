@@ -10,7 +10,7 @@ import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
-type Tela = 'ler' | 'lista' | 'quantos' | 'feito'
+type Tela = 'ler' | 'lista' | 'quantos' | 'tudo' | 'feito'
 const tela = ref<Tela>('ler')
 const erro = ref('')
 const aviso = ref('')
@@ -64,7 +64,7 @@ async function aoLer(lido: string) {
     erro.value = mensagemDoErro(e)
   }
 }
-useLeitorDePulseira(aoLer, computed(() => tela.value !== 'quantos' && !enviando.value))
+useLeitorDePulseira(aoLer, computed(() => tela.value !== 'quantos' && tela.value !== 'tudo' && !enviando.value))
 
 function escolher(l: Linha) {
   if (conta.value?.situacao !== 'aberta') return
@@ -96,6 +96,48 @@ async function confirmar() {
   } catch (e) {
     bip('erro')
     erro.value = mensagemDoErro(e)
+  } finally {
+    enviando.value = false
+  }
+}
+/*
+ * Devolver TUDO de uma vez (20/12/2026, dono: "remover todos os itens de vez e salvar").
+ * Manda um "devolver" por produto, na ordem; se um falhar, para e mostra o que já saiu.
+ */
+const totalDeTudo = computed(() => linhas.value.reduce((s, l) => s + l.totalCents, 0))
+const qtdDeTudo = computed(() => linhas.value.reduce((s, l) => s + l.quantidade, 0))
+function pedirTudo() {
+  if (conta.value?.situacao !== 'aberta' || !linhas.value.length) return
+  erro.value = ''
+  tela.value = 'tudo'
+}
+async function devolverTudo() {
+  if (enviando.value) return
+  enviando.value = true
+  erro.value = ''
+  const lista = [...linhas.value]
+  let feitos = 0
+  let valor = 0
+  try {
+    for (const l of lista) {
+      await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
+        method: 'POST',
+        body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: l.quantidade },
+      })
+      feitos += l.quantidade
+      valor += l.precoCents * l.quantidade
+    }
+    ultima.value = { nome: 'itens', quantidade: feitos, valorCents: valor }
+    await carregar(conta.value.id)
+    bip('ok')
+    tela.value = 'feito'
+  } catch (e) {
+    bip('erro')
+    erro.value = feitos
+      ? `Devolvi ${feitos} item(ns) (${reais(valor)}), mas parou: ${mensagemDoErro(e)}`
+      : mensagemDoErro(e)
+    try { await carregar(conta.value.id) } catch { /* fica a lista de antes */ }
+    tela.value = 'lista'
   } finally {
     enviando.value = false
   }
@@ -138,7 +180,12 @@ function proximo() {
       </div>
       <p v-if="aviso" class="faixa-aviso text-base">{{ aviso }}</p>
       <template v-else>
-        <p class="titulo-bloco">Toque no item que o cliente está devolvendo</p>
+        <button v-if="linhas.length" type="button" class="btn-secundario flex min-h-[60px] w-full items-center justify-center gap-2 border-erro text-lg font-bold text-erro"
+                data-acao="devolver-tudo" @click="pedirTudo">
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3" /></svg>
+          Devolver tudo ({{ qtdDeTudo }} itens · {{ reais(totalDeTudo) }})
+        </button>
+        <p class="titulo-bloco">Ou toque no item que o cliente está devolvendo</p>
         <ul class="space-y-2">
           <li v-for="l in linhas" :key="l.chave">
             <button type="button" class="card block min-h-[64px] w-full px-4 py-3 text-left transition active:scale-[0.99] active:bg-acao-claro"
@@ -167,6 +214,8 @@ function proximo() {
           <span class="titulo w-20 text-center text-5xl font-bold tabular-nums" data-parte="quantidade">{{ quantos }}</span>
           <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos >= escolhido.quantidade" aria-label="Mais um" @click="mudar(1)">+</button>
         </div>
+        <button v-if="escolhido.quantidade > 1" type="button" class="btn-secundario mt-3 min-h-[48px] px-5 font-bold" data-acao="quantos-todos"
+                :disabled="quantos === escolhido.quantidade" @click="quantos = escolhido.quantidade">Todos ({{ escolhido.quantidade }})</button>
         <p class="mt-4 text-lg">Sai da conta:</p>
         <p class="titulo text-2xl font-bold text-acao tabular-nums">− {{ reais(valorDaDevolucao) }}</p>
       </div>
@@ -178,13 +227,37 @@ function proximo() {
       </div>
     </section>
 
+    <!-- TUDO: confirma antes de tirar tudo da conta -->
+    <section v-else-if="tela === 'tudo' && conta" class="space-y-4" data-parte="devolver-tudo">
+      <div class="card p-5">
+        <p class="truncate text-sm font-semibold text-ink-600">{{ conta.nome }} · conta nº {{ conta.numero }}</p>
+        <p class="titulo mt-1 text-2xl font-bold">Devolver tudo?</p>
+        <ul class="mt-3 divide-y divide-linha">
+          <li v-for="l in linhas" :key="l.chave" class="flex items-baseline justify-between gap-3 py-2">
+            <span class="min-w-0 font-semibold">{{ l.quantidade }}× {{ l.nome }}</span>
+            <span class="shrink-0 tabular-nums">{{ reais(l.totalCents) }}</span>
+          </li>
+        </ul>
+        <p class="mt-3 flex items-baseline justify-between border-t border-linha pt-3 text-lg">
+          <span>Sai da conta</span><b class="titulo text-2xl text-acao tabular-nums">− {{ reais(totalDeTudo) }}</b>
+        </p>
+        <p class="mt-1 text-xs text-ink-600">Comida no peso e cortesia não entram.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
+        <button type="button" class="btn-primario min-h-[64px] whitespace-normal px-3 text-center text-lg leading-tight" :disabled="enviando" data-acao="confirmar-tudo" @click="devolverTudo">
+          {{ enviando ? 'Devolvendo…' : 'Devolver tudo e salvar' }}
+        </button>
+      </div>
+    </section>
+
     <!-- FEITO -->
     <section v-else-if="tela === 'feito' && ultima" class="space-y-4">
       <div class="card p-8 text-center">
         <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success-100 text-ok">
           <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
-        <p class="titulo mt-3 text-2xl font-bold">{{ ultima.quantidade }}× {{ ultima.nome }} devolvido</p>
+        <p class="titulo mt-3 text-2xl font-bold">{{ ultima.nome === 'itens' ? `Tudo devolvido (${ultima.quantidade} itens)` : `${ultima.quantidade}× ${ultima.nome} devolvido` }}</p>
         <p class="mt-1 text-lg tabular-nums">− {{ reais(ultima.valorCents) }}</p>
         <p class="mt-3 text-ink-700">Novo total da conta</p>
         <p class="titulo font-bold text-acao tabular-nums" :class="reais(conta?.faltaCents ?? 0).length > 13 ? 'text-2xl' : 'text-4xl'">{{ reais(conta?.faltaCents ?? 0) }}</p>
