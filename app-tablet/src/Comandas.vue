@@ -22,7 +22,7 @@ import Historico from './Historico.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, atualizacaoPronta, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
-import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
+import { imprimirTesteDeFormatos, mostrarImprimir } from '~/composables/impressora'
 
 noAppDoTablet.value = true
 const route = useRoute()
@@ -267,23 +267,11 @@ async function testarImpressora() {
   testandoImpressora.value = true
   testeImpressora.value = null
   try {
-    await imprimirVia({
-      titulo: 'Teste da impressora',
-      cliente: quem.value || `Maquininha ${codigoDoAparelho.value}`,
-      linhas: [
-        { qtd: 1, nome: 'Linha de teste', valorCents: 100 },
-        { qtd: 2, nome: 'Nome bem comprido para conferir a quebra de linha no papel', valorCents: 1234 },
-      ],
-      totalRotulo: 'Total do teste',
-      totalCents: 1334,
-      rodape: 'Impressora funcionando!',
-    })
-    let falhaDireta = ''
-    try { falhaDireta = localStorage.getItem('impressora:erro') ?? '' } catch { /* sem storage */ }
-    testeImpressora.value = falhaDireta
-      ? { ok: false, texto: `Não imprimiu direto: abriu a janela do Android. Motivo: ${falhaDireta.replace(/^\S+\s*/, '') || 'sem resposta'}` }
-      : { ok: true, texto: 'Enviado. Confira no papel: logo no topo, letras retas e "Total do teste R$ 13,34" no fim.' }
-    bip(falhaDireta ? 'erro' : 'ok')
+    /* 20/12: a via saiu fraca e só na beirada esquerda → imprime 3 formatos de imagem (A, B, C)
+     * e um só de texto (D); o que sair inteiro e escuro vira o padrão pelo Wi-Fi */
+    await imprimirTesteDeFormatos()
+    testeImpressora.value = { ok: true, texto: 'Enviado. No papel saem os formatos A, B, C e D: diga qual saiu inteiro (de borda a borda, com FIM na direita) e escuro.' }
+    bip('ok')
   } catch (e) {
     testeImpressora.value = { ok: false, texto: mensagemDoErro(e) }
     bip('erro')

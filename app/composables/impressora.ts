@@ -286,32 +286,111 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   return final
 }
 
-/** canvas → ESC/POS: inicia, centraliza, imagem em faixas (GS v 0) e avança o papel pra destacar */
-export function escposDaImagem(canvas: HTMLCanvasElement): Uint8Array {
+/**
+ * Como a imagem vai pra impressora (20/12/2026: na TSG810 o GS v 0 saiu só numa faixa estreita
+ * à esquerda e fraco). `Testar formatos` no Menu imprime os três; o que sair certo vira o padrão.
+ *  - 'gsv0': GS v 0 com a largura em bytes (padrão ESC/POS)
+ *  - 'gsv0-pontos': GS v 0 com a largura em pontos (alguns emuladores leem assim)
+ *  - 'esc-estrela': ESC * 33, colunas de 24 pontos (o formato mais antigo e mais aceito)
+ */
+export type FormatoImagem = 'gsv0' | 'gsv0-pontos' | 'esc-estrela'
+export const FORMATO_PADRAO: FormatoImagem = 'gsv0'
+
+function formatoEscolhido(): FormatoImagem {
+  try {
+    const f = localStorage.getItem('impressora:formato')
+    if (f === 'gsv0' || f === 'gsv0-pontos' || f === 'esc-estrela') return f
+  } catch { /* sem armazenamento */ }
+  return FORMATO_PADRAO
+}
+
+function pixelsEscuros(canvas: HTMLCanvasElement) {
   const { width: w, height: h } = canvas
   const px = canvas.getContext('2d')!.getImageData(0, 0, w, h).data
+  return (x: number, y: number) => {
+    if (x >= w || y >= h) return false
+    const i = (y * w + x) * 4
+    return px[i + 3]! > 0 && 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]! < 170
+  }
+}
+
+/** só os bytes da imagem (sem iniciar nem avançar o papel) */
+function bytesDaImagem(canvas: HTMLCanvasElement, formato: FormatoImagem): number[] {
+  const { width: w, height: h } = canvas
+  const escuro = pixelsEscuros(canvas)
+  const partes: number[] = []
+  if (formato === 'esc-estrela') {
+    partes.push(0x1b, 0x33, 24) // linha de 24 pontos: as faixas encostam uma na outra
+    for (let y0 = 0; y0 < h; y0 += 24) {
+      partes.push(0x1b, 0x2a, 33, w & 0xff, w >> 8)
+      for (let x = 0; x < w; x++) {
+        for (let k = 0; k < 3; k++) {
+          let byte = 0
+          for (let bit = 0; bit < 8; bit++) if (escuro(x, y0 + k * 8 + bit)) byte |= 0x80 >> bit
+          partes.push(byte)
+        }
+      }
+      partes.push(0x0a)
+    }
+    partes.push(0x1b, 0x32)
+    return partes
+  }
   const bytesLinha = Math.ceil(w / 8)
-  const partes: number[] = [0x1b, 0x40, 0x1b, 0x61, 0x01]
+  const largura = formato === 'gsv0-pontos' ? bytesLinha * 8 : bytesLinha
   const FAIXA = 96
   for (let y0 = 0; y0 < h; y0 += FAIXA) {
     const alt = Math.min(FAIXA, h - y0)
-    partes.push(0x1d, 0x76, 0x30, 0x00, bytesLinha & 0xff, bytesLinha >> 8, alt & 0xff, alt >> 8)
+    partes.push(0x1d, 0x76, 0x30, 0x00, largura & 0xff, largura >> 8, alt & 0xff, alt >> 8)
     for (let y = y0; y < y0 + alt; y++) {
       for (let b = 0; b < bytesLinha; b++) {
         let byte = 0
-        for (let bit = 0; bit < 8; bit++) {
-          const x = b * 8 + bit
-          if (x >= w) continue
-          const i = (y * w + x) * 4
-          const lum = 0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!
-          if (px[i + 3]! > 0 && lum < 170) byte |= 0x80 >> bit
-        }
+        for (let bit = 0; bit < 8; bit++) if (escuro(b * 8 + bit, y)) byte |= 0x80 >> bit
         partes.push(byte)
       }
     }
   }
+  return partes
+}
+
+/** canvas → ESC/POS: inicia, imagem no formato escolhido e avança o papel pra destacar */
+export function escposDaImagem(canvas: HTMLCanvasElement, formato: FormatoImagem = formatoEscolhido()): Uint8Array {
+  const partes: number[] = [0x1b, 0x40, 0x1b, 0x61, 0x00, ...bytesDaImagem(canvas, formato)]
   partes.push(0x1b, 0x64, 0x05) // avança 5 linhas: a via sai inteira da serrilha
   return Uint8Array.from(partes)
+}
+
+/** amostra pro teste de formatos: moldura de borda a borda, letra grande e FIM na direita */
+function amostraDeFormato(letra: string): HTMLCanvasElement {
+  const c = document.createElement('canvas')
+  c.width = LARGURA
+  c.height = 96
+  const g = c.getContext('2d')!
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+  g.fillStyle = '#000'
+  g.fillRect(0, 0, c.width, 6); g.fillRect(0, c.height - 6, c.width, 6)
+  g.fillRect(0, 0, 6, c.height); g.fillRect(c.width - 6, 0, 6, c.height)
+  g.textBaseline = 'middle'
+  g.font = '900 56px Roboto, Arial, Helvetica, sans-serif'
+  g.textAlign = 'left'; g.fillText(letra, 16, 50)
+  g.font = '800 26px Roboto, Arial, Helvetica, sans-serif'
+  g.textAlign = 'center'; g.fillText('borda a borda', c.width / 2 + 10, 50)
+  g.textAlign = 'right'; g.fillText('FIM', c.width - 16, 50)
+  return c
+}
+
+/** imprime A, B e C (um de cada formato) e D só em texto, pra ver qual sai inteiro e escuro */
+export async function imprimirTesteDeFormatos(): Promise<void> {
+  const p = plugin()
+  if (!p) throw Object.assign(new Error('Esta maquininha ainda não imprime.'), { statusMessage: 'Esta maquininha ainda não imprime.' })
+  const texto = (t: string) => Array.from(new TextEncoder().encode(t))
+  const partes: number[] = [0x1b, 0x40, 0x1b, 0x61, 0x00]
+  const formatos: [string, FormatoImagem][] = [['A', 'gsv0'], ['B', 'gsv0-pontos'], ['C', 'esc-estrela']]
+  for (const [letra, f] of formatos) {
+    partes.push(...texto(`Formato ${letra}:\n`), ...bytesDaImagem(amostraDeFormato(letra), f), ...texto('\n'))
+  }
+  partes.push(...texto('Formato D (so texto):\n12345678901234567890123456789012\nCONQUISTA PARK - TOTAL R$ 13,34\n'))
+  partes.push(0x1b, 0x64, 0x05)
+  await p.enviar({ dados: paraBase64(Uint8Array.from(partes)) })
 }
 
 function paraBase64(bytes: Uint8Array): string {
