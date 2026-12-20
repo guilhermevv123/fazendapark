@@ -22,6 +22,7 @@ import Historico from './Historico.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, atualizacaoPronta, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
+import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 noAppDoTablet.value = true
 const route = useRoute()
@@ -253,6 +254,41 @@ function teclaDosLocais(e: KeyboardEvent) { if (e.key === 'Escape' && escolhendo
 onMounted(() => document.addEventListener('keydown', teclaDosLocais))
 onBeforeUnmount(() => document.removeEventListener('keydown', teclaDosLocais))
 const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
+/*
+ * Testar impressora (20/12/2026, pedido do dono: "veja se a impressora está funcionando mesmo").
+ * Imprime uma via curta de teste e diz na tela se foi direto pra impressora interna ou se caiu
+ * na janela do Android (com o motivo guardado em `impressora:erro`).
+ */
+const temImpressora = ref(false)
+onMounted(() => { temImpressora.value = mostrarImprimir() })
+const testandoImpressora = ref(false)
+const testeImpressora = ref<{ ok: boolean; texto: string } | null>(null)
+async function testarImpressora() {
+  testandoImpressora.value = true
+  testeImpressora.value = null
+  try {
+    await imprimirVia({
+      titulo: 'Teste da impressora',
+      cliente: quem.value || `Maquininha ${codigoDoAparelho.value}`,
+      linhas: [
+        { qtd: 1, nome: 'Linha de teste', valorCents: 100 },
+        { qtd: 2, nome: 'Nome bem comprido para conferir a quebra de linha no papel', valorCents: 1234 },
+      ],
+      totalRotulo: 'Total do teste',
+      totalCents: 1334,
+      rodape: 'Impressora funcionando!',
+    })
+    let falhaDireta = ''
+    try { falhaDireta = localStorage.getItem('impressora:erro') ?? '' } catch { /* sem storage */ }
+    testeImpressora.value = falhaDireta
+      ? { ok: false, texto: `Não imprimiu direto: abriu a janela do Android. Motivo: ${falhaDireta.replace(/^\S+\s*/, '') || 'sem resposta'}` }
+      : { ok: true, texto: 'Enviado. Confira no papel: logo no topo, letras retas e "Total do teste R$ 13,34" no fim.' }
+    bip(falhaDireta ? 'erro' : 'ok')
+  } catch (e) {
+    testeImpressora.value = { ok: false, texto: mensagemDoErro(e) }
+    bip('erro')
+  } finally { testandoImpressora.value = false }
+}
 /* aviso rápido a cada pulseira lida pelo NFC (15/12/2026): quem encosta vê na hora que leu */
 const avisoNfc = ref('')
 const avisoNfcRuim = ref(false)
@@ -403,6 +439,12 @@ watch(() => nfc.ultima.value, (u) => {
                 <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
               </RouterLink>
             </nav>
+            <div v-if="temImpressora" class="grid gap-2" data-parte="testar-impressora">
+              <button type="button" class="btn-secundario min-h-[48px] w-full text-base" :disabled="testandoImpressora" @click="testarImpressora">
+                {{ testandoImpressora ? 'Imprimindo o teste…' : 'Testar impressora' }}
+              </button>
+              <p v-if="testeImpressora" :class="testeImpressora.ok ? 'rounded-card bg-acao-claro px-3 py-2 font-semibold text-acao' : 'faixa-erro'" class="text-sm" role="status">{{ testeImpressora.texto }}</p>
+            </div>
             <p class="text-center text-xs text-ink-600" data-parte="versao">
               <template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
             </p>
