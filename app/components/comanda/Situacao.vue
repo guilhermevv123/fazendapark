@@ -8,7 +8,8 @@
  * recebe o estado pronto. Sem acesso à comanda, mostra o porquê.
  */
 import {
-  estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online, pendentes, problemas, sincronizar, ultimaSincronia,
+  descartarProblema, estado, estadoGuardado, faixaLarga, mensagemDoErro, noAppDoTablet, online, pendentes, problemas, problemasDaFila,
+  reenviarProblema, sincronizar, ultimaSincronia, type ProblemaDaFila,
 } from '~/composables/comandaOffline'
 
 /** dentro da Gestão: a faixa (online, hora, quem está) só aparece se tiver problema */
@@ -56,6 +57,23 @@ onBeforeUnmount(() => {
   window.removeEventListener('online', rodar)
 })
 
+/* pedidos que o servidor recusou (auditoria 19/12): antes só havia o número, sem lista */
+const vendoProblemas = ref(false)
+const listaDeProblemas = ref<ProblemaDaFila[]>([])
+const descartando = ref('')
+function abrirProblemas() { listaDeProblemas.value = problemasDaFila(); descartando.value = ''; vendoProblemas.value = true }
+function atualizarProblemas() {
+  listaDeProblemas.value = problemasDaFila()
+  problemas.value = listaDeProblemas.value.length
+  if (!listaDeProblemas.value.length) vendoProblemas.value = false
+}
+function mandarDeNovo(idLocal: string) { reenviarProblema(idLocal); atualizarProblemas(); rodar() }
+function descartar(idLocal: string) {
+  if (descartando.value !== idLocal) { descartando.value = idLocal; return }
+  descartarProblema(idLocal); descartando.value = ''; atualizarProblemas()
+}
+const reais = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+
 const dia = computed(() => {
   const t = agora.value.toLocaleDateString('pt-BR', { timeZone: 'America/Bahia', weekday: 'long', day: '2-digit', month: 'long' })
   return t.charAt(0).toUpperCase() + t.slice(1)
@@ -81,7 +99,7 @@ const sincronizouHa = computed(() => {
         </span>
         <span v-if="online && sincronizouHa" class="text-xs text-ink-600">atualizado {{ sincronizouHa }}</span>
         <span v-if="pendentes" class="selo-alerta" data-parte="na-fila">{{ pendentes }} pedido(s) guardado(s) no tablet</span>
-        <span v-if="problemas" class="selo-erro">{{ problemas }} com problema</span>
+        <button v-if="problemas" type="button" class="selo-erro" data-parte="ver-problemas" @click="abrirProblemas">{{ problemas }} com problema · ver</button>
       </div>
       <div class="flex items-baseline gap-2">
         <span class="hidden text-ink-600 sm:inline">{{ dia }}</span>
@@ -97,6 +115,24 @@ const sincronizouHa = computed(() => {
     <p v-if="!online" class="faixa-erro font-semibold">
       Sem internet: pode continuar lançando pedidos. Eles ficam guardados neste tablet e sobem sozinhos quando a internet voltar.
     </p>
+    <div v-if="vendoProblemas" class="card mx-auto w-full max-w-lg space-y-3 p-4" data-parte="lista-problemas">
+      <div class="flex items-center justify-between gap-2">
+        <p class="titulo-bloco">Pedidos com problema</p>
+        <button type="button" class="btn-secundario" @click="vendoProblemas = false">Fechar</button>
+      </div>
+      <p class="text-xs text-ink-600">O sistema não aceitou estes pedidos. Resolva o motivo (ex.: o gerente reabre a conta) e mande de novo, ou descarte.</p>
+      <div v-for="p in listaDeProblemas" :key="p.pedido.pedido.idLocal" class="space-y-2 rounded-lg border border-linha p-3">
+        <p class="font-semibold text-ink-900 [overflow-wrap:anywhere]">{{ p.pedido.resumo }}<template v-if="p.pedido.nome"> — {{ p.pedido.nome }}</template></p>
+        <p v-if="p.pedido.valorCents" class="text-sm font-bold whitespace-nowrap text-ink-900">{{ reais(p.pedido.valorCents) }}</p>
+        <p class="text-sm text-danger-700 [overflow-wrap:anywhere]">{{ p.mensagem }}</p>
+        <div class="flex flex-wrap gap-2">
+          <button v-if="p.pedido.pedido.itens.length" type="button" class="btn-primario" @click="mandarDeNovo(p.pedido.pedido.idLocal)">Mandar de novo</button>
+          <button type="button" :class="descartando === p.pedido.pedido.idLocal ? 'btn-erro' : 'btn-secundario'" @click="descartar(p.pedido.pedido.idLocal)">
+            {{ descartando === p.pedido.pedido.idLocal ? 'Tocar de novo para descartar' : 'Descartar' }}
+          </button>
+        </div>
+      </div>
+    </div>
     <div v-if="bloqueio" class="card mx-auto max-w-lg p-6 text-center">
       <p class="titulo-bloco">Sem acesso às comandas</p>
       <p class="apoio-bloco">{{ bloqueio }}</p>

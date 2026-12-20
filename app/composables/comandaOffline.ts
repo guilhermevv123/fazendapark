@@ -103,6 +103,30 @@ export function contaDaPulseiraGuardada(uid: string): ContaGuardada | null {
   return e?.contas.find((c) => c.pulseira === uid) ?? null
 }
 
+/*
+ * Local escolhido SOZINHO (auditoria 19/12): com um local só cadastrado, a maquininha marca ele
+ * sem perguntar. Quando o dono cadastra mais locais, essa escolha automática é esquecida e a
+ * maquininha pede pra escolher — senão as 10 continuariam vendendo no primeiro local, calado.
+ */
+const CHAVE_PONTO = 'dt_comanda_ponto'
+const CHAVE_PONTO_AUTOMATICO = 'dt_comanda_ponto_auto'
+export function marcarLocalAutomatico(id: string) {
+  try { localStorage.setItem(CHAVE_PONTO, id); localStorage.setItem(CHAVE_PONTO_AUTOMATICO, id) } catch { /* sem storage */ }
+}
+export function esquecerLocalAutomatico() {
+  try { localStorage.removeItem(CHAVE_PONTO_AUTOMATICO) } catch { /* sem storage */ }
+}
+/** devolve true se a escolha automática foi desfeita (agora há mais de um local) */
+export function conferirLocalAutomatico(quantosLocais: number): boolean {
+  try {
+    const auto = localStorage.getItem(CHAVE_PONTO_AUTOMATICO)
+    if (!auto || quantosLocais <= 1) return false
+    localStorage.removeItem(CHAVE_PONTO_AUTOMATICO)
+    if (localStorage.getItem(CHAVE_PONTO) === auto) { localStorage.setItem(CHAVE_PONTO, ''); return true }
+  } catch { /* sem storage */ }
+  return false
+}
+
 /** Local escolhido + versões (telas e APK) que a maquininha manda a cada chamada. */
 function identificacaoDaMaquininha(): Record<string, string> {
   const h: Record<string, string> = {}
@@ -159,7 +183,7 @@ export function mensagemDoErro(e: any, padrao = 'Não deu certo. Tente de novo.'
 export const SEM_INTERNET = 'Sem internet agora. Esta tela precisa de internet. Lançar pedido e Balança continuam funcionando sem.'
 
 /** o aparelho diz que não tem rede nenhuma (o Android avisa a página na hora) */
-function semRedeNenhuma(): boolean {
+export function semRedeNenhuma(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
@@ -185,6 +209,63 @@ export const faixaLarga = ref(false)
 export const noAppDoTablet = ref(false)
 let rodando = false
 
+const PEDIDOS_POR_LOTE = 5
+const TENTATIVAS_ANTES_DE_PROBLEMA = 5
+const CHAVE_DESFEITOS = 'dt_comanda_desfeitos'
+
+/**
+ * "Desfazer" de pedido que estava na fila (auditoria 19/12): tirar da fila do tablet não basta,
+ * porque ele pode já ter chegado ao servidor (resposta que demorou, ou a fila subindo naquele
+ * instante). O pedido entra nesta lista e a sincronia pede o cancelamento no servidor; se o
+ * servidor nunca recebeu, responde "não encontrado" e sai da lista.
+ */
+export function desfazerDaFila(idLocal: string): boolean {
+  const fila = filaDoTablet()
+  const resta = fila.filter((f) => f.pedido.idLocal !== idLocal)
+  if (resta.length === fila.length) return false
+  gravar(CHAVE_FILA, resta)
+  marcarParaDesfazer(idLocal)
+  pendentes.value = resta.length
+  return true
+}
+export function marcarParaDesfazer(idLocal: string) {
+  const lista = ler<{ idLocal: string; em: string }[]>(CHAVE_DESFEITOS, [])
+  if (!lista.some((d) => d.idLocal === idLocal)) gravar(CHAVE_DESFEITOS, [...lista, { idLocal, em: new Date().toISOString() }])
+}
+async function cancelarOsDesfeitos() {
+  for (const d of ler<{ idLocal: string; em: string }[]>(CHAVE_DESFEITOS, [])) {
+    try {
+      await chamar(`/api/comandas/pedidos/${encodeURIComponent(d.idLocal)}/desfazer`, { method: 'POST', body: { motivo: 'desfeito no tablet antes de subir' } })
+    } catch (e: any) {
+      if (ehFaltaDeRede(e)) throw e
+      const codigo = e?.data?.data?.codigo ?? e?.data?.codigo
+      // "não encontrado" logo depois: o pedido pode ainda estar chegando (resposta lenta) —
+      // tenta de novo nas próximas sincronias por 2 minutos antes de dar como nunca enviado
+      if (codigo === 'pedido' && Date.now() - new Date(d.em).getTime() < 120_000) continue
+      // qualquer recusa que não seja "não chegou" / "já desfeito" (ex.: passou do prazo e pede
+      // gerente) vira problema na tela, pro gerente cancelar no painel
+      if (codigo !== 'pedido' && codigo !== 'ja_desfeito') {
+        gravar(CHAVE_PROBLEMAS, [...problemasDaFila(), {
+          pedido: { pedido: { idLocal: d.idLocal, itens: [], feitoEm: d.em, semInternet: true }, nome: '', valorCents: 0, resumo: 'Pedido desfeito no tablet', tentativas: 0 },
+          mensagem: `O pedido foi desfeito no tablet, mas o servidor já tinha recebido. Peça ao gerente para cancelar no painel. (${mensagemDoErro(e)})`,
+          em: new Date().toISOString(),
+        } satisfies ProblemaDaFila])
+      }
+    }
+    gravar(CHAVE_DESFEITOS, ler<{ idLocal: string }[]>(CHAVE_DESFEITOS, []).filter((x) => x.idLocal !== d.idLocal))
+  }
+}
+
+/** Manda de novo um pedido com problema (ex.: o gerente reabriu a conta). */
+export function reenviarProblema(idLocal: string) {
+  const p = problemasDaFila().find((x) => x.pedido.pedido.idLocal === idLocal)
+  if (!p) return
+  descartarProblema(idLocal)
+  enfileirar({ ...p.pedido, tentativas: 0 })
+  pendentes.value = filaDoTablet().length
+  problemas.value = problemasDaFila().length
+}
+
 /**
  * Sobe a fila (se houver) e baixa a cópia nova. Chamado a cada poucos segundos pelo layout.
  * Devolve o estado novo, ou `null` se não houve rede.
@@ -193,30 +274,44 @@ export async function sincronizar(): Promise<EstadoDoTablet | null> {
   if (rodando) return null
   rodando = true
   try {
-    const fila = filaDoTablet()
-    if (fila.length) {
-      const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: fila.map((f) => f.pedido) } })
+    // Sobe em LOTES pequenos (auditoria 19/12): a fila inteira num POST só passava do tempo
+    // máximo depois de uma queda longa (cada pedido ~1 s no servidor), o app achava que era falta
+    // de rede e a fila nunca saía. Cada lote que volta já sai da fila, então nada se repete.
+    for (let volta = 0; volta < 40; volta++) {
+      const fila = filaDoTablet().slice(0, PEDIDOS_POR_LOTE)
+      if (!fila.length) break
+      const r = await chamar<{ resultados: any[] }>('/api/comandas/pedidos', { method: 'POST', body: { pedidos: fila.map((f) => f.pedido) }, timeout: 30_000 })
       const porId = new Map(r.resultados.map((x) => [x.idLocal, x]))
-      // Relê a fila DEPOIS da resposta: enquanto o POST esperava (até 8 s), o atendente pode ter
-      // guardado pedido novo — gravar a cópia antiga apagaria esse pedido. Só sai da fila quem
-      // teve resposta; o resto (inclusive o que entrou agora) fica.
+      // Relê a fila DEPOIS da resposta: enquanto o POST esperava, o atendente pode ter guardado
+      // pedido novo — gravar a cópia antiga apagaria esse pedido. Só sai da fila quem teve resposta.
       const enviados = new Set(fila.map((f) => f.pedido.idLocal))
       const restam: PedidoNaFila[] = []
       const recusados: ProblemaDaFila[] = []
+      let algumSaiu = false
       for (const f of filaDoTablet()) {
         const res = porId.get(f.pedido.idLocal)
-        if (res?.ok) continue
+        if (res?.ok) { algumSaiu = true; continue }
+        // erro passageiro do servidor (banco ocupado, reinício): fica na fila e tenta de novo;
+        // só depois de muitas tentativas vira problema (nunca some calado)
+        if (res && !res.ok && res.codigo === 'erro' && f.tentativas + 1 < TENTATIVAS_ANTES_DE_PROBLEMA) {
+          restam.push({ ...f, tentativas: f.tentativas + 1 })
+          continue
+        }
         if (res && !res.ok) {
           // o servidor RECUSOU (não é falta de rede): sai da fila e vai pra lista de problemas,
-          // que a tela mostra até alguém resolver — nunca some calado
+          // que a tela mostra até alguém reenviar ou descartar
           recusados.push({ pedido: f, mensagem: res.mensagem, em: new Date().toISOString() })
+          algumSaiu = true
           continue
         }
         restam.push(enviados.has(f.pedido.idLocal) ? { ...f, tentativas: f.tentativas + 1 } : f)
       }
       gravar(CHAVE_FILA, restam)
       if (recusados.length) gravar(CHAVE_PROBLEMAS, [...problemasDaFila(), ...recusados])
+      pendentes.value = restam.length
+      if (!algumSaiu) break // só sobrou o que está esperando nova tentativa
     }
+    await cancelarOsDesfeitos()
     const novo = await chamar<EstadoDoTablet>('/api/comandas/estado', { query: { pendentes: filaDoTablet().length } })
     guardarEstado(novo)
     estado.value = novo

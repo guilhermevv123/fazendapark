@@ -24,14 +24,14 @@ export default defineEventHandler(async (event) => {
                  LEFT JOIN comanda_itens ci ON ci.id = i.item_id
                  LEFT JOIN comanda_categorias k ON k.id = ci.categoria_id
                  LEFT JOIN comanda_pontos p ON p.id = l.ponto_id
-                 LEFT JOIN LATERAL (SELECT COALESCE((SELECT k.nome FROM comanda_links k WHERE k.id = l.link_id), (SELECT x.name FROM users x WHERE x.id = l.atendente_id)) AS name) u ON true
+                 LEFT JOIN LATERAL (SELECT COALESCE((SELECT k.nome FROM comanda_links k WHERE k.id = l.link_id), (SELECT 'Maquininha ' || m.nome FROM comanda_maquininhas m WHERE m.org_id = l.org_id AND m.aparelho = l.aparelho LIMIT 1), (SELECT x.name FROM users x WHERE x.id = l.atendente_id)) AS name) u ON true
                 WHERE l.org_id = $1 AND l.feito_em BETWEEN $2 AND $3`
   const DIA = `(l.feito_em AT TIME ZONE 'America/Bahia')`
 
   const [geral, contas, formas, porItem, porCategoria, porLocal, porAtendente, porDia, porHora, porDiaSemana] = await Promise.all([
     q1<any>(`SELECT COALESCE(SUM(${VENDA}) FILTER (WHERE NOT i.cancelado), 0) AS vendido,
                     COALESCE(SUM(i.quantidade) FILTER (WHERE NOT i.cancelado), 0) AS itens,
-                    COALESCE(SUM(i.preco_cents * i.quantidade) FILTER (WHERE i.cancelado), 0) AS cancelado,
+                    COALESCE(SUM(GREATEST(i.preco_cents * i.quantidade - (SELECT COALESCE(SUM(s.preco_cents * s.quantidade), 0) FROM comanda_lancamento_itens s WHERE s.substitui_id = i.id), 0)) FILTER (WHERE i.cancelado), 0) AS cancelado,
                     COUNT(*) FILTER (WHERE i.cancelado) AS itens_cancelados,
                     COALESCE(SUM(i.desconto_cents) FILTER (WHERE NOT i.cancelado), 0) AS desconto,
                     (SELECT COALESCE(SUM(desconto_cents), 0) FROM comandas WHERE org_id = $1 AND aberta_em BETWEEN $2 AND $3) AS desconto_conta,

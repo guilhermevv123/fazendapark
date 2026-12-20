@@ -38,7 +38,7 @@ export default defineEventHandler(async (event) => {
     const aberta = conta.situacao === 'aberta'
     const item = async (linhaId: unknown) => {
       const r = (await cl.query(
-        `SELECT i.*, l.atendente_id, l.feito_em FROM comanda_lancamento_itens i JOIN comanda_lancamentos l ON l.id = i.lancamento_id
+        `SELECT i.*, l.atendente_id, l.feito_em, l.aparelho, l.link_id FROM comanda_lancamento_itens i JOIN comanda_lancamentos l ON l.id = i.lancamento_id
           WHERE i.id = $1 AND i.comanda_id = $2 FOR UPDATE OF i`, [String(linhaId ?? ''), id])).rows[0]
       if (!r) recusa('Item não encontrado nesta conta.', 'item')
       if (r.cancelado) recusa('Este item já foi cancelado.', 'item_cancelado')
@@ -46,7 +46,10 @@ export default defineEventHandler(async (event) => {
     }
     /** atendente no prazo, no próprio item → sozinho; senão, gerente */
     const autorizarItem = async (linha: any) => {
-      const dele = linha.atendente_id === c.usuarioId
+      // maquininha: "dela" é o que saiu deste aparelho (todas gravam o gerente que liberou);
+      // link: o que saiu deste link — mesma regra do `pedidos/[id]/desfazer` (auditoria 19/12)
+      const dele = c.maquininhaId ? linha.aparelho === c.aparelho
+        : c.linkId ? linha.link_id === c.linkId : linha.atendente_id === c.usuarioId && !linha.link_id
       const noPrazo = Date.now() - new Date(linha.feito_em).getTime() <= config.minutosParaDesfazer * 60_000
       if (nivelCobre(c.nivel, 'caixa') && aberta) return null
       if (dele && noPrazo && aberta) return null
@@ -77,10 +80,13 @@ export default defineEventHandler(async (event) => {
         if (nova === linha.quantidade) recusa('A quantidade é a mesma.', 'igual')
         const g = await autorizarItem(linha)
         await cancelar(linha, `corrigido: quantidade ${linha.quantidade} → ${nova}. ${motivo}`)
+        // o desconto acompanha a quantidade (proporcional) e o peso vai junto (auditoria 19/12:
+        // antes a linha nova nascia sem desconto e o cliente passava a pagar mais)
+        const descQ = Math.min(Math.round(Number(linha.desconto_cents ?? 0) * nova / linha.quantidade), linha.preco_cents * nova)
         await cl.query(
-          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [c.orgId, linha.lancamento_id, id, linha.item_id, linha.nome, linha.preco_cents, nova, linha.id])
+          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id, desconto_cents, desconto_motivo, peso_gramas)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          [c.orgId, linha.lancamento_id, id, linha.item_id, linha.nome, linha.preco_cents, nova, linha.id, descQ, descQ ? linha.desconto_motivo : null, linha.peso_gramas ?? null])
         await registrar(cl, c, { comandaId: id, acao: 'corrigir_quantidade',
           descricao: `${linha.nome}: quantidade ${linha.quantidade} → ${nova} — motivo: ${motivo}${nomeG(g)}` })
         break
@@ -116,7 +122,9 @@ export default defineEventHandler(async (event) => {
           const fica = l.quantidade - sai
           await cancelar(l, `devolução: ${sai} de ${l.quantidade} devolvido(s) fechado(s)`)
           if (fica > 0) {
-            const desc = Math.min(Number(l.desconto_cents ?? 0), l.preco_cents * fica)
+            // desconto proporcional ao que fica (antes ficava inteiro: 10× com R$ 10 de desconto,
+            // devolvia 9 e a cerveja que sobrava saía de graça)
+            const desc = Math.min(Math.round(Number(l.desconto_cents ?? 0) * fica / l.quantidade), l.preco_cents * fica)
             await cl.query(
               `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id, desconto_cents, desconto_motivo)
                VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -145,10 +153,12 @@ export default defineEventHandler(async (event) => {
         const qtd = Number.isInteger(Number(b.quantidade)) && Number(b.quantidade) > 0 ? Number(b.quantidade) : linha.quantidade
         const g = await autorizarItem(linha)
         await cancelar(linha, `trocado por ${novo.nome}. ${motivo}`)
+        // o desconto que o item tinha continua valendo (até o valor do item novo)
+        const descT = Math.min(Number(linha.desconto_cents ?? 0), novo.preco_cents * qtd)
         await cl.query(
-          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-          [c.orgId, linha.lancamento_id, id, novo.id, novo.nome, novo.preco_cents, qtd, linha.id])
+          `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, substitui_id, desconto_cents, desconto_motivo)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [c.orgId, linha.lancamento_id, id, novo.id, novo.nome, novo.preco_cents, qtd, linha.id, descT, descT ? linha.desconto_motivo : null])
         await registrar(cl, c, { comandaId: id, acao: 'trocar_item',
           descricao: `Trocou ${linha.quantidade}× ${linha.nome} por ${qtd}× ${novo.nome} — motivo: ${motivo}${nomeG(g)}` })
         break

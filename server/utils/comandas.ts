@@ -548,7 +548,12 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       if (juntada) comandaId = await contaFinal(cl, c.orgId, comandaId)
 
       // trava a conta: dois tablets lançando pro mesmo cliente somam certo, um depois do outro
-      const conta = (await cl.query(`SELECT * FROM comandas WHERE id = $1 FOR UPDATE`, [comandaId])).rows[0]
+      let conta = (await cl.query(`SELECT * FROM comandas WHERE id = $1 FOR UPDATE`, [comandaId])).rows[0]
+      // juntada a outra entre a busca e a trava (auditoria 19/12): segue pra conta que recebeu os itens
+      if (conta.situacao === 'juntada' && conta.juntada_em) {
+        comandaId = await contaFinal(cl, c.orgId, comandaId)
+        conta = (await cl.query(`SELECT * FROM comandas WHERE id = $1 FOR UPDATE`, [comandaId])).rows[0]
+      }
       const fechada = conta.situacao !== 'aberta'
       if (fechada && dizSemInternet) paraConferir.push('a conta já estava fechada')
       else if (fechada) {
@@ -599,7 +604,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       const pontoPedido = typeof p.pontoId === 'string' && EH_UUID.test(p.pontoId) ? p.pontoId : null
       const base = (await cl.query(
         `SELECT ${SQL_TOTAL_ITENS} AS itens,
-                (SELECT pt.id FROM comanda_pontos pt WHERE pt.org_id = $2 AND pt.id = $3::uuid) AS ponto
+                (SELECT pt.id FROM comanda_pontos pt WHERE pt.org_id = $2 AND pt.id = $3::uuid AND pt.ativo) AS ponto
            FROM comandas c WHERE c.id = $1`, [comandaId, c.orgId, pontoPedido])).rows[0]
       const itensAntes = Number(base.itens)
       const descontoDaConta = Number(conta.desconto_cents ?? 0)
@@ -614,7 +619,11 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
 
       // local obrigatório com internet; sem internet o pedido entra mesmo assim (o produto já saiu)
       const pontoId: string | null = base.ponto ?? null
-      if (!pontoId && !p.semInternet) return falha('ponto_obrigatorio', 'Escolha o local de venda deste tablet antes de lançar.')
+      if (!pontoId && !p.semInternet) {
+        return pontoPedido
+          ? falha('ponto_obrigatorio', 'Este local de venda foi desativado. Escolha outro local no Menu.')
+          : falha('ponto_obrigatorio', 'Escolha o local de venda deste tablet antes de lançar.')
+      }
       // funcionário preso a local(is) (056): pedido fora dos locais dele é recusado. "Sem internet" não
       // libera: o produto já saiu, então entra, mas PENDENTE para o gerente conferir (nunca passa calado)
       if (c.pontos?.length && (!pontoId || !c.pontos.includes(pontoId))) {

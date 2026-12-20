@@ -14,7 +14,7 @@
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import {
-  chamar, contaDaPulseiraGuardada, ehFaltaDeRede, enfileirar, estado, faixaLarga, mensagemDoErro, noAppDoTablet, novoIdLocal, online, sincronizar,
+  chamar, conferirLocalAutomatico, contaDaPulseiraGuardada, desfazerDaFila, ehFaltaDeRede, enfileirar, estado, faixaLarga, marcarLocalAutomatico, mensagemDoErro, semRedeNenhuma, noAppDoTablet, novoIdLocal, online, sincronizar,
   type ContaGuardada,
 } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
@@ -195,7 +195,8 @@ watch(() => [pontoFixo.value, pontoId.value, estado.value?.pontos.map((p) => p.i
 watch(() => [pontoAtual.value?.id, estado.value?.pontos.length] as const, () => {
   if (!direto.value) return
   const lista = estado.value?.pontos ?? []
-  if (!pontoAtual.value && lista.length === 1) { pontoId.value = lista[0]!.id; return }
+  if (conferirLocalAutomatico(lista.length)) { pontoId.value = ''; return }
+  if (!pontoAtual.value && lista.length === 1) { pontoId.value = lista[0]!.id; marcarLocalAutomatico(lista[0]!.id); return }
   if (pontoAtual.value && tela.value === 'inicio' && !lida.value) tela.value = 'cardapio'
 }, { immediate: true })
 
@@ -340,7 +341,11 @@ function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18
 function teclaPeso(t: string) {
   if (t === 'apagar') pesoDigitado.value = pesoDigitado.value.slice(0, -1)
   else if (t === 'limpar') pesoDigitado.value = ''
-  else if (pesoDigitado.value.length < 5) pesoDigitado.value = (pesoDigitado.value + t).replace(/^0+/, '')
+  else if (pesoDigitado.value.length < 5) {
+    const novo = (pesoDigitado.value + t).replace(/^0+/, '')
+    // o servidor aceita até 50 kg: acima disso nem deixa digitar (antes o pedido era recusado depois)
+    if (Number(novo) <= 50000) pesoDigitado.value = novo
+  }
 }
 function confirmarPeso() {
   const it = pesando.value
@@ -511,7 +516,17 @@ async function confirmar() {
     tela.value = 'feito'
     sincronizar().catch(() => {})
   } catch (e) {
-    if (ehFaltaDeRede(e)) { online.value = false; guardarNaFila(); return }
+    if (ehFaltaDeRede(e)) {
+      // Internet lenta (Wi-Fi ligado, resposta não veio) num pedido que quebra regra — bebida pra
+      // menor, passa do limite (auditoria 19/12): NÃO vai pra fila como "lançado". Com internet o
+      // servidor recusa esse pedido sem PIN, então nada foi gravado; o atendente tenta de novo.
+      if (!semRedeNenhuma() && avisosConfirmar.value.some((a) => !a.startsWith('Conta alta')) && !pin.value) {
+        bip('erro')
+        erro.value = 'A internet está lenta e este pedido precisa do gerente. Nada foi lançado: tente de novo.'
+        return
+      }
+      online.value = false; guardarNaFila(); return
+    }
     bip('erro')
     erro.value = mensagemDoErro(e)
   } finally { enviando.value = false }
@@ -533,18 +548,14 @@ async function desfazer() {
   if (!feito.value) return
   erro.value = ''
   if (feito.value.naFila) {
-    // ainda não subiu: tira da fila do próprio tablet
-    try {
-      const fila = JSON.parse(localStorage.getItem('dt_comanda_fila') ?? '[]')
-      const resta = fila.filter((f: any) => f.pedido.idLocal !== feito.value!.idLocal)
-      if (resta.length !== fila.length) {
-        localStorage.setItem('dt_comanda_fila', JSON.stringify(resta))
-        cancelado.value = feito.value
-        feito.value = null
-        tela.value = 'cancelado'
-        return
-      }
-    } catch { /* cai no servidor */ }
+    // ainda na fila: sai dela e, se já tiver chegado ao servidor, a sincronia cancela lá também
+    if (desfazerDaFila(feito.value.idLocal)) {
+      cancelado.value = feito.value
+      feito.value = null
+      tela.value = 'cancelado'
+      sincronizar().catch(() => {})
+      return
+    }
   }
   try {
     await chamar(`/api/comandas/pedidos/${feito.value.lancamentoId ?? feito.value.idLocal}/desfazer`, { method: 'POST', body: { motivo: 'cancelado pelo atendente logo depois de lançar' } })

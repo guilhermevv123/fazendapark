@@ -9,7 +9,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { aparelho, chamar, ehFaltaDeRede, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
+import { aparelho, chamar, conferirLocalAutomatico, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -237,12 +237,15 @@ const pontoId = ref(pontoGuardado())
 // a tela de atender também troca o local: relê ao voltar pro menu
 watch(() => route.query.aba, () => { pontoId.value = pontoGuardado() })
 const pontos = computed(() => estado.value?.pontos ?? [])
+// cadastraram mais locais: a escolha automática (de quando só havia um) cai e o Menu pede o local
+watch(() => pontos.value.length, (n) => { if (conferirLocalAutomatico(n)) pontoId.value = '' }, { immediate: true })
 const localAtual = computed(() => pontos.value.find((p) => p.id === pontoId.value)?.nome ?? '')
 const escolhendoLocal = ref(false)
 function abrirLocais() { pontoId.value = pontoGuardado(); escolhendoLocal.value = true }
 function escolherLocal(id: string) {
   pontoId.value = id
   try { localStorage.setItem(CHAVE_PONTO, id) } catch { /* sem storage */ }
+  esquecerLocalAutomatico()
   escolhendoLocal.value = false
   bip('ok')
 }

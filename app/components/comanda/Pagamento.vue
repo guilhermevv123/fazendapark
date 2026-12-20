@@ -16,7 +16,7 @@
  * fechar no meio, o que já foi pago está gravado no servidor: ao voltar, a tela relê o que
  * falta de cada conta (`conferir`).
  */
-import { chamar, ehFaltaDeRede, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, ehFaltaDeRede, mensagemDoErro, novoIdLocal } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 import CampoMoeda from '~/components/CampoMoeda.vue'
 
@@ -36,6 +36,7 @@ const restante = ref<Record<string, number>>({})
 const total = computed(() => props.contas.reduce((s, c) => s + (restante.value[c.id] ?? 0), 0))
 const enviando = ref(false)
 const erro = ref('')
+const chaveDaParte = ref('')
 
 /** relê do servidor quanto falta em cada conta (a tela anterior pode estar velha, ou a rede caiu no meio) */
 async function conferir() {
@@ -206,6 +207,9 @@ async function registrarParte() {
   const forma = parte.forma
   const trocoCents = trocoDaParte.value
   const antes = total.value
+  // mesma chave enquanto esta parte não der certo: repetir depois de queda nunca cobra duas vezes
+  if (!chaveDaParte.value) chaveDaParte.value = novoIdLocal()
+  const chave = chaveDaParte.value
   enviando.value = true
   try {
     // a parte desta pessoa vai preenchendo as contas na ordem; a conta que zera fecha e solta a pulseira
@@ -217,7 +221,7 @@ async function registrarParte() {
       resta -= v
       const p: { forma: Forma; valorCents: number; recebidoCents?: number } = { forma, valorCents: v }
       if (forma === 'dinheiro') p.recebidoCents = resta === 0 ? v + trocoCents : v
-      await chamar(`/api/comandas/conta/${c.id}/pagar`, { method: 'POST', body: { pagamentos: [p], fechar: r - v === 0, nota } })
+      await chamar(`/api/comandas/conta/${c.id}/pagar`, { method: 'POST', body: { pagamentos: [p], fechar: r - v === 0, nota, chave: `${chave}:${forma}:${valor}:${c.id}` } })
       restante.value[c.id] = r - v
     }
   } catch (e) {
@@ -227,7 +231,7 @@ async function registrarParte() {
       if (antes - total.value >= valor) {
         erro.value = ''
       } else {
-        erro.value = 'A internet caiu e o pagamento desta pessoa NÃO foi registrado. Tente de novo.'
+        erro.value = 'A internet caiu e não deu para confirmar o pagamento desta pessoa. Toque de novo: o sistema não registra duas vezes.'
         enviando.value = false
         return
       }
@@ -238,6 +242,7 @@ async function registrarParte() {
       return
     }
   }
+  chaveDaParte.value = ''
   partes.value.push({ n, forma, valorCents: valor, trocoCents, itens: nomesDosItens })
   itensPagos.value = [...itensPagos.value, ...marcados.value]
   enviando.value = false

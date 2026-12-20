@@ -25,7 +25,10 @@ export default defineEventHandler(async (event) => {
     recusa('Fechar conta é no caixa. Peça ao cliente para passar no caixa.', 'so_caixa')
   }
   const id = String(getRouterParam(event, 'id') ?? '')
-  const b = (await readBody<{ pagamentos?: any[]; fechar?: boolean; nota?: string }>(event)) ?? {}
+  const b = (await readBody<{ pagamentos?: any[]; fechar?: boolean; nota?: string; chave?: string }>(event)) ?? {}
+  // chave da tentativa (auditoria 19/12): a maquininha repete a MESMA chave quando a resposta se
+  // perde; o mesmo pagamento nunca entra duas vezes (conta dividida, internet caindo no meio)
+  const chave = typeof b.chave === 'string' && /^[\w:-]{8,200}$/.test(b.chave) ? b.chave : null
   const nota = String(b.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)
   const pagamentos = (Array.isArray(b.pagamentos) ? b.pagamentos : []).map((p) => ({
     forma: String(p?.forma ?? ''),
@@ -44,6 +47,10 @@ export default defineEventHandler(async (event) => {
   await tx(async (cl) => {
     const conta = (await cl.query(`SELECT * FROM comandas WHERE org_id = $1 AND id = $2 FOR UPDATE`, [c.orgId, id])).rows[0]
     if (!conta) throw createError({ statusCode: 404, statusMessage: 'Conta não encontrada.' })
+    if (chave) {
+      const ja = (await cl.query(`SELECT 1 FROM comanda_historico WHERE comanda_id = $1 AND acao = 'pagamento' AND detalhes->>'chave' = $2 LIMIT 1`, [id, chave])).rows[0]
+      if (ja) return // já registrado numa tentativa anterior: responde como se tivesse feito agora
+    }
     if (!['aberta', 'nao_paga', 'cobrada'].includes(conta.situacao)) {
       recusa(conta.situacao === 'juntada' ? 'Esta conta foi juntada com outra. Feche a conta que recebeu os itens.' : 'Esta conta já está fechada.', 'ja_fechada')
     }
@@ -67,7 +74,7 @@ export default defineEventHandler(async (event) => {
         descricao: 'Pagamento: ' + pagamentos.map((p) => `${NOME_DA_FORMA[p.forma]} ${reaisTexto(p.valorCents)}`
           + (p.recebidoCents != null && p.recebidoCents > p.valorCents ? ` (recebeu ${reaisTexto(p.recebidoCents)}, troco ${reaisTexto(p.recebidoCents - p.valorCents)})` : '')).join(' + ')
           + (nota ? ` — ${nota}` : ''),
-        detalhes: { pagamentos, ...(nota ? { nota } : {}) },
+        detalhes: { pagamentos, ...(nota ? { nota } : {}), ...(chave ? { chave } : {}) },
       })
     }
 
