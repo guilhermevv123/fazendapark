@@ -112,7 +112,7 @@ function proximo() {
 
 <template>
   <div class="mx-auto max-w-4xl space-y-4">
-    <div>
+    <div v-if="tela === 'ler'">
       <h1 class="titulo text-2xl font-bold">Pagar</h1>
       <p class="text-sm text-ink-600">Encoste a pulseira para ver tudo o que o cliente consumiu e fechar a conta.</p>
     </div>
@@ -150,7 +150,7 @@ function proximo() {
           <li v-for="i in itens" :key="i.id" class="flex items-start justify-between gap-3 py-2.5">
             <div class="min-w-0">
               <p class="font-semibold">{{ i.quantidade }}× {{ i.nome }}</p>
-              <p class="text-xs text-ink-600">{{ dataHora(i.feitoEm) }}<span v-if="i.cliente"> · para {{ i.cliente }}</span><span v-if="i.mesa"> · {{ i.mesa }}</span><span v-if="i.ponto"> · {{ i.ponto }}</span></p>
+              <p class="text-xs text-ink-600">{{ dataHora(i.feitoEm) }}<span v-if="i.cliente"> · para {{ i.cliente }}</span><span v-if="i.mesa"> · {{ i.mesa }}</span><span v-if="i.ponto" class="whitespace-nowrap"> · {{ i.ponto }}</span></p>
             </div>
             <p class="titulo font-semibold tabular-nums">{{ reais(i.subtotalCents) }}</p>
           </li>
@@ -169,21 +169,24 @@ function proximo() {
 
       <template v-if="conta.situacao === 'aberta'">
         <div v-if="!dados.pode.fechar" class="faixa-aviso">Para fechar, mande o cliente ao caixa.</div>
-        <div v-else class="grid gap-3 sm:grid-cols-2">
-          <button v-if="conta.faltaCents > 0" type="button" data-acao="pagar" class="btn-primario min-h-[64px] text-xl" @click="irPagar(false)">Pagar {{ reais(conta.faltaCents) }}</button>
-          <button v-else type="button" class="btn-primario min-h-[64px] text-lg" @click="fecharSemValor">Fechar conta (nada a pagar)</button>
+        <div v-else class="space-y-2">
+          <button v-if="conta.faltaCents > 0" type="button" data-acao="pagar" class="btn-primario min-h-[60px] w-full whitespace-nowrap text-xl" @click="irPagar(false)">Pagar tudo · {{ reais(conta.faltaCents) }}</button>
+          <button v-else type="button" class="btn-primario min-h-[60px] w-full text-lg" @click="fecharSemValor">Fechar conta (nada a pagar)</button>
           <template v-if="conta.faltaCents > 0">
-            <button type="button" data-acao="dividir-iguais" class="btn-secundario flex min-h-[64px] flex-col items-center justify-center gap-0.5 whitespace-normal px-3 py-2 text-center leading-tight" @click="irPagar(false, 'iguais')">
-              <span class="block text-lg font-semibold">Dividir igual</span>
-              <span class="block text-xs text-ink-600">Diz quantas pessoas e mostra quanto cada uma paga</span>
-            </button>
-            <button type="button" data-acao="dividir-valor" class="btn-secundario flex min-h-[64px] flex-col items-center justify-center gap-0.5 whitespace-normal px-3 py-2 text-center leading-tight" @click="irPagar(false, 'valor')">
-              <span class="block text-lg font-semibold">Cada um paga um valor</span>
-              <span class="block text-xs text-ink-600">Cada pessoa paga quanto quiser até fechar a conta</span>
-            </button>
+            <p class="pt-1 text-center text-xs font-semibold uppercase tracking-wide text-ink-600">ou dividir a conta</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-acao="dividir-iguais" class="btn-secundario flex min-h-[68px] flex-col items-center justify-center gap-0.5 whitespace-normal px-2 py-2 text-center leading-tight" @click="irPagar(false, 'iguais')">
+                <span class="block text-base font-bold">Dividir igual</span>
+                <span class="block text-[11px] font-normal text-ink-600">mesmo valor para cada um</span>
+              </button>
+              <button type="button" data-acao="dividir-valor" class="btn-secundario flex min-h-[68px] flex-col items-center justify-center gap-0.5 whitespace-normal px-2 py-2 text-center leading-tight" @click="irPagar(false, 'valor')">
+                <span class="block text-base font-bold">Cada um paga um valor</span>
+                <span class="block text-[11px] font-normal text-ink-600">cada pessoa um pedaço</span>
+              </button>
+            </div>
           </template>
-          <button v-if="grupoAberto.length" type="button" class="btn-secundario min-h-[56px] sm:col-span-2" @click="irPagar(true)">Pagar o grupo todo junto</button>
-          <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="proximo">Voltar</button>
+          <button v-if="grupoAberto.length" type="button" class="btn-secundario min-h-[52px] w-full" @click="irPagar(true)">Pagar o grupo todo junto</button>
+          <button type="button" class="btn-secundario min-h-[52px] w-full text-lg" @click="proximo">Voltar</button>
         </div>
       </template>
       <button v-if="temImpressora" type="button" data-acao="imprimir-extrato" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(false)">
