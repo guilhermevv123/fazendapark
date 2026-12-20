@@ -23,7 +23,14 @@ import { reais } from '~/composables/formato'
 
 interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: number }
 /** `inicio`: abre direto num jeito (o Receber da maquininha já escolheu no resumo) */
-const props = defineProps<{ contas: ContaAPagar[]; inicio?: 'junto' | 'iguais' | 'valor' }>()
+/**
+ * `pagarCom` (20/12/2026, venda sem cartão): quem chama grava o pagamento do seu jeito (a venda
+ * sem cartão grava pedido + pagamento numa chamada só). Só serve com `inicio: 'junto'` (paga tudo).
+ */
+const props = defineProps<{
+  contas: ContaAPagar[]; inicio?: 'junto' | 'iguais' | 'valor'
+  pagarCom?: (p: { forma: Forma; valorCents: number; recebidoCents?: number }, chave: string) => Promise<void>
+}>()
 const emit = defineEmits<{ pago: [resultado: { trocoCents: number; contas: number }]; voltar: [] }>()
 
 type Forma = 'pix' | 'debito' | 'credito' | 'dinheiro'
@@ -42,6 +49,7 @@ const chaveDaParte = ref('')
 
 /** relê do servidor quanto falta em cada conta (a tela anterior pode estar velha, ou a rede caiu no meio) */
 async function conferir() {
+  if (props.pagarCom) return // venda sem cartão: a conta ainda não existe no servidor
   for (const c of props.contas) {
     try {
       const r = await chamar<any>(`/api/comandas/conta/${c.id}`)
@@ -234,6 +242,7 @@ async function registrar() {
       const p: { forma: Forma; valorCents: number; recebidoCents?: number } = { forma: f, valorCents: v }
       if (f === 'dinheiro') p.recebidoCents = resta === 0 ? v + troco : v
       try {
+        if (props.pagarCom) { await props.pagarCom(p, chave); restante.value[c.id] = r - v; continue }
         await chamar(`/api/comandas/conta/${c.id}/pagar`, { method: 'POST', body: { pagamentos: [p], fechar: r - v === 0, nota, chave: `${chave}:${f}:${valor}:${c.id}` } })
       } catch (e: any) {
         // já fechada numa tentativa anterior (a rede caiu no meio de um grupo): segue
@@ -304,7 +313,7 @@ const textoDoBotao = computed(() => {
   if (enviando.value) return { acao: 'Registrando…', valor: '' }
   if (!forma.value) return { acao: 'Escolha como pagou', valor: '' }
   const valor = `${reais(valorDaVez.value)} no ${nomeDaForma(forma.value)}`
-  if (fechaAgora.value) return { acao: 'Confirmar e fechar a conta', valor }
+  if (fechaAgora.value) return { acao: props.pagarCom ? 'Confirmar pagamento' : 'Confirmar e fechar a conta', valor }
   return { acao: `Registrar pessoa ${pessoaDaVez.value}`, valor }
 })
 </script>

@@ -24,6 +24,7 @@ import FotoDoItem from '~/components/comanda/FotoDoItem.vue'
 import ComandaAbrirConta from '~/components/comanda/AbrirConta.vue'
 import ComandaConta from '~/components/comanda/Conta.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
+import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 
 /**
@@ -43,7 +44,7 @@ const soPedido = computed(() => props.modo === 'pedido')
  */
 const direto = computed(() => noAppDoTablet.value && !soAbre.value)
 
-type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago'
+type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago' | 'semCartao' | 'vendido'
 const tela = ref<Tela>('inicio')
 watch(tela, (t) => {
   faixaLarga.value = t === 'cardapio'
@@ -103,7 +104,7 @@ async function aoLer(uid: string) {
   if (trocaDePulseira && lida.value?.uid === uid) { bip('ok'); return } // a mesma: só confirma que leu
   // direto no cardápio (app da maquininha), sem item escolhido: encostar a pulseira mostra a conta dela
   const cardapioVazio = direto.value && tela.value === 'cardapio' && !carrinho.value.length
-  if (!comPedido && !trocaDePulseira && !cardapioVazio && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) {
+  if (!comPedido && !trocaDePulseira && !cardapioVazio && !['inicio', 'menu', 'feito', 'cancelado', 'pago', 'vendido'].includes(tela.value)) {
     // fechando a conta, confirmando ou escolhendo itens: não troca no meio, mas avisa
     if (lida.value?.uid !== uid) {
       bip('erro')
@@ -559,6 +560,8 @@ function voltarUmPasso(e: Event) {
   if (t === 'ler' && carrinho.value.length) voltarDaLeitura()
   else if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
   else if (t === 'conta' || t === 'fechar') tela.value = 'menu'
+  else if (t === 'semCartao') tela.value = 'ler'
+  else if (t === 'vendido') novoPedido()
   else if (t === 'abrir' && carrinho.value.length) tela.value = 'ler'
   else if (t === 'abrir' && !soAbre.value) tela.value = 'menu'
   else if (t === 'cardapio' && lida.value && !soPedido.value) tela.value = 'menu'
@@ -599,7 +602,7 @@ let voltaDaBalanca: ReturnType<typeof setTimeout> | undefined
 const SEGUNDOS_VOLTA_BALANCA = 5
 watch(() => [tela.value, cancelando.value] as const, ([t, c]) => {
   clearTimeout(voltaDaBalanca)
-  if (soBalanca.value && (t === 'feito' || t === 'cancelado') && !c) voltaDaBalanca = setTimeout(() => novoPedido(), SEGUNDOS_VOLTA_BALANCA * 1000)
+  if (soBalanca.value && (t === 'feito' || t === 'cancelado' || t === 'vendido') && !c) voltaDaBalanca = setTimeout(() => novoPedido(), SEGUNDOS_VOLTA_BALANCA * 1000)
 })
 onBeforeUnmount(() => clearTimeout(voltaDaBalanca))
 
@@ -733,6 +736,68 @@ function pago(r: { trocoCents: number }) {
   bip('ok')
   tela.value = 'pago'
   sincronizar().catch(() => {})
+}
+
+/* ------------------------------------------------------------------ venda sem cartão */
+
+/*
+ * 20/12/2026 (dono): "chegou uma criança, não quer passar pelo cartão: faz o pedido, já faz o
+ * pagamento e já foi. Já registrou." Na tela de encostar a pulseira, "Cliente sem cartão" leva
+ * direto ao pagamento. O servidor grava pedido + pagamento juntos, numa conta própria já paga
+ * (`venda-sem-cartao.post.ts`). Precisa de internet: sem ela não há como confirmar o pagamento.
+ */
+const vendaSemCartao = ref<{ idLocal: string; idadeOk: boolean } | null>(null)
+const temMais18 = computed(() => carrinho.value.some((i) => i.maior18))
+// computed (não um array escrito no template): a cada segundo a tela redesenha, e um array novo
+// faria o Pagamento recomeçar do zero no meio da escolha
+const contaSemCartao = computed(() => vendaSemCartao.value
+  ? [{ id: vendaSemCartao.value.idLocal, numero: 0, nome: 'Venda sem cartão', faltaCents: totalCarrinho.value }] : [])
+const vendido = ref<{ numero: number; nome: string; totalCents: number; trocoCents: number; resumo: string; linhas: { qtd: number; nome: string; valorCents: number }[] } | null>(null)
+function irSemCartao() {
+  if (!carrinho.value.length) return
+  if (!online.value) { bip('erro'); erro.value = 'Sem internet: a venda sem cartão precisa de internet. Use o cartão do cliente.'; return }
+  erro.value = ''
+  vendaSemCartao.value = { idLocal: novoIdLocal(), idadeOk: !temMais18.value }
+  tela.value = 'semCartao'
+}
+async function pagarSemCartao(p: { forma: string; valorCents: number; recebidoCents?: number }, chave: string) {
+  const v = vendaSemCartao.value
+  if (!v) throw new Error('Venda perdida. Escolha os itens de novo.')
+  const pedido = {
+    idLocal: v.idLocal, uid: null, comandaId: null,
+    itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, pesoGramas: i.pesoGramas ?? null, pesoBrutoGramas: i.pesoBrutoGramas ?? null })),
+    mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
+    feitoEm: new Date().toISOString(),
+  }
+  const r = await chamar<{ conta: any }>('/api/comandas/venda-sem-cartao', { method: 'POST', body: { pedido, pagamentos: [p], chave }, timeout: 15_000 })
+  vendido.value = {
+    numero: r.conta?.numero ?? 0, nome: r.conta?.nome ?? 'Venda sem cartão', totalCents: totalCarrinho.value, trocoCents: 0, resumo: resumoCarrinho(),
+    linhas: carrinho.value.map((i) => ({ qtd: i.quantidade, nome: i.nome, valorCents: i.precoCents * i.quantidade })),
+  }
+}
+function vendaPaga(r: { trocoCents: number }) {
+  if (vendido.value) vendido.value.trocoCents = r.trocoCents
+  vendaSemCartao.value = null
+  limparPedido()
+  bip('ok')
+  tela.value = 'vendido'
+  sincronizar().catch(() => {})
+}
+const temImpressora = ref(false)
+onMounted(() => { temImpressora.value = mostrarImprimir() })
+const imprimindo = ref(false)
+async function imprimirVenda() {
+  const v = vendido.value
+  if (!v) return
+  imprimindo.value = true
+  erro.value = ''
+  try {
+    await imprimirVia({
+      titulo: 'Comprovante - venda paga', conta: v.numero, cliente: v.nome, linhas: v.linhas,
+      extras: v.trocoCents ? [{ rotulo: 'Troco', valorCents: v.trocoCents }] : [],
+      totalRotulo: 'Total pago', totalCents: v.totalCents,
+    })
+  } catch (e) { erro.value = mensagemDoErro(e) } finally { imprimindo.value = false }
 }
 
 /* ------------------------------------------------------------------ conta aberta agora */
@@ -1082,7 +1147,46 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
         </div>
       </div>
+      <!-- 20/12/2026 (dono): cliente sem cartão (uma criança, por exemplo) paga na hora e pronto -->
+      <button type="button" data-acao="sem-cartao" class="btn-secundario flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 border-acao text-acao" @click="irSemCartao">
+        <span class="text-lg font-bold">Cliente sem cartão</span>
+        <span class="text-xs font-normal text-ink-600">recebe agora e pronto · {{ reais(totalCarrinho) }}</span>
+      </button>
       <button type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
+    </section>
+
+    <!-- VENDA SEM CARTÃO: recebe na hora (20/12/2026) -->
+    <section v-else-if="tela === 'semCartao' && vendaSemCartao" class="space-y-3" data-parte="venda-sem-cartao">
+      <div class="card px-4 py-3">
+        <p class="titulo text-xl font-bold">Venda sem cartão</p>
+        <p class="text-sm text-ink-600">{{ resumoCarrinho() }}</p>
+      </div>
+      <div v-if="!vendaSemCartao.idadeOk" class="card space-y-3 p-4" data-parte="confirmar-idade">
+        <p class="faixa-aviso">Tem bebida alcoólica no pedido. Sem cartão o sistema não sabe a idade: confira você.</p>
+        <button type="button" data-acao="idade-ok" class="btn-primario min-h-[64px] w-full text-lg" @click="vendaSemCartao.idadeOk = true">O cliente tem 18 anos ou mais</button>
+        <button type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">Voltar ao pedido</button>
+      </div>
+      <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto"
+                        :pagar-com="pagarSemCartao" @pago="vendaPaga" @voltar="tela = 'ler'" />
+    </section>
+
+    <!-- VENDIDO (sem cartão) -->
+    <section v-else-if="tela === 'vendido' && vendido" class="space-y-4" data-parte="vendido">
+      <div class="card p-8 text-center">
+        <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success-100 text-ok">
+          <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
+        </div>
+        <p class="titulo mt-3 text-3xl font-bold">Venda paga</p>
+        <p v-if="vendido.trocoCents" class="titulo mt-2 text-4xl font-bold text-acao">Troco: {{ reais(vendido.trocoCents) }}</p>
+        <p class="mt-2 text-lg"><b>{{ reais(vendido.totalCents) }}</b> · {{ vendido.resumo }}</p>
+        <p class="text-sm text-ink-600">Registrada sem cartão<span v-if="vendido.numero"> · conta nº {{ vendido.numero }}</span></p>
+      </div>
+      <button v-if="temImpressora" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirVenda">{{ imprimindo ? 'Imprimindo…' : 'Imprimir comprovante' }}</button>
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">Próximo prato</button>
+      <div v-else class="grid gap-3 sm:grid-cols-2">
+        <button type="button" class="btn-primario min-h-[72px] text-xl" @click="novoPedido">+ Novo pedido</button>
+        <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="voltarInicio">Início</button>
+      </div>
     </section>
 
     <!-- CONFIRMAR -->
