@@ -193,7 +193,7 @@ function proximo() {
         {{ imprimindo ? 'Imprimindo…' : 'Imprimir extrato' }}
       </button>
       <!-- o Voltar de baixo só quando a grade de cima (conta aberta e pode fechar) não tem o dela: antes apareciam dois -->
-      <button v-else-if="conta.situacao !== 'aberta' || !dados.pode.fechar" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
+      <button v-if="conta.situacao !== 'aberta' || !dados.pode.fechar" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
     </section>
 
     <!-- PAGAR -->
