@@ -381,8 +381,9 @@ function proximoCartao() {
       </template>
       <div class="grid grid-cols-2 gap-3">
         <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
-        <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="continuar-compra" :disabled="!escolhidos.length || meiaSemMotivo" @click="erro = ''; tela = 'comprador'">
-          {{ escolhidos.length ? `Continuar · ${reais(totalDaCompra)}` : 'Continuar' }}
+        <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="continuar-compra" :disabled="!escolhidos.length || meiaSemMotivo" @click="erro = ''; tela = 'comprador'">
+          <span>Continuar</span>
+          <span v-if="escolhidos.length" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
         </button>
       </div>
       <p v-if="meiaSemMotivo" class="text-center text-sm text-erro">Escolha o motivo da meia-entrada.</p>
