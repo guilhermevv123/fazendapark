@@ -435,14 +435,49 @@ function confirmarPeso() {
   carrinho.value.push({ chave: `${it.id}#${Date.now()}`, itemId: it.id, nome: `${it.nome} (${pesoEmKg(g)})`,
     precoCents: valorDoPeso.value, quantidade: 1, maior18: it.maior18, pesoGramas: g, pesoBrutoGramas: pesoBruto.value })
   pesando.value = null
-  // Balança: um prato por vez → já vai pra "encoste a pulseira"
-  if (soBalanca.value) continuar()
+  // Balança: um prato por vez → antes da pulseira, pergunta se vai bebida (20/12/2026)
+  if (soBalanca.value) perguntaBebida.value = true
+}
+/*
+ * Balança + bebida (20/12/2026, dono: "antes disso apareça uma opção… se a pessoa quiser beber algo").
+ * Pesou o prato → "Vai querer algo para beber?". Sim: abre o cardápio inteiro com o prato já no pedido,
+ * escolhe a bebida e Continuar → uma pulseira só para os dois. Não: vai direto para a pulseira.
+ */
+const perguntaBebida = ref(false)
+const comBebida = ref(false)
+const pratoDaBalanca = computed(() => carrinho.value.find((c) => c.pesoGramas) ?? null)
+function soOPrato() {
+  perguntaBebida.value = false
+  continuar()
+}
+function querBebida() {
+  perguntaBebida.value = false
+  comBebida.value = true
+  categoria.value = ''
+  buscaItem.value = ''
+}
+/** do cardápio da bebida volta à pergunta, só com o prato */
+function voltarDaBebida() {
+  carrinho.value = carrinho.value.filter((c) => c.pesoGramas)
+  comBebida.value = false
+  buscaItem.value = ''
+  perguntaBebida.value = true
+}
+/** pesou errado: volta ao teclado do peso com o número de antes */
+function pesarDeNovo() {
+  const l = pratoDaBalanca.value
+  const item = l && estado.value?.itens.find((i) => i.id === l.itemId)
+  perguntaBebida.value = false
+  carrinho.value = []
+  if (!item) return
+  abrirPeso(item)
+  pesoDigitado.value = String(l?.pesoBrutoGramas ?? '')
 }
 /*
  * Balança: voltar pra lista sempre começa um prato novo (carrinho vazio). Depois de lançar, volta
  * sozinha pra lista em alguns segundos, pra fila andar (pausa se o atendente for cancelar).
  */
-watch(tela, (t) => { if (soBalanca.value && t === 'cardapio') { carrinho.value = []; lida.value = null; erro.value = '' } })
+watch(tela, (t) => { if (soBalanca.value && t === 'cardapio' && !comBebida.value) { carrinho.value = []; lida.value = null; erro.value = '' } })
 function limparPedido() {
   carrinho.value = []
   mesa.value = ''
@@ -450,6 +485,8 @@ function limparPedido() {
   observacao.value = ''
   vendoObservacao.value = false
   buscaItem.value = ''
+  perguntaBebida.value = false
+  comBebida.value = false
 }
 
 const semLocal = () => {
@@ -502,6 +539,8 @@ function voltarInicio() {
 function voltarUmPasso(e: Event) {
   if (enviando.value) { e.preventDefault(); return }
   if (pesando.value) { e.preventDefault(); pesando.value = null; return }
+  if (perguntaBebida.value) { e.preventDefault(); pesarDeNovo(); return }
+  if (comBebida.value && tela.value === 'cardapio') { e.preventDefault(); voltarDaBebida(); return }
   const t = tela.value
   if (t === 'inicio') return
   // direto no cardápio (app da maquininha): o voltar leva ao Menu do app
@@ -838,7 +877,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- CARDÁPIO -->
     <!-- BALANÇA (19/12/2026, dono): opção própria do Menu. Escolhe o produto → peso → pulseira. -->
-    <section v-else-if="tela === 'cardapio' && soBalanca" class="space-y-3" data-parte="balanca">
+    <section v-else-if="tela === 'cardapio' && soBalanca && !comBebida" class="space-y-3" data-parte="balanca">
       <div class="flex items-center gap-3">
         <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
           <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z" /></svg>
@@ -877,6 +916,11 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <section v-else-if="tela === 'cardapio'" class="grid items-start gap-5 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
       <div class="min-w-0 space-y-3 sm:space-y-4">
+        <!-- Balança + bebida: o prato já está no pedido; aqui só escolhe o que vai beber -->
+        <div v-if="comBebida" class="flex items-center gap-2 rounded-card bg-acao-claro px-2 py-2" data-parte="bebida-aviso">
+          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="bebida-voltar" @click="voltarDaBebida">‹ Voltar</button>
+          <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>Prato já no pedido.</b> Escolha a bebida e toque em Continuar.</p>
+        </div>
         <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
         <div class="flex flex-wrap items-center gap-2 sm:gap-3">
           <div class="min-w-0 flex-1">
@@ -1187,6 +1231,25 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
       <button type="button" class="btn-primario min-h-[72px] w-full text-xl" @click="voltarInicio">Início</button>
     </section>
+
+    <!-- BALANÇA: pesou o prato → vai querer algo para beber? (20/12/2026) -->
+    <div v-if="perguntaBebida && pratoDaBalanca" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" data-parte="bebida-pergunta">
+      <div class="w-full space-y-3 rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
+        <div class="flex items-center gap-3 rounded-card bg-ink-50 p-3">
+          <FotoDoItem :item="estado!.itens.find((x) => x.id === pratoDaBalanca!.itemId) ?? { nome: pratoDaBalanca.nome }"
+                      :categoria="catDoItem(estado!.itens.find((x) => x.id === pratoDaBalanca!.itemId)?.categoriaId ?? '')" :tamanho="34" class="h-12 w-12 shrink-0 rounded-card bg-white" />
+          <p class="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink-800">{{ pratoDaBalanca.nome }}</p>
+          <b class="titulo shrink-0 text-xl text-acao valor-inteiro">{{ reais(pratoDaBalanca.precoCents) }}</b>
+        </div>
+        <p class="titulo text-center text-2xl font-bold leading-tight">Vai querer algo para beber?</p>
+        <button type="button" class="btn-primario flex min-h-[72px] w-full items-center justify-center gap-3 text-xl" data-acao="quer-bebida" @click="querBebida">
+          <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 7h12l-1.6 13H7.6zM5 7h14M13 7l2-4h3" /></svg>
+          Sim, escolher bebida
+        </button>
+        <button type="button" class="btn-secundario min-h-[64px] w-full text-lg font-bold" data-acao="so-prato" @click="soOPrato">Não, só o prato</button>
+        <button type="button" class="w-full py-2 text-sm font-semibold text-ink-600" data-acao="pesar-de-novo" @click="pesarDeNovo">‹ Pesar de novo</button>
+      </div>
+    </div>
 
     <!-- PESO: item vendido ao quilo (17/12/2026). 20/12 (dono: "ficou ruim, enquadramento"): tela cheia
          na maquininha (antes era janela por cima da lista, apertada), com a tara do prato descontada. -->
