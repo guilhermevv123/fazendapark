@@ -7,12 +7,18 @@
  * terminada em Enter. Se o foco estava num campo (a busca, o nome do cliente), os números que
  * o leitor despejou ali são tirados de volta — a leitura não suja o que a pessoa escrevia.
  *
- * A mesma pulseira lida de novo em menos de 2 s é ignorada (encostou e tremeu).
+ * A mesma pulseira lida de novo em menos de 1 s é ignorada (encostou e tremeu).
+ *
+ * 20/12/2026 (dono: "tem vez que encosto e não acontece nada"): leitura que chegava com a tela
+ * ocupada (enviando, carregando) era jogada fora calada. Agora ela fica guardada por alguns
+ * segundos e é entregue assim que a tela libera.
  */
-import { onBeforeUnmount, onMounted, type Ref } from 'vue'
+import { onBeforeUnmount, onMounted, watch, type Ref } from 'vue'
 
 export const GAP_DO_LEITOR_MS = 80
-export const REPETICAO_MS = 2000
+export const REPETICAO_MS = 1000
+/** leitura feita com a tela ocupada vale por este tempo: libera dentro dele, ela é entregue */
+export const GUARDADA_MS = 4000
 
 export interface Tecla { tecla: string; em: number }
 
@@ -46,9 +52,19 @@ const ehEnter = (e: KeyboardEvent) => e.key === 'Enter' || e.code === 'Enter' ||
 export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<boolean>) {
   let teclas: Tecla[] = []
   let ultimo = { uid: '', em: 0 }
+  let guardada: { uid: string; em: number } | null = null
+
+  // a tela liberou: entrega a leitura que chegou enquanto estava ocupada (se ainda for recente)
+  if (ativo) {
+    watch(ativo, (livre) => {
+      if (!livre || !guardada) return
+      const g = guardada
+      guardada = null
+      if (Date.now() - g.em < GUARDADA_MS) entregar(g.uid)
+    })
+  }
 
   function tecla(e: KeyboardEvent) {
-    if (ativo && !ativo.value) return
     const agora = performance.now()
     if (ehEnter(e)) {
       const uid = leituraDoLeitor(teclas, agora)
@@ -64,7 +80,7 @@ export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<bo
         alvo.value = alvo.value.slice(0, alvo.value.length - qtd)
         alvo.dispatchEvent(new Event('input', { bubbles: true }))
       }
-      entregar(uid)
+      receber(uid)
       return
     }
     const c = caractereDaTecla(e)
@@ -75,7 +91,12 @@ export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<bo
     if (teclas.length > 30) teclas = teclas.slice(-30)
   }
 
-  /** a mesma pulseira em menos de 2 s não conta de novo, venha do leitor USB ou do NFC do tablet */
+  /** tela ocupada: guarda (a última vale); livre: entrega */
+  function receber(uid: string) {
+    if (ativo && !ativo.value) { guardada = { uid, em: Date.now() }; return }
+    entregar(uid)
+  }
+  /** a mesma pulseira em menos de 1 s não conta de novo, venha do leitor USB ou do NFC do tablet */
   function entregar(uid: string) {
     const now = Date.now()
     if (uid === ultimo.uid && now - ultimo.em < REPETICAO_MS) return
@@ -85,9 +106,8 @@ export function useLeitorDePulseira(aoLer: (uid: string) => void, ativo?: Ref<bo
   // o NFC do próprio tablet (app Android, `app-tablet/src/nfc.ts`) avisa por evento, já no
   // mesmo formato do leitor USB
   function porEvento(e: Event) {
-    if (ativo && !ativo.value) return
     const uid = String((e as CustomEvent<{ uid?: string }>).detail?.uid ?? '')
-    if (/^[0-9A-Za-z]{4,24}$/.test(uid)) entregar(uid)
+    if (/^[0-9A-Za-z]{4,24}$/.test(uid)) receber(uid)
   }
 
   onMounted(() => {

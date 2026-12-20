@@ -7,8 +7,22 @@
  *
  * Fora do APK, ou num APK antigo (sem o plugin), o botão Imprimir não aparece.
  */
+import { ref } from 'vue'
 import { reais } from '~/composables/formato'
 import { LOGO_VIA } from '~/composables/logo-via'
+
+/**
+ * 20/12/2026 (dono: "quando eu clicar pra imprimir deve aparecer algo carregando e, quando terminar,
+ * volta ao normal"). Fica ligado do clique até o papel parar de sair: o envio pela conexão termina
+ * antes do papel, então soma o tempo que a bobina leva pra puxar a via (estimado pela altura).
+ * O app da maquininha (App.vue) mostra "Imprimindo…" na tela inteira enquanto isto estiver ligado.
+ */
+export const impressoraOcupada = ref(false)
+/** a TSG810 puxa uns 50 mm de papel por segundo; 8 pontos por mm */
+function tempoDoPapelMs(alturaPx: number): number {
+  return Math.min(15000, Math.max(1500, Math.round((alturaPx / 8 / 50) * 1000) + 800))
+}
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function plugin(): any | null {
   const cap = (globalThis as any).Capacitor
@@ -390,7 +404,11 @@ export async function imprimirTesteDeFormatos(): Promise<void> {
   }
   partes.push(...texto('Formato D (so texto):\n12345678901234567890123456789012\nCONQUISTA PARK - TOTAL R$ 13,34\n'))
   partes.push(0x1b, 0x64, 0x05)
-  await p.enviar({ dados: paraBase64(Uint8Array.from(partes)) })
+  impressoraOcupada.value = true
+  try {
+    await p.enviar({ dados: paraBase64(Uint8Array.from(partes)) })
+    await esperar(tempoDoPapelMs(3 * 96 + 200))
+  } finally { impressoraOcupada.value = false }
 }
 
 function paraBase64(bytes: Uint8Array): string {
@@ -407,15 +425,23 @@ const naoImplementado = (msg: string) => /not implemented|não implementado|UNIM
  * fica guardado em localStorage `impressora:erro` pra diagnóstico.
  */
 export async function imprimirVia(v: Via): Promise<void> {
+  if (impressoraOcupada.value) return // já tem uma via saindo: dois toques no botão não imprimem duas
+  impressoraOcupada.value = true
+  try { await imprimirViaAgora(v) } finally { impressoraOcupada.value = false }
+}
+
+async function imprimirViaAgora(v: Via): Promise<void> {
   // os erros levam `statusMessage`: o mensagemDoErro das telas mostra o motivo real, não o genérico
   const falha = (msg: string) => Object.assign(new Error(msg), { statusMessage: msg })
   let p: any = null
   try { p = plugin() } catch (e: any) { throw falha(`Impressora indisponível: ${e?.message ?? e}`) }
   if (!p) throw falha('Esta maquininha ainda não imprime: instale o app novo em conquistapark.com.br/app e tente de novo.')
   try {
-    const dados = paraBase64(escposDaImagem(await desenharVia(v)))
+    const canvas = await desenharVia(v)
+    const dados = paraBase64(escposDaImagem(canvas))
     await p.enviar({ dados })
     try { localStorage.removeItem('impressora:erro') } catch { /* sem armazenamento */ }
+    await esperar(tempoDoPapelMs(canvas.height))
     return
   } catch (e: any) {
     const msg = String(e?.message ?? e ?? '')
@@ -423,6 +449,7 @@ export async function imprimirVia(v: Via): Promise<void> {
       try { localStorage.setItem('impressora:erro', `${new Date().toISOString()} ${msg}`) } catch { /* sem armazenamento */ }
     }
   }
+  impressoraOcupada.value = false // a janela do Android toma a tela: o "Imprimindo…" sai da frente
   try {
     await p.imprimir({ html: htmlDaVia(v), titulo: `${v.titulo}${v.conta ? ` - conta ${v.conta}` : ''}` })
   } catch (e: any) {

@@ -99,7 +99,7 @@ async function aoLer(uid: string) {
    * "Abrir conta" e a pulseira certa "não ia" (15/12/2026). A mesma pulseira de novo não faz nada.
    */
   const trocaDePulseira = (tela.value === 'abrir' && !carrinho.value.length) || tela.value === 'conta'
-  if (trocaDePulseira && lida.value?.uid === uid) return
+  if (trocaDePulseira && lida.value?.uid === uid) { bip('ok'); return } // a mesma: só confirma que leu
   // direto no cardápio (app da maquininha), sem item escolhido: encostar a pulseira mostra a conta dela
   const cardapioVazio = direto.value && tela.value === 'cardapio' && !carrinho.value.length
   if (!comPedido && !trocaDePulseira && !cardapioVazio && !['inicio', 'menu', 'feito', 'cancelado', 'pago'].includes(tela.value)) {
@@ -112,7 +112,13 @@ async function aoLer(uid: string) {
     }
     return
   }
-  if (enviando.value || carregando.value) return
+  if (enviando.value || carregando.value) {
+    // 20/12/2026 (dono: "encosto e não acontece nada"): outra pulseira encostada enquanto a
+    // anterior ainda está indo pro servidor era jogada fora. Agora espera e é lida em seguida.
+    // A MESMA pulseira de novo é só o atendente encostando duas vezes: a primeira já está indo.
+    if (lida.value?.uid !== uid) pulseiraNaFila = { uid, em: Date.now() }
+    return
+  }
   erro.value = ''
   carregando.value = true
   try {
@@ -142,6 +148,13 @@ async function aoLer(uid: string) {
   } finally { carregando.value = false }
 }
 useLeitorDePulseira(aoLer)
+let pulseiraNaFila: { uid: string; em: number } | null = null
+watch(() => enviando.value || carregando.value, (ocupada) => {
+  if (ocupada || !pulseiraNaFila) return
+  const p = pulseiraNaFila
+  pulseiraNaFila = null
+  if (Date.now() - p.em < 5000) aoLer(p.uid)
+})
 
 /** pedido primeiro, pelo caminho completo: consulta a pulseira e, se tiver conta, lança nela */
 async function lerELancar(uid: string) {
