@@ -390,7 +390,7 @@ export async function grupoDaConta(orgId: string, conta: { id: string; orderId: 
 
 /* ------------------------------------------------------------------ lançamento */
 
-export interface ItemPedido { itemId: string; quantidade: number; pesoGramas?: number | null }
+export interface ItemPedido { itemId: string; quantidade: number; pesoGramas?: number | null; pesoBrutoGramas?: number | null }
 
 /** Peso em texto: 452 → "0,452 kg". */
 export const pesoTexto = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
@@ -481,7 +481,10 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
   const itensPedidos = (Array.isArray(p.itens) ? p.itens : [])
     .map((i) => {
       const g = Math.trunc(Number((i as any)?.pesoGramas))
-      return { itemId: String(i?.itemId ?? ''), quantidade: Math.trunc(Number(i?.quantidade)), pesoGramas: g > 0 ? g : null }
+      // peso bruto (064): o que a balança mostrou, com o prato. Só pra conferir no painel; o valor sai do líquido.
+      const bruto = Math.trunc(Number((i as any)?.pesoBrutoGramas))
+      return { itemId: String(i?.itemId ?? ''), quantidade: Math.trunc(Number(i?.quantidade)), pesoGramas: g > 0 ? g : null,
+        pesoBrutoGramas: g > 0 && bruto >= g && bruto <= 55000 ? bruto : null }
     })
     .filter((i) => i.itemId && i.quantidade > 0)
   if (!itensPedidos.length) return falha('sem_itens', 'O pedido está vazio. Escolha pelo menos um item.')
@@ -572,11 +575,11 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       const semPeso = itensPedidos.filter((i) => porId.get(i.itemId).por_peso && !i.pesoGramas)
       if (semPeso.length) return falha('peso', `Falta o peso de ${porId.get(semPeso[0].itemId).nome}. Atualize o app e digite o peso.`)
       // valor e nome de cada linha: ao peso vira 1 prato com o valor calculado aqui (preço do servidor)
-      const linha = (i: { itemId: string; quantidade: number; pesoGramas: number | null }) => {
+      const linha = (i: { itemId: string; quantidade: number; pesoGramas: number | null; pesoBrutoGramas?: number | null }) => {
         const it = porId.get(i.itemId)
-        if (!it.por_peso) return { precoCents: Number(it.preco_cents), quantidade: i.quantidade, nome: it.nome, pesoGramas: null }
+        if (!it.por_peso) return { precoCents: Number(it.preco_cents), quantidade: i.quantidade, nome: it.nome, pesoGramas: null, pesoBrutoGramas: null }
         return { precoCents: valorPorPeso(Number(it.preco_cents), i.pesoGramas!), quantidade: 1,
-          nome: `${it.nome} (${pesoTexto(i.pesoGramas!)})`, pesoGramas: i.pesoGramas }
+          nome: `${it.nome} (${pesoTexto(i.pesoGramas!)})`, pesoGramas: i.pesoGramas, pesoBrutoGramas: i.pesoBrutoGramas ?? null }
       }
 
       let gerenteQueLiberou: { id: string; nome: string } | null = null
@@ -643,12 +646,12 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       // todos os itens numa ida só ao banco (antes era uma por item), na ordem do pedido
       const linhas = itensPedidos.map((i) => ({ id: porId.get(i.itemId).id as string, ...linha(i) }))
       await cl.query(
-        `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, peso_gramas)
-         SELECT $1, $2, $3, u.item_id, u.nome, u.preco, u.qtd, u.peso
-           FROM unnest($4::uuid[], $5::text[], $6::bigint[], $7::int[], $8::int[]) WITH ORDINALITY AS u(item_id, nome, preco, qtd, peso, ordem)
+        `INSERT INTO comanda_lancamento_itens (org_id, lancamento_id, comanda_id, item_id, nome, preco_cents, quantidade, peso_gramas, peso_bruto_gramas)
+         SELECT $1, $2, $3, u.item_id, u.nome, u.preco, u.qtd, u.peso, u.bruto
+           FROM unnest($4::uuid[], $5::text[], $6::bigint[], $7::int[], $8::int[], $9::int[]) WITH ORDINALITY AS u(item_id, nome, preco, qtd, peso, bruto, ordem)
           ORDER BY u.ordem`,
         [c.orgId, lanc.id, comandaId, linhas.map((l) => l.id), linhas.map((l) => l.nome), linhas.map((l) => l.precoCents),
-          linhas.map((l) => l.quantidade), linhas.map((l) => l.pesoGramas)])
+          linhas.map((l) => l.quantidade), linhas.map((l) => l.pesoGramas), linhas.map((l) => l.pesoBrutoGramas)])
 
       const resumoItens = itensPedidos.map((i) => { const l = linha(i); return `${l.quantidade}× ${l.nome}` }).join(', ')
       await registrar(cl, c, {

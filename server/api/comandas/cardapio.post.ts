@@ -54,22 +54,27 @@ export default defineEventHandler(async (event) => {
       if (!Number.isInteger(preco) || preco < 0 || preco > 100_000_00) recusa('Preço inválido.', 'preco')
       const cat = await q1(`SELECT id FROM comanda_categorias WHERE org_id = $1 AND id::text = $2`, [c.orgId, String(b.categoriaId ?? '')])
       if (!cat) recusa('Escolha a categoria do item.', 'categoria')
+      // tara (064): peso do prato/pote, em gramas. Só vale pra item ao quilo.
+      const tara = b.porPeso ? Math.trunc(Number(b.taraGramas ?? 0)) : 0
+      if (!Number.isInteger(tara) || tara < 0 || tara > 5000) recusa('Peso do prato inválido: use de 0 a 5000 gramas.', 'tara')
+      const taraTexto = b.porPeso && tara ? `, prato ${tara} g` : ''
       if (id) {
-        const antes = await q1<any>(`SELECT nome, preco_cents FROM comanda_itens WHERE org_id = $1 AND id::text = $2`, [c.orgId, id])
+        const antes = await q1<any>(`SELECT nome, preco_cents, tara_gramas FROM comanda_itens WHERE org_id = $1 AND id::text = $2`, [c.orgId, id])
         if (!antes) recusa('Item não encontrado.', 'item')
         await q1(`UPDATE comanda_itens SET nome = $3, preco_cents = $4, categoria_id = $5, maior_18 = $6, esgotado = $7, ativo = $8,
-                         ordem = COALESCE($9, ordem), icone = $10, foto = $11, por_peso = $12, atualizado_em = now() WHERE org_id = $1 AND id::text = $2 RETURNING id`,
-        [c.orgId, id, nome, preco, (cat as any).id, !!b.maior18, !!b.esgotado, b.ativo !== false, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso])
+                         ordem = COALESCE($9, ordem), icone = $10, foto = $11, por_peso = $12, tara_gramas = $13, atualizado_em = now() WHERE org_id = $1 AND id::text = $2 RETURNING id`,
+        [c.orgId, id, nome, preco, (cat as any).id, !!b.maior18, !!b.esgotado, b.ativo !== false, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso, tara])
         await registrar(null, c, { acao: 'cardapio',
           descricao: `Editou ${antes.nome}` + (Number(antes.preco_cents) !== preco ? ` — preço ${reaisTexto(Number(antes.preco_cents))} → ${reaisTexto(preco)}` : '')
+            + (Number(antes.tara_gramas) !== tara ? ` — prato ${Number(antes.tara_gramas)} g → ${tara} g` : '')
             + (b.esgotado ? ' (esgotado)' : '') + (b.ativo === false ? ' (desativado)' : '') })
         return { id }
       }
       const r = await q1<any>(
-        `INSERT INTO comanda_itens (org_id, categoria_id, nome, preco_cents, maior_18, esgotado, ordem, icone, foto, por_peso)
-         VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7, (SELECT COALESCE(MAX(ordem),0)+1 FROM comanda_itens WHERE org_id = $1)), $8, $9, $10) RETURNING id`,
-        [c.orgId, (cat as any).id, nome, preco, !!b.maior18, !!b.esgotado, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso])
-      await registrar(null, c, { acao: 'cardapio', descricao: `Criou o item ${nome} (${reaisTexto(preco)}${b.porPeso ? ' o kg' : ''})` })
+        `INSERT INTO comanda_itens (org_id, categoria_id, nome, preco_cents, maior_18, esgotado, ordem, icone, foto, por_peso, tara_gramas)
+         VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7, (SELECT COALESCE(MAX(ordem),0)+1 FROM comanda_itens WHERE org_id = $1)), $8, $9, $10, $11) RETURNING id`,
+        [c.orgId, (cat as any).id, nome, preco, !!b.maior18, !!b.esgotado, num(b.ordem), icone(b.icone), foto(b.foto), !!b.porPeso, tara])
+      await registrar(null, c, { acao: 'cardapio', descricao: `Criou o item ${nome} (${reaisTexto(preco)}${b.porPeso ? ' o kg' : ''}${taraTexto})` })
       return { id: r.id }
     }
     if (b.tipo === 'ponto' && b.excluir) {

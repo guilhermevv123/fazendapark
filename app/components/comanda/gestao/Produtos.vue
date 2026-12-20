@@ -31,14 +31,14 @@ onMounted(async () => {
 
 const categoria = ref('')
 const busca = ref('')
-const mostrar = ref<'ativos' | 'esgotados' | 'desativados'>('ativos')
+const mostrar = ref<'ativos' | 'balanca' | 'esgotados' | 'desativados'>('ativos')
 const catDe = (id: string) => d.value?.categorias.find((c: any) => c.id === id)
 const produtos = computed(() => {
   const b = busca.value.trim().toLowerCase()
   return (d.value?.itens ?? []).filter((i: any) =>
     (!categoria.value || i.categoriaId === categoria.value)
     && (!b || i.nome.toLowerCase().includes(b))
-    && (mostrar.value === 'desativados' ? !i.ativo : i.ativo && (mostrar.value !== 'esgotados' || i.esgotado)))
+    && (mostrar.value === 'desativados' ? !i.ativo : i.ativo && (mostrar.value !== 'esgotados' || i.esgotado) && (mostrar.value !== 'balanca' || i.porPeso)))
 })
 const contar = (catId: string) => (d.value?.itens ?? []).filter((i: any) => i.ativo && i.categoriaId === catId).length
 const locaisDa = (catId: string) => (d.value?.pontos ?? []).filter((p: any) => p.ativo && (!p.categorias || p.categorias.includes(catId))).map((p: any) => p.nome)
@@ -46,9 +46,9 @@ const locaisDa = (catId: string) => (d.value?.pontos ?? []).filter((p: any) => p
 // ---- formulário de produto / categoria
 const editando = ref<any>(null)
 const erroForm = ref('')
-function novoProduto() {
+function novoProduto(porPeso = mostrar.value === 'balanca') {
   erroForm.value = ''
-  editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, porPeso: false, esgotado: false, ativo: true }
+  editando.value = { tipo: 'item', nome: '', precoCents: 0, categoriaId: categoria.value || d.value?.categorias[0]?.id || '', icone: '', foto: null, maior18: false, porPeso, taraGramas: 0, esgotado: false, ativo: true }
 }
 function editarProduto(i: any) { erroForm.value = ''; confirmando.value = ''; editando.value = { tipo: 'item', ...i, icone: i.icone ?? '', foto: i.foto ?? null } }
 
@@ -161,7 +161,7 @@ async function usarPadrao() {
       <p class="text-sm text-ink-700">O que você cadastrar aqui aparece no <b>Novo pedido</b> dos tablets dos locais que vendem aquela categoria.</p>
       <div class="flex gap-2">
         <button type="button" class="btn-secundario" @click="novaCategoria">+ Categoria</button>
-        <button type="button" data-acao="novo-produto" class="btn-primario" @click="novoProduto">+ Novo produto</button>
+        <button type="button" data-acao="novo-produto" class="btn-primario" @click="novoProduto()">{{ mostrar === 'balanca' ? '+ Novo produto ao quilo' : '+ Novo produto' }}</button>
         <button v-if="d?.itens.length" type="button" data-acao="excluir-todos"
                 class="btn-secundario" :class="confirmando === 'todos' ? 'border-red-600 text-red-700' : ''"
                 @click="excluirTodos">{{ confirmando === 'todos' ? `Toque de novo: excluir os ${d.itens.length}` : 'Excluir todos' }}</button>
@@ -176,7 +176,7 @@ async function usarPadrao() {
       <p class="text-sm text-ink-600">Cadastre um por um, ou comece com uma lista de exemplo (batata, cerveja, água…) e ajuste os preços.</p>
       <div class="flex justify-center gap-2">
         <button type="button" class="btn-secundario" @click="usarPadrao">Começar com a lista de exemplo</button>
-        <button type="button" class="btn-primario" @click="novoProduto">+ Novo produto</button>
+        <button type="button" class="btn-primario" @click="novoProduto()">{{ mostrar === 'balanca' ? '+ Novo produto ao quilo' : '+ Novo produto' }}</button>
       </div>
     </div>
 
@@ -210,8 +210,8 @@ async function usarPadrao() {
         <div class="flex flex-wrap gap-2">
           <input v-model="busca" class="campo w-full sm:max-w-xs" placeholder="Buscar produto" type="search">
           <div class="flex gap-1">
-            <button v-for="m in (['ativos', 'esgotados', 'desativados'] as const)" :key="m" type="button" class="chip" :class="mostrar === m ? 'chip-ativo' : ''" @click="mostrar = m">
-              {{ { ativos: 'À venda', esgotados: 'Esgotados', desativados: 'Desativados' }[m] }}
+            <button v-for="m in (['ativos', 'balanca', 'esgotados', 'desativados'] as const)" :key="m" type="button" class="chip" :class="mostrar === m ? 'chip-ativo' : ''" :data-acao="`mostrar-${m}`" @click="mostrar = m">
+              {{ { ativos: 'À venda', balanca: 'Balança (ao quilo)', esgotados: 'Esgotados', desativados: 'Desativados' }[m] }}
             </button>
           </div>
         </div>
@@ -230,7 +230,7 @@ async function usarPadrao() {
               <p class="text-xs text-ink-600">{{ catDe(i.categoriaId)?.nome }} · {{ i.vendidos }} vendido(s)</p>
               <div class="mt-1 flex flex-wrap gap-1">
                 <span v-if="i.maior18" class="selo-neutro">+18</span>
-                <span v-if="i.porPeso" class="selo-neutro">ao peso</span>
+                <span v-if="i.porPeso" class="selo-neutro">ao peso{{ i.taraGramas ? ` · prato ${i.taraGramas} g` : ' · sem prato' }}</span>
                 <span v-if="i.esgotado" class="selo-erro">esgotado</span>
               </div>
               <div class="mt-2 flex gap-1.5">
@@ -270,6 +270,10 @@ async function usarPadrao() {
               <span class="block text-xs text-ink-600">Na maquininha o atendente digita o peso do prato e o valor sai sozinho.</span></span>
           </label>
           <label class="block"><span class="rotulo">{{ editando.porPeso ? 'Preço do quilo (kg)' : 'Preço' }}</span><CampoMoeda v-model="editando.precoCents" /></label>
+          <!-- tara (064): peso do prato/pote, descontado sozinho na maquininha -->
+          <label v-if="editando.porPeso" class="block" data-parte="tara"><span class="rotulo">Peso do prato ou pote (tara), em gramas</span>
+            <input v-model.number="editando.taraGramas" type="number" inputmode="numeric" min="0" max="5000" step="1" class="campo" placeholder="0">
+            <span class="mt-1 block text-xs text-ink-600">A maquininha desconta esse peso sozinha. Ex.: prato de 350 g → digite 350. Deixe 0 se a balança já desconta o prato.</span></label>
           <label class="block"><span class="rotulo">Categoria</span>
             <select v-model="editando.categoriaId" class="campo" required>
               <option v-for="c in d.categorias" :key="c.id" :value="c.id">{{ c.nome }}</option>

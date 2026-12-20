@@ -30,7 +30,7 @@ async function aoLer(lido: string) {
       bip('erro')
       dados.value = null
       tela.value = 'ler'
-      aviso.value = r.tipo === 'bloqueada' ? `Pulseira ${lido} está bloqueada.` : `A pulseira ${lido} não tem conta em aberto — nada a pagar.`
+      aviso.value = r.tipo === 'bloqueada' ? `Pulseira ${lido} está bloqueada.` : `O cartão ${lido} não está registrado em nenhuma pessoa (ou a conta já foi paga). Nada a pagar.`
       return
     }
     dados.value = await chamar<any>(`/api/comandas/conta/${r.conta.id}`)

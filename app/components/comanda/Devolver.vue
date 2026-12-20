@@ -49,7 +49,7 @@ async function aoLer(lido: string) {
       bip('erro')
       dados.value = null
       tela.value = 'ler'
-      aviso.value = r.tipo === 'bloqueada' ? `Pulseira ${lido} está bloqueada.` : `A pulseira ${lido} não tem conta aberta.`
+      aviso.value = r.tipo === 'bloqueada' ? `Pulseira ${lido} está bloqueada.` : `O cartão ${lido} não está registrado em nenhuma pessoa (ou a conta já foi paga). Nada para devolver.`
       return
     }
     uid.value = lido

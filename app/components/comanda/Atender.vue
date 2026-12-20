@@ -87,6 +87,8 @@ const SITUACAO_RUIM: Record<string, string> = {
   descartada: 'Esta pulseira foi descartada. Recolha e entregue outra pulseira.',
   desconhecida: 'Sem internet e esta pulseira não tem conta na cópia do tablet. Abrir conta precisa de internet.',
 }
+/** 20/12/2026: a mesma frase em toda tela que lê cartão sem dono */
+const CARTAO_SEM_DONO = 'Este cartão ainda não está registrado em nenhuma pessoa. Nada foi lançado. Registre primeiro: Abrir conta → Entregar cartão.'
 
 async function aoLer(uid: string) {
   // no cardápio com itens escolhidos, encostar a pulseira já vale como "Continuar"
@@ -156,10 +158,15 @@ async function lerELancar(uid: string) {
   // 19/12/2026 (dono): só lança em cartão LIGADO A UMA PESSOA (entregue em Abrir conta). Cartão
   // livre é recusado em todas as funções; quando a conta é paga, o cartão volta a ficar livre.
   const livre = ['livre', 'nao_cadastrada'].includes(l.tipo)
-  if ((l.conta && l.tipo === 'em_uso') || l.tipo === 'desconhecida') { await lancarNaConta(); return }
+  // 20/12/2026 (dono: "cartão que não está registrado em nenhuma pessoa não pode comprar, de jeito
+  // nenhum"): sem internet, cartão fora da cópia das contas abertas também é recusado. Antes o pedido
+  // ia e o servidor abria uma conta sem dono. A cópia se atualiza a cada 6 s com internet.
+  if (l.conta && l.tipo === 'em_uso') { await lancarNaConta(); return }
   bip('erro')
   tela.value = 'ler'
-  erro.value = livre ? 'Este cartão não está ligado a ninguém. Entregue o cartão primeiro: Abrir conta → Entregar cartão.' : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
+  erro.value = livre ? CARTAO_SEM_DONO
+    : l.tipo === 'desconhecida' ? 'Sem internet, e este cartão não está na lista de contas desta maquininha. Nada foi lançado. Se o cartão acabou de ser entregue, espere a internet voltar.'
+    : (SITUACAO_RUIM[l.tipo] ?? 'Esta pulseira não pode receber pedido.')
 }
 
 
@@ -167,7 +174,7 @@ async function lerELancar(uid: string) {
 
 const categoria = ref<string>('')
 /** linha do pedido. Item ao peso (063): uma linha por prato, com o peso e o valor já calculado; `chave` separa os pratos */
-const carrinho = ref<{ chave: string; itemId: string; nome: string; precoCents: number; quantidade: number; maior18: boolean; pesoGramas?: number | null }[]>([])
+const carrinho = ref<{ chave: string; itemId: string; nome: string; precoCents: number; quantidade: number; maior18: boolean; pesoGramas?: number | null; pesoBrutoGramas?: number | null }[]>([])
 const mesa = ref('')
 const clienteNome = ref('')
 /** "12" vira "Mesa 12"; "Quiosque 3" fica como está */
@@ -327,12 +334,19 @@ function tirarLinha(chave: string) {
 
 /* ---- refeição ao peso (17/12/2026): o atendente digita o peso da balança e o valor sai na hora.
    Os números entram como na balança: 4-5-2 = 0,452 kg. O servidor refaz a conta com o preço dele. */
-const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean } | null>(null)
+const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean; taraGramas?: number } | null>(null)
 const pesoDigitado = ref('')
-const pesoGramas = computed(() => Number(pesoDigitado.value || '0'))
+/** o que a balança mostra (com o prato) */
+const pesoBruto = computed(() => Number(pesoDigitado.value || '0'))
+/** tara (064): peso do prato/pote cadastrado no painel, descontado aqui */
+const taraDoPeso = computed(() => Math.max(0, Number(pesando.value?.taraGramas ?? 0)))
+/** peso cobrado = balança − prato. É ele que vai pro servidor (que recalcula o valor com o preço dele). */
+const pesoGramas = computed(() => Math.max(0, pesoBruto.value - taraDoPeso.value))
+const pesoMenorQueOPrato = computed(() => pesoBruto.value > 0 && taraDoPeso.value > 0 && pesoBruto.value <= taraDoPeso.value)
 const pesoEmKg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
+const kgSoNumero = (g: number) => (g / 1000).toFixed(3).replace('.', ',')
 const valorDoPeso = computed(() => pesando.value ? Math.round((pesando.value.precoCents * pesoGramas.value) / 1000) : 0)
-function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado?: boolean }) {
+function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado?: boolean; taraGramas?: number }) {
   if (item.esgotado) return
   if (soBalanca.value && semLocal()) return
   pesando.value = item
@@ -352,7 +366,7 @@ function confirmarPeso() {
   const g = pesoGramas.value
   if (!it || g <= 0) return
   carrinho.value.push({ chave: `${it.id}#${Date.now()}`, itemId: it.id, nome: `${it.nome} (${pesoEmKg(g)})`,
-    precoCents: valorDoPeso.value, quantidade: 1, maior18: it.maior18, pesoGramas: g })
+    precoCents: valorDoPeso.value, quantidade: 1, maior18: it.maior18, pesoGramas: g, pesoBrutoGramas: pesoBruto.value })
   pesando.value = null
   // Balança: um prato por vez → já vai pra "encoste a pulseira"
   if (soBalanca.value) continuar()
@@ -478,7 +492,7 @@ async function confirmar() {
   const pedido = {
     // no caminho rápido a conta vem da cópia: o servidor acha a conta ATUAL pela pulseira
     idLocal: novoIdLocal(), uid: l.uid, comandaId: l.rapida || !l.conta ? null : l.conta.id,
-    itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, pesoGramas: i.pesoGramas ?? null })),
+    itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, pesoGramas: i.pesoGramas ?? null, pesoBrutoGramas: i.pesoBrutoGramas ?? null })),
     mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
     feitoEm: new Date().toISOString(), pin: pin.value || null,
   }
@@ -725,7 +739,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <div v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card p-6 text-center">
         <p class="text-sm font-semibold text-ink-600">Pulseira {{ lida.uid }}</p>
         <p class="titulo mt-1 text-3xl font-bold">Cartão livre</p>
-        <p class="mt-2 text-ink-600">Não está ligado a ninguém. Para lançar pedido, entregue o cartão primeiro: Abrir conta → Entregar cartão.</p>
+        <p class="mt-2 text-ink-600">Ainda não está registrado em nenhuma pessoa. Para usar, registre primeiro: Abrir conta → Entregar cartão.</p>
       </div>
       <div v-else class="card p-6 text-center">
         <p class="titulo text-2xl font-bold text-erro">Não dá para usar esta pulseira</p>
@@ -746,7 +760,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <div v-else class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">Para fechar, mande o cliente ao caixa.</div>
         </template>
         <div v-else-if="soPedido && ['livre', 'nao_cadastrada'].includes(lida.tipo)" class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">
-          Cartão livre. Entregue o cartão primeiro: Abrir conta → Entregar cartão.
+          Cartão não registrado. Registre primeiro: Abrir conta → Entregar cartão.
         </div>
         <template v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)">
           <button v-if="!soPedido" type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Ligar ao ingresso</button>
@@ -774,8 +788,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                   class="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition active:bg-acao-claro disabled:opacity-40"
                   @click="abrirPeso(i)">
             <span class="min-w-0 flex-1">
-              <span class="block text-lg font-bold leading-tight text-ink-900">{{ i.nome }}</span>
-              <span class="block text-sm text-ink-600">{{ i.esgotado ? 'Esgotado' : `${reais(i.precoCents)} o kg` }}</span>
+              <span class="block break-words text-lg font-bold leading-tight text-ink-900 line-clamp-2">{{ i.nome }}</span>
+              <span class="block text-sm text-ink-600">{{ i.esgotado ? 'Esgotado' : `${reais(i.precoCents)} o kg${i.taraGramas ? ` · prato ${i.taraGramas} g` : ''}` }}</span>
             </span>
             <svg viewBox="0 0 24 24" class="h-6 w-6 shrink-0 text-ink-400" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6" /></svg>
           </button>
@@ -1091,28 +1105,45 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <button type="button" class="btn-primario min-h-[72px] w-full text-xl" @click="voltarInicio">Início</button>
     </section>
 
-    <!-- PESO: item vendido ao quilo (17/12/2026) -->
-    <div v-if="pesando" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" data-parte="peso" @click.self="pesando = null">
-      <div class="w-full max-w-sm space-y-3 rounded-t-card bg-white p-4 shadow-xl sm:rounded-card">
-        <div>
-          <p class="titulo text-lg font-bold leading-tight">{{ pesando.nome }}</p>
-          <p class="text-sm text-ink-600">{{ reais(pesando.precoCents) }} o kg · digite o peso da balança</p>
+    <!-- PESO: item vendido ao quilo (17/12/2026). 20/12 (dono: "ficou ruim, enquadramento"): tela cheia
+         na maquininha (antes era janela por cima da lista, apertada), com a tara do prato descontada. -->
+    <div v-if="pesando" class="fixed inset-0 z-50 flex justify-center bg-black/50 sm:items-center sm:p-4" data-parte="peso" @click.self="pesando = null">
+      <div class="flex h-full w-full flex-col bg-ink-50 sm:h-auto sm:max-w-sm sm:overflow-hidden sm:rounded-card">
+        <header class="flex items-center gap-2 border-b border-linha bg-white px-3 py-2">
+          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="pesando = null">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
+          <div class="min-w-0 flex-1">
+            <p class="line-clamp-2 break-words font-bold leading-tight">{{ pesando.nome }}</p>
+            <p class="text-xs text-ink-600"><span class="valor-inteiro">{{ reais(pesando.precoCents) }}</span> o kg</p>
+          </div>
+        </header>
+        <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
+          <div class="rounded-card bg-white px-4 py-3 ring-1 ring-linha" data-parte="peso-visor">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wide text-ink-600">Peso na balança</span>
+              <span class="titulo text-3xl font-bold tabular-nums" data-parte="peso-kg">{{ kgSoNumero(pesoBruto) }}<span class="ml-1 text-base font-semibold text-ink-600">kg</span></span>
+            </div>
+            <p v-if="taraDoPeso" class="mt-0.5 text-right text-sm text-ink-600 tabular-nums" data-parte="peso-tara">
+              − prato {{ kgSoNumero(taraDoPeso) }} = <b class="text-ink-900">{{ pesoEmKg(pesoGramas) }}</b></p>
+            <div class="mt-2 flex items-baseline justify-between gap-2 border-t border-linha pt-2">
+              <span class="text-sm font-semibold text-ink-600">Valor</span>
+              <span class="titulo text-3xl font-bold text-acao tabular-nums valor-inteiro" data-parte="peso-valor">{{ reais(valorDoPeso) }}</span>
+            </div>
+          </div>
+          <p v-if="pesoMenorQueOPrato" class="faixa-erro text-sm">O peso digitado é menor que o do prato ({{ pesoEmKg(taraDoPeso) }}). Confira a balança.</p>
+          <p v-else class="text-center text-xs text-ink-600">Digite o número da balança: 4-5-2 = 0,452 kg</p>
+          <div class="grid min-h-0 flex-1 grid-cols-3 grid-rows-4 gap-2">
+            <button v-for="t in ['1','2','3','4','5','6','7','8','9']" :key="t" type="button"
+                    class="btn-secundario h-full min-h-[48px] text-2xl font-bold" @click="teclaPeso(t)">{{ t }}</button>
+            <button type="button" class="btn-secundario h-full min-h-[48px] text-sm font-semibold" @click="teclaPeso('limpar')">Limpar</button>
+            <button type="button" class="btn-secundario h-full min-h-[48px] text-2xl font-bold" @click="teclaPeso('0')">0</button>
+            <button type="button" class="btn-secundario h-full min-h-[48px] text-2xl font-bold" aria-label="Apagar" @click="teclaPeso('apagar')">⌫</button>
+          </div>
         </div>
-        <div class="rounded-card bg-ink-50 px-4 py-3 text-right">
-          <p class="titulo text-4xl font-bold tabular-nums" data-parte="peso-kg">{{ pesoEmKg(pesoGramas) }}</p>
-          <p class="titulo text-2xl font-bold text-acao tabular-nums" data-parte="peso-valor">{{ reais(valorDoPeso) }}</p>
-        </div>
-        <div class="grid grid-cols-3 gap-2">
-          <button v-for="t in ['1','2','3','4','5','6','7','8','9']" :key="t" type="button"
-                  class="btn-secundario min-h-[56px] text-2xl font-bold" @click="teclaPeso(t)">{{ t }}</button>
-          <button type="button" class="btn-secundario min-h-[56px] text-base font-semibold" @click="teclaPeso('limpar')">Limpar</button>
-          <button type="button" class="btn-secundario min-h-[56px] text-2xl font-bold" @click="teclaPeso('0')">0</button>
-          <button type="button" class="btn-secundario min-h-[56px] text-2xl font-bold" aria-label="Apagar" @click="teclaPeso('apagar')">⌫</button>
-        </div>
-        <div class="flex gap-2">
-          <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="pesando = null">{{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
-          <button type="button" class="btn-primario min-h-[56px] flex-[2] text-lg" :disabled="pesoGramas <= 0" data-acao="peso-ok" @click="confirmarPeso">{{ soBalanca ? 'Continuar' : 'Adicionar' }}</button>
-        </div>
+        <footer class="border-t border-linha bg-white p-3">
+          <button type="button" class="btn-primario min-h-[56px] w-full text-lg" :disabled="pesoGramas <= 0" data-acao="peso-ok" @click="confirmarPeso">
+            {{ soBalanca ? 'Continuar' : 'Adicionar' }}<template v-if="pesoGramas > 0"> · <span class="valor-inteiro">{{ reais(valorDoPeso) }}</span></template>
+          </button>
+        </footer>
       </div>
     </div>
   </div>

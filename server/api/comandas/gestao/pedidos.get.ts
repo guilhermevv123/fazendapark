@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
        FROM comanda_lancamentos l
        JOIN comandas c ON c.id = l.comanda_id
        LEFT JOIN comanda_pontos p ON p.id = l.ponto_id
-       LEFT JOIN LATERAL (SELECT COALESCE((SELECT k.nome FROM comanda_links k WHERE k.id = l.link_id), (SELECT x.name FROM users x WHERE x.id = l.atendente_id)) AS name) u ON true
+       LEFT JOIN LATERAL (SELECT COALESCE((SELECT k.nome FROM comanda_links k WHERE k.id = l.link_id), (SELECT 'Maquininha ' || m.nome FROM comanda_maquininhas m WHERE m.org_id = l.org_id AND m.aparelho = l.aparelho LIMIT 1), (SELECT x.name FROM users x WHERE x.id = l.atendente_id)) AS name) u ON true
        LEFT JOIN users lib ON lib.id = l.limite_liberado_por
        LEFT JOIN comanda_lancamento_itens i ON i.lancamento_id = l.id
       WHERE l.org_id = $1 AND l.feito_em BETWEEN $2 AND $3 ${filtros.map((f) => `AND ${f}`).join(' ')}

@@ -14,6 +14,8 @@ import ModalLateral from '~/components/ModalLateral.vue'
 
 const props = defineProps<{ id: string; itensDoCardapio?: { id: string; nome: string; precoCents: number }[] }>()
 const emit = defineEmits<{ fechar: [conta: any, grupo: any[]]; mudou: [] }>()
+/** 452 → "0,452 kg" */
+const kg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
 
 const dados = ref<any>(null)
 const erro = ref('')
@@ -227,11 +229,12 @@ defineExpose({ carregar })
             <div class="min-w-0 flex-1">
               <p class="font-semibold" :class="i.cancelado ? 'line-through' : ''">{{ i.quantidade }}× {{ i.nome }} <span class="font-normal text-ink-600">({{ reais(i.precoCents) }} cada)</span></p>
               <p class="text-xs text-ink-600">
-                {{ dataHora(i.feitoEm) }} · {{ i.atendente ?? '—' }}<span v-if="i.ponto"> · {{ i.ponto }}</span><span v-if="i.cliente"> · para {{ i.cliente }}</span><span v-if="i.mesa"> · {{ i.mesa }}</span>
+                {{ dataHora(i.feitoEm) }} · {{ i.atendente ?? '—' }}<span v-if="i.ponto"> · {{ i.ponto }}</span><span v-if="i.pulseira"> · cartão {{ i.pulseira }}</span><span v-if="i.cliente"> · para {{ i.cliente }}</span><span v-if="i.mesa"> · {{ i.mesa }}</span>
                 <span v-if="i.semInternet" class="font-semibold text-alerta"> · feito sem internet (chegou {{ diaMesHora(i.recebidoEm) }})</span>
                 <span v-if="i.aposFechar" class="font-semibold text-erro"> · chegou depois de fechada</span>
                 <span v-if="i.veioDeOutra"> · veio de outra conta</span>
               </p>
+              <p v-if="i.pesoGramas" class="text-xs text-ink-700" data-parte="peso-detalhe">Balança: {{ kg(i.pesoBrutoGramas ?? i.pesoGramas) }}<template v-if="i.pesoBrutoGramas && i.pesoBrutoGramas > i.pesoGramas"> − prato {{ kg(i.pesoBrutoGramas - i.pesoGramas) }} = {{ kg(i.pesoGramas) }} cobrado</template></p>
               <p v-if="i.observacao" class="text-xs text-ink-700">Obs.: {{ i.observacao }}</p>
               <p v-if="i.descontoCents" class="text-xs text-ok">Desconto {{ reais(i.descontoCents) }} — {{ i.descontoMotivo }}</p>
               <p v-if="i.cancelado" class="text-xs font-semibold text-erro">Cancelado {{ dataHora(i.canceladoEm) }} por {{ i.canceladoPor ?? '—' }}: {{ i.canceladoMotivo }}</p>
