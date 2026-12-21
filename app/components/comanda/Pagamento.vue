@@ -517,7 +517,7 @@ const textoDoBotao = computed(() => {
           <span class="block whitespace-nowrap text-lg font-bold">{{ textoDoBotao.acao }}</span>
           <span v-if="textoDoBotao.valor" class="block whitespace-nowrap text-sm font-semibold tabular-nums opacity-90">{{ textoDoBotao.valor }}</span>
         </button>
-        <button type="button" class="btn-secundario min-h-[48px] w-full whitespace-normal leading-tight" @click="voltar">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[48px] w-full whitespace-normal leading-tight" @click="voltar">
           {{ partes.length && !(etapa === 'forma' && jeito === 'valor') ? 'Sair (o que já foi pago fica registrado)' : 'Voltar' }}
         </button>
       </div>

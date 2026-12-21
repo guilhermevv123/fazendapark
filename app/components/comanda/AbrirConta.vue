@@ -13,7 +13,7 @@
  *
  * Precisa de internet.
  */
-import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 
@@ -151,7 +151,7 @@ async function abrir() {
 
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
     <div class="flex gap-3">
-      <button type="button" class="btn-secundario min-h-[56px] flex-1" @click="emit('voltar')">Voltar</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] flex-1" @click="emit('voltar')">Voltar</button>
       <button type="button" data-acao="abrir" class="btn-primario min-h-[56px] min-w-0 flex-[2] whitespace-normal text-base leading-tight sm:text-lg"
               :disabled="enviando || !nome || menor === null || (modo === 'ingresso' ? !ingresso : (faltaManual.length > 0 || (semCodigo ? !gerente : codigo.length !== 4)))"
               @click="abrir">{{ enviando ? 'Abrindo…' : 'Abrir conta nesta pulseira' }}</button>

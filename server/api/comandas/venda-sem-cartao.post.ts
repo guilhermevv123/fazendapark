@@ -21,6 +21,9 @@ const NOME_DA_FORMA: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix'
 const NOME_PADRAO = 'Venda sem cartão'
 
 export default defineEventHandler(async (event) => {
+  // DESLIGADA (21/12/2026, dono: "todas as vendas devem passar no cartão NFC"). O botão saiu das telas;
+  // aqui recusa também, pra maquininha com tela antiga não vender sem pulseira. O resto fica pra religar.
+  recusa('Toda venda passa pelo cartão do cliente. Encoste o cartão para lançar.', 'sem_cartao_desligado')
   // quem lança pedido vende sem cartão (balcão incluído): é o mesmo atendimento, só que pago na hora
   const c = exigirFuncao(event, 'pedido')
   const b = (await readBody<{ pedido?: PedidoDoTablet; pagamentos?: any[]; chave?: string }>(event)) ?? {}

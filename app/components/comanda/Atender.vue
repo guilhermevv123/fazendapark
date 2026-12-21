@@ -554,6 +554,8 @@ function voltarUmPasso(e: Event) {
   if (pesando.value) { e.preventDefault(); fecharPeso(); return }
   if (perguntaBebida.value) { e.preventDefault(); perguntaBebida.value = false; return }
   if (comBebida.value && tela.value === 'cardapio') { e.preventDefault(); voltarDaBebida(); return }
+  // na lista da Balança com pratos já pesados, o Voltar reabre os pratos (no lugar do "Ver pratos", 21/12/2026)
+  if (soBalanca.value && tela.value === 'cardapio' && pratosDaBalanca.value.length) { e.preventDefault(); perguntaBebida.value = true; return }
   const t = tela.value
   if (t === 'inicio') return
   // direto no cardápio (app da maquininha): o voltar leva ao Menu do app
@@ -945,8 +947,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </template>
         <template v-else-if="lida.tipo === 'em_uso'">
           <button type="button" data-acao="adicionar" class="btn-primario min-h-[72px] text-xl" @click="adicionarNaConta">+ Adicionar pedido</button>
-          <button type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="tela = 'conta'">Ver conta</button>
-          <template v-if="soPedido" />
+          <!-- no app, Ver conta e Fechar conta saíram daqui (21/12/2026, dono): consultar é no Ler cartão, fechar no Receber -->
+          <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="tela = 'conta'">Ver conta</button>
+          <template v-if="soPedido || noAppDoTablet" />
           <button v-else-if="lida.podeFechar" type="button" class="btn-secundario min-h-[72px] text-xl" :disabled="lida.daCopia" @click="irFechar()">Fechar conta</button>
           <div v-else class="card flex min-h-[72px] items-center justify-center p-3 text-center text-sm text-ink-700">Para fechar, mande o cliente ao caixa.</div>
         </template>
@@ -983,7 +986,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <p v-if="erro" class="faixa-erro">{{ erro }}</p>
       <div v-if="pratosDaBalanca.length" class="flex items-center gap-2 rounded-card bg-acao-claro px-3 py-2" data-parte="pratos-ja-pesados">
         <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>{{ pratosDaBalanca.length }} {{ pratosDaBalanca.length === 1 ? 'prato pesado' : 'pratos pesados' }}</b> · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span><br>Toque no produto do próximo prato</p>
-        <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="ver-pratos" @click="perguntaBebida = true">Ver pratos</button>
+        <!-- "Ver pratos" saiu do app (21/12/2026, dono: não fazia sentido): o Voltar de cima volta aos pratos -->
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="ver-pratos" @click="perguntaBebida = true">Ver pratos</button>
       </div>
       <!-- produtos com FOTO, 2 por linha, toque grande -->
       <div v-if="itensPorPeso.length" class="grid grid-cols-2 gap-3">
@@ -1163,12 +1167,8 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
         </div>
       </div>
-      <!-- 20/12/2026 (dono): cliente sem cartão (uma criança, por exemplo) paga na hora e pronto -->
-      <button type="button" data-acao="sem-cartao" class="btn-secundario flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 border-acao text-acao" @click="irSemCartao">
-        <span class="text-lg font-bold">Cliente sem cartão</span>
-        <span class="text-xs font-normal text-ink-600">recebe agora e pronto · {{ reais(totalCarrinho) }}</span>
-      </button>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
+      <!-- "Cliente sem cartão" saiu (21/12/2026, dono: "todas as vendas devem passar no cartão NFC") -->
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
     </section>
 
     <!-- VENDA SEM CARTÃO: recebe na hora (20/12/2026) -->
