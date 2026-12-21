@@ -227,8 +227,10 @@ const opcoes = computed<Opcao[]>(() => {
   const ids = nivelId.value === 'abertura' ? ['abrir', 'ler', 'limite', 'historico']
     : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'ler', 'limite', 'historico']
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pedido', 'balanca', 'ler', 'pagar', 'devolver', 'limite', 'hoje', 'historico']
-    : ['abrir', 'pedido', 'balanca', 'ler', 'pagar', 'limite', 'hoje', 'historico']
+    // ordem do menu (21/12/2026, dono), em 2 colunas: Abrir conta | Receber, Lançar pedido | Balança,
+    // Ler cartão | Devolver item, Contas de hoje | Ajustar limite, Histórico
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'devolver', 'hoje', 'limite', 'historico']
+    : ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'hoje', 'limite', 'historico']
   // a Balança só aparece se houver produto vendido ao quilo cadastrado
   const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
   return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
