@@ -21,8 +21,9 @@ import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import AjustarLimite from './AjustarLimite.vue'
 import LerCartao from './LerCartao.vue'
+import Ajustes from './Ajustes.vue'
 import { nfc } from './nfc'
-import { apkNovo, apkSeAtualiza, atualizacaoPronta, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
+import { apkNovo, apkSeAtualiza, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
 import { bip } from '~/composables/comandaLeitor'
 import { fotoDoItem } from '~/composables/comandaFotos'
 
@@ -222,15 +223,17 @@ const OPCOES: Record<string, Opcao> = {
   // Ler cartão (20/12/2026, dono): só consulta — quanto gastou, limite e o que foi lançado
   ler: { id: 'ler', nome: 'Ler cartão', resumo: 'Ver quanto o cliente já gastou', icone: 'M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4' },
   historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
+  // Ajustes (21/12/2026, dono): engrenagem ao lado do Histórico — local, impressora, pulseira, internet, atualizar
+  ajustes: { id: 'ajustes', nome: 'Ajustes', resumo: 'Impressora, pulseira e internet', icone: 'M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2zM15 12a3 3 0 11-6 0 3 3 0 016 0z' },
 }
 const opcoes = computed<Opcao[]>(() => {
-  const ids = nivelId.value === 'abertura' ? ['abrir', 'ler', 'limite', 'historico']
-    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'ler', 'limite', 'historico']
+  const ids = nivelId.value === 'abertura' ? ['abrir', 'ler', 'limite', 'historico', 'ajustes']
+    : nivelId.value === 'balcao' ? ['pedido', 'balanca', 'ler', 'limite', 'historico', 'ajustes']
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
     // ordem do menu (21/12/2026, dono), em 2 colunas: Abrir conta | Receber, Lançar pedido | Balança,
-    // Ler cartão | Devolver item, Contas de hoje | Ajustar limite, Histórico
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'devolver', 'hoje', 'limite', 'historico']
-    : ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'hoje', 'limite', 'historico']
+    // Ler cartão | Devolver item, Contas de hoje | Ajustar limite, Histórico | Ajustes
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'devolver', 'hoje', 'limite', 'historico', 'ajustes']
+    : ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'hoje', 'limite', 'historico', 'ajustes']
   // a Balança só aparece se houver produto vendido ao quilo cadastrado
   const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
   return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
@@ -436,26 +439,6 @@ watch(() => nfc.ultima.value, (u) => {
               </span>
             </button>
 
-            <!-- os locais de venda (abre ao tocar no cartão) -->
-            <div v-if="escolhendoLocal" class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
-                 role="dialog" aria-modal="true" aria-label="Local de venda" data-parte="locais" @click.self="escolhendoLocal = false">
-              <div class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:rounded-card">
-                <div class="mb-3 flex items-center justify-between gap-3">
-                  <p class="titulo text-lg font-semibold text-ink-900">Onde esta maquininha atende?</p>
-                  <button type="button" class="btn-secundario min-h-[44px] px-4 text-sm" @click="escolhendoLocal = false">Fechar</button>
-                </div>
-                <p v-if="!pontos.length" class="py-6 text-center text-ink-600">Nenhum local de venda cadastrado. Cadastre no painel, em Comandas → Configurações → Locais de venda.</p>
-                <ul v-else class="space-y-2">
-                  <li v-for="p in pontos" :key="p.id">
-                    <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-card border px-4 py-2 text-left text-base font-semibold leading-tight transition active:scale-[0.99]"
-                            :class="p.id === pontoId ? 'border-acao bg-acao-claro text-acao' : 'border-linha bg-white text-ink-900'" @click="escolherLocal(p.id)">
-                      <span class="line-clamp-2 min-w-0">{{ p.nome }}</span>
-                      <svg v-if="p.id === pontoId" viewBox="0 0 24 24" class="h-6 w-6 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7" /></svg>
-                    </button>
-                  </li>
-                </ul>
-              </div>
-            </div>
             <!-- APK novo publicado: do 1.21 em diante baixa pelo Wi-Fi e abre o instalador (um toque) -->
             <div v-if="apkNovo" class="faixa-aviso grid gap-2 text-center" data-parte="apk-novo">
               <template v-if="apkSeAtualiza">
@@ -478,10 +461,7 @@ watch(() => nfc.ultima.value, (u) => {
                 <span class="text-xs leading-tight text-ink-600">{{ o.resumo }}</span>
               </RouterLink>
             </nav>
-            <button type="button" class="block w-full py-2 text-center text-xs text-ink-600" data-parte="versao" data-acao="procurar-atualizacao" @click="procurarAtualizacao">
-              <template v-if="versaoDoApk">App {{ versaoDoApk }} · </template>Versão {{ versaoDasTelas || 'de fábrica' }}<template v-if="atualizacaoPronta"> · atualização baixada, entra em instantes</template>
-              <span class="mt-0.5 block font-semibold text-acao">{{ atualizando ? 'Procurando…' : 'Puxe a tela para baixo ou toque aqui para atualizar' }}</span>
-            </button>
+            <!-- versão e "procurar atualização" foram para Ajustes (21/12/2026); puxar a tela pra baixo continua -->
           </section>
           <ComandaEntrada v-else-if="aba === 'abrir'" />
           <ComandaAtender v-else-if="aba === 'pedido'" :key="aba" :modo="modoAtender" />
@@ -492,7 +472,28 @@ watch(() => nfc.ultima.value, (u) => {
           <Historico v-else-if="aba === 'historico'" />
           <AjustarLimite v-else-if="aba === 'limite'" />
           <LerCartao v-else-if="aba === 'ler'" />
+          <Ajustes v-else-if="aba === 'ajustes'" :quem="quem" :nivel="nivelId" :local="localAtual" @trocar-local="abrirLocais" />
         </ComandaSituacao>
+        <!-- os locais de venda (abre ao tocar no cartão do Menu ou em Ajustes → Trocar local) -->
+        <div v-if="escolhendoLocal" class="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center"
+             role="dialog" aria-modal="true" aria-label="Local de venda" data-parte="locais" @click.self="escolhendoLocal = false">
+          <div class="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:rounded-card">
+            <div class="mb-3 flex items-center justify-between gap-3">
+              <p class="titulo text-lg font-semibold text-ink-900">Onde esta maquininha atende?</p>
+              <button type="button" class="btn-secundario min-h-[44px] px-4 text-sm" @click="escolhendoLocal = false">Fechar</button>
+            </div>
+            <p v-if="!pontos.length" class="py-6 text-center text-ink-600">Nenhum local de venda cadastrado. Cadastre no painel, em Comandas → Configurações → Locais de venda.</p>
+            <ul v-else class="space-y-2">
+              <li v-for="p in pontos" :key="p.id">
+                <button type="button" class="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-card border px-4 py-2 text-left text-base font-semibold leading-tight transition active:scale-[0.99]"
+                        :class="p.id === pontoId ? 'border-acao bg-acao-claro text-acao' : 'border-linha bg-white text-ink-900'" @click="escolherLocal(p.id)">
+                  <span class="line-clamp-2 min-w-0">{{ p.nome }}</span>
+                  <svg v-if="p.id === pontoId" viewBox="0 0 24 24" class="h-6 w-6 shrink-0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7" /></svg>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
       </main>
     </template>
   </div>
