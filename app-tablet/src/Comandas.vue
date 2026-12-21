@@ -239,6 +239,8 @@ const opcoes = computed<Opcao[]>(() => {
   return ids.filter((i) => i !== 'balanca' || temPeso).map((i) => OPCOES[i])
 })
 const aba = computed(() => opcoes.value.find((o) => o.id === route.query.aba)?.id ?? 'menu')
+// cada tela abre no topo (21/12/2026): sem isto a tela nova herdava a rolagem do Menu
+watch(aba, () => { window.scrollTo(0, 0) })
 /** o modo da tela de atender: abrir conta, só pedido (balcão) ou tudo (atendente pra cima) */
 const modoAtender = computed(() => aba.value === 'abrir' ? 'abrir' : nivelId.value === 'balcao' ? 'pedido' : 'tudo')
 const tituloDaAba = computed(() => OPCOES[aba.value]?.nome ?? '')
