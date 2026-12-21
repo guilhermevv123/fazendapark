@@ -397,6 +397,8 @@ function tirarLinha(chave: string) {
 
 /* ---- refeição ao peso (17/12/2026): o atendente digita o peso da balança e o valor sai na hora.
    Os números entram como na balança: 4-5-2 = 0,452 kg. O servidor refaz a conta com o preço dele. */
+/** ícone de balança de cozinha: prato em cima, base com visor (21/12/2026, dono: o antigo não parecia balança) */
+const ICONE_BALANCA = 'M4 6h16M5 6c0 2 3 3.5 7 3.5S19 8 19 6M12 9.5V12M4.5 12h15l1 9h-17zM9.5 16.5h5'
 const pesando = ref<{ id: string; nome: string; precoCents: number; maior18: boolean; taraGramas?: number; categoriaId?: string; foto?: string | null; icone?: string | null } | null>(null)
 const pesoDigitado = ref('')
 /** o que a balança mostra (com o prato) */
@@ -963,7 +965,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <section v-else-if="tela === 'cardapio' && soBalanca && !comBebida" class="space-y-3" data-parte="balanca">
       <div class="flex items-center gap-3">
         <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
-          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z" /></svg>
+          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE_BALANCA" /></svg>
         </span>
         <div>
           <p class="titulo text-xl font-bold leading-tight">O que vai pesar?</p>
@@ -1068,13 +1070,26 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
                 já no pedido (20/12/2026, dono: "não estou conseguindo apertar direito nesse menos"): o "−"
                 de 32 px errado por pouco caía no card e PUNHA mais um. Agora a foto inteira vira o botão de
                 tirar (faixa de cima, do tamanho da foto); o nome e o preço embaixo continuam pondo.
+                21/12/2026 (dono: "difícil de entender quando vai colocar 1 a mais"): tocar de novo na foto
+                TIRAVA em vez de pôr, e não havia "+" à vista. A faixa da foto vira − | quantidade | +,
+                cada lado com metade da largura; o nome e o preço embaixo continuam pondo mais um.
               -->
-              <button v-if="qtdNoCarrinho(i.id)" type="button" data-parte="tirar-um"
-                      class="absolute inset-x-0 top-0 flex h-16 touch-manipulation items-center justify-between rounded-t-card bg-acao/85 px-2 text-white transition active:bg-acao-escuro sm:h-28 sm:px-3"
-                      :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">
-                <span class="flex h-11 w-11 items-center justify-center rounded-full bg-white text-3xl font-bold leading-none text-acao shadow sm:h-14 sm:w-14 sm:text-4xl">−</span>
-                <span class="text-2xl font-bold tabular-nums sm:text-3xl">{{ qtdNoCarrinho(i.id) }}</span>
-              </button>
+              <div v-if="qtdNoCarrinho(i.id)" data-parte="quantidade"
+                   class="absolute inset-x-0 top-0 flex h-16 touch-manipulation items-stretch overflow-hidden rounded-t-card bg-acao/90 text-white sm:h-28">
+                <button type="button" data-parte="tirar-um" class="flex flex-1 items-center justify-start pl-1.5 transition active:bg-acao-escuro sm:pl-3"
+                        :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">
+                  <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
+                    <svg viewBox="0 0 24 24" class="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14" /></svg>
+                  </span>
+                </button>
+                <span class="pointer-events-none flex items-center text-2xl font-bold tabular-nums sm:text-3xl" data-parte="qtd">{{ qtdNoCarrinho(i.id) }}</span>
+                <button type="button" data-parte="por-um" class="flex flex-1 items-center justify-end pr-1.5 transition active:bg-acao-escuro sm:pr-3"
+                        :aria-label="`Pôr mais um ${i.nome}`" @click.stop="por(i)">
+                  <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
+                    <svg viewBox="0 0 24 24" class="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1371,32 +1386,50 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- BALANÇA: pesou o prato → vai querer mais alguma coisa? (20/12/2026; dono: não só bebida, qualquer item) -->
     <div v-if="perguntaBebida && pratosDaBalanca.length" class="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4" data-parte="bebida-pergunta">
-      <div class="max-h-full w-full space-y-3 overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
-        <div class="rounded-card bg-ink-50 p-2" data-parte="pratos">
+      <!-- 21/12/2026 (dono: "complicado de entender"): a pergunta vem primeiro; os pratos em lista com o
+           ícone da balança (o "1" redondo parecia quantidade); as duas opções de "sim" lado a lado; e o
+           botão forte é o de terminar, encostar a pulseira. -->
+      <div class="max-h-full w-full space-y-4 overflow-y-auto rounded-t-card bg-white p-4 shadow-lg sm:max-w-sm sm:rounded-card">
+        <p class="titulo pt-1 text-center text-2xl font-bold leading-tight">Vai querer mais alguma coisa?</p>
+
+        <div class="overflow-hidden rounded-card ring-1 ring-linha" data-parte="pratos">
           <ul class="max-h-[30vh] divide-y divide-linha overflow-y-auto">
-            <li v-for="(c, n) in pratosDaBalanca" :key="c.chave" class="flex items-center gap-2 py-1.5 pl-1">
-              <span class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-acao text-sm font-bold text-white">{{ n + 1 }}</span>
+            <li v-for="(c, n) in pratosDaBalanca" :key="c.chave" class="flex items-center gap-2.5 px-3 py-2">
+              <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
+                <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE_BALANCA" /></svg>
+              </span>
               <p class="min-w-0 flex-1 text-sm font-semibold leading-tight text-ink-800">{{ c.nome }}</p>
               <b class="shrink-0 text-base text-ink-900 valor-inteiro">{{ reais(c.precoCents) }}</b>
-              <button type="button" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-linha bg-white text-lg font-bold text-ink-600" :aria-label="`Tirar o prato ${n + 1}`" data-acao="tirar-prato" @click="tirarPrato(c.chave)">×</button>
+              <button type="button" class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-500 ring-1 ring-inset ring-linha active:bg-erro-claro active:text-erro" :aria-label="`Tirar o prato ${n + 1}`" data-acao="tirar-prato" @click="tirarPrato(c.chave)">
+                <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+              </button>
             </li>
           </ul>
-          <p v-if="pratosDaBalanca.length > 1" class="mt-1 flex items-baseline justify-between border-t border-linha px-1 pt-2">
+          <p v-if="pratosDaBalanca.length > 1" class="flex items-baseline justify-between border-t border-linha bg-ink-50 px-3 py-2">
             <span class="text-sm font-semibold text-ink-600">Total dos {{ pratosDaBalanca.length }} pratos</span>
-            <b class="titulo text-2xl text-acao valor-inteiro" data-parte="total-pratos">{{ reais(totalDosPratos) }}</b>
+            <b class="titulo text-xl text-acao valor-inteiro" data-parte="total-pratos">{{ reais(totalDosPratos) }}</b>
           </p>
         </div>
-        <button type="button" class="btn-secundario flex min-h-[56px] w-full items-center justify-center gap-2 text-lg font-bold" data-acao="outro-prato" @click="pesarOutroPrato">
-          <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z" /></svg>
-          + Pesar outro prato
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" class="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-card bg-white px-2 py-3 text-center ring-1 ring-inset ring-linha transition active:scale-[0.98] active:bg-acao-fraco" data-acao="adicionar-item" @click="querBebida">
+            <span class="flex h-11 w-11 items-center justify-center rounded-full bg-acao-claro text-acao">
+              <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+            </span>
+            <span class="text-[15px] font-bold leading-tight text-ink-900">Bebida ou<br>outro item</span>
+          </button>
+          <button type="button" class="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-card bg-white px-2 py-3 text-center ring-1 ring-inset ring-linha transition active:scale-[0.98] active:bg-acao-fraco" data-acao="outro-prato" @click="pesarOutroPrato">
+            <span class="flex h-11 w-11 items-center justify-center rounded-full bg-acao-claro text-acao">
+              <svg viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE_BALANCA" /></svg>
+            </span>
+            <span class="text-[15px] font-bold leading-tight text-ink-900">Pesar outro<br>prato</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn-primario flex min-h-[68px] w-full flex-col items-center justify-center gap-0.5 text-lg" data-acao="so-prato" @click="soOPrato">
+          <span class="font-bold">Não, encostar a pulseira</span>
+          <span class="text-sm font-semibold opacity-90">Total <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span></span>
         </button>
-        <p class="titulo text-center text-2xl font-bold leading-tight">Vai querer mais alguma coisa?</p>
-        <p class="-mt-2 text-center text-sm text-ink-600">Bebida, doce, sobremesa… entra junto com {{ pratosDaBalanca.length > 1 ? 'os pratos' : 'o prato' }}</p>
-        <button type="button" class="btn-primario flex min-h-[72px] w-full items-center justify-center gap-3 text-xl" data-acao="adicionar-item" @click="querBebida">
-          <svg viewBox="0 0 24 24" class="h-7 w-7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-          Sim, adicionar item
-        </button>
-        <button type="button" class="btn-secundario min-h-[64px] w-full text-base font-bold" data-acao="so-prato" @click="soOPrato">Não, encostar a pulseira · <span class="valor-inteiro">{{ reais(totalDosPratos) }}</span></button>
       </div>
     </div>
 

@@ -9,7 +9,7 @@
  *
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
-import { aparelho, chamar, conferirLocalAutomatico, sincronizar, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha, tempoDaInternet } from '~/composables/comandaOffline'
+import { aparelho, chamar, conferirLocalAutomatico, sincronizar, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -213,8 +213,8 @@ type Opcao = { id: string; nome: string; resumo: string; icone: string }
 const OPCOES: Record<string, Opcao> = {
   abrir: { id: 'abrir', nome: 'Abrir conta', resumo: 'Validar ingresso ou entregar cartão', icone: 'M12 5v14M5 12h14' },
   pedido: { id: 'pedido', nome: 'Lançar pedido', resumo: 'Cardápio e pulseira', icone: 'M4 6h16M4 12h16M4 18h10' },
-  // Balança (19/12/2026, dono): separada do Lançar pedido. Ícone de balança de cozinha (prato + visor)
-  balanca: { id: 'balanca', nome: 'Balança', resumo: 'Pesar prato e lançar', icone: 'M5 6h14M12 6v4M4 10h16v10H4zM9 14h6v2H9z' },
+  // Balança (19/12/2026, dono): separada do Lançar pedido. Ícone de balança de cozinha (prato em cima, base com visor; refeito 21/12)
+  balanca: { id: 'balanca', nome: 'Balança', resumo: 'Pesar prato e lançar', icone: 'M4 6h16M5 6c0 2 3 3.5 7 3.5S19 8 19 6M12 9.5V12M4.5 12h15l1 9h-17zM9.5 16.5h5' },
   pagar: { id: 'pagar', nome: 'Receber', resumo: 'Fechar a conta do cliente', icone: 'M3 7h18v10H3zM7 12h.01M17 12h.01M12 12a2 2 0 100-.01' },
   devolver: { id: 'devolver', nome: 'Devolver item', resumo: 'Cliente devolve o que sobrou', icone: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3' },
   hoje: { id: 'hoje', nome: 'Contas de hoje', resumo: 'Achar cliente, conta aberta', icone: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
@@ -308,17 +308,16 @@ function dedoSubiu() {
 async function procurarAtualizacao() {
   if (atualizando.value) return
   atualizando.value = true
-  avisoAtualizacao.value = 'Procurando atualização…'
+  avisoAtualizacao.value = ''
   clearTimeout(tempoAvisoAtualizacao)
   try {
     const [r] = await Promise.all([conferirAgora(), sincronizar().catch(() => null)])
-    avisoAtualizacao.value = r === 'nova' ? 'Versão nova! Atualizando agora…'
-      : r === 'erro' ? 'Sem internet para conferir agora. Tente de novo.'
-      : 'Tudo atualizado. Esta é a versão mais nova.'
+    // só o resultado ('ok' ou 'erro'): a tela mostra ✓ ou ✕, sem frase (21/12/2026)
+    avisoAtualizacao.value = r === 'erro' ? 'erro' : 'ok'
     bip(r === 'erro' ? 'erro' : 'ok')
   } finally {
     atualizando.value = false
-    tempoAvisoAtualizacao = setTimeout(() => { avisoAtualizacao.value = '' }, 4000)
+    tempoAvisoAtualizacao = setTimeout(() => { avisoAtualizacao.value = '' }, 1500)
   }
 }
 const codigoDoAparelho = computed(() => aparelho().replace(/^tab-/, '').slice(0, 6).toUpperCase())
@@ -395,11 +394,13 @@ watch(() => nfc.ultima.value, (u) => {
       <header class="sticky top-0 z-30 border-b border-linha bg-white/95 backdrop-blur">
         <div class="mx-auto flex min-h-[60px] items-center justify-between gap-2 px-4 py-2" :class="coluna">
           <div class="flex min-w-0 items-center gap-2">
-            <RouterLink v-if="aba !== 'menu'" :to="{ query: {} }" data-acao="menu"
-                        class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm">
+            <!-- "Voltar" (21/12/2026, dono): volta UM passo, igual ao botão de voltar do Android; só no
+                 primeiro passo da tela chega ao Menu. Antes era "Menu" e jogava fora o que estava no meio. -->
+            <button v-if="aba !== 'menu'" type="button" data-acao="voltar" @click="voltarAndroid"
+                    class="btn-secundario flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-sm">
               <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-              Menu
-            </RouterLink>
+              Voltar
+            </button>
             <LogoMarca v-else class="h-7 shrink-0" />
             <span class="truncate text-base font-semibold text-ink-900">{{ aba === 'menu' ? 'Comandas' : tituloDaAba }}</span>
           </div>
@@ -416,9 +417,14 @@ watch(() => nfc.ultima.value, (u) => {
                    @touchstart.passive="dedoDesceu" @touchmove.passive="dedoAndou" @touchend="dedoSubiu" @touchcancel="dedoSubiu">
             <!-- puxar pra atualizar -->
             <div v-if="puxado || atualizando || avisoAtualizacao" class="flex items-center justify-center gap-2 overflow-hidden text-sm font-semibold text-acao transition-[height]"
-                 :style="{ height: (puxado ? Math.max(puxado / 1.5, 28) : 32) + 'px' }" data-parte="puxar-atualizar">
-              <svg viewBox="0 0 24 24" class="h-5 w-5" :class="atualizando ? 'animate-spin' : ''" :style="puxado ? { transform: `rotate(${puxado * 2}deg)` } : undefined" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7M21 4v5h-5" /></svg>
-              <span>{{ puxado ? (puxado >= PUXAR_PX ? 'Solte para atualizar' : 'Puxe para atualizar') : avisoAtualizacao }}</span>
+                 :style="{ height: (puxado ? Math.max(puxado / 1.5, 44) : 44) + 'px' }" data-parte="puxar-atualizar">
+              <!-- só o ícone (21/12/2026, dono: "não precisa da frase grande"): gira enquanto confere; no fim,
+                   ✓ (em dia ou versão nova entrando) ou ✕ (sem internet) por um instante -->
+              <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-card ring-1 ring-linha"
+                    :class="avisoAtualizacao === 'erro' ? 'text-erro' : 'text-acao'" :aria-label="atualizando ? 'Procurando atualização' : 'Atualização conferida'">
+                <svg v-if="puxado || atualizando || !avisoAtualizacao" viewBox="0 0 24 24" class="h-5 w-5" :class="atualizando ? 'animate-spin' : ''" :style="puxado ? { transform: `rotate(${puxado * 2}deg)` } : undefined" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7M21 4v5h-5" /></svg>
+                <svg v-else viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path :d="avisoAtualizacao === 'erro' ? 'M18 6L6 18M6 6l12 12' : 'M5 12l5 5L20 7'" /></svg>
+              </span>
             </div>
             <button type="button" class="card flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition active:scale-[0.99] active:bg-acao-claro"
                     data-parte="maquininha" data-acao="trocar-local" @click="abrirLocais">
@@ -431,14 +437,8 @@ watch(() => nfc.ultima.value, (u) => {
                 </span>
                 <span class="mt-0.5 block text-xs text-ink-600">Toque para trocar o local de venda</span>
               </span>
-              <span class="flex shrink-0 flex-col items-end gap-1">
-                <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
-                <!-- quanto o sistema levou pra responder (20/12): acima de 1 s, o Wi-Fi daqui está fraco -->
-                <span v-if="online && tempoDaInternet" class="text-xs font-semibold" :class="tempoDaInternet > 1000 ? 'text-alerta' : 'text-ink-600'" data-parte="tempo-internet">
-                  resposta em {{ (tempoDaInternet / 1000).toFixed(1).replace('.', ',') }} s
-                </span>
-                <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
-              </span>
+              <!-- internet e tempo de resposta saíram daqui (21/12/2026, dono): ficam em Ajustes. Sem internet
+                   ou com pedido na fila, a faixa de situação (ComandaSituacao) aparece em cima sozinha. -->
             </button>
 
             <!-- APK novo publicado: do 1.21 em diante baixa pelo Wi-Fi e abre o instalador (um toque) -->

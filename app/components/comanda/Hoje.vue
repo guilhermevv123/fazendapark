@@ -65,6 +65,13 @@ function aoPagar() {
   carregar()
 }
 function voltar() { contaId.value = null; aPagar.value = null; pago.value = ''; carregar() }
+/* "Voltar" do topo e do Android (21/12/2026, dono): um passo por vez; da lista vai ao Menu */
+function voltarUmPasso(e: Event) {
+  if (aPagar.value) { e.preventDefault(); aPagar.value = null; return }
+  if (contaId.value) { e.preventDefault(); voltar() }
+}
+onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso))
 </script>
 
 <template>

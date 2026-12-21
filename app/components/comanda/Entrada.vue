@@ -136,6 +136,19 @@ async function aoEncostar(uid: string) {
 }
 useLeitorDePulseira(aoEncostar, computed(() => tela.value === 'encostar' && !enviando.value))
 
+/* "Voltar" do topo e do Android (21/12/2026, dono): um passo por vez; da escolha vai ao Menu */
+function voltarUmPasso(e: Event) {
+  if (tela.value === 'escolher') return
+  e.preventDefault()
+  if (enviando.value) return
+  erro.value = ''
+  if (tela.value === 'encostar') tela.value = 'dados'
+  else if (tela.value === 'comprador') tela.value = 'comprar'
+  else inicio()
+}
+onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso))
+
 function inicio() {
   tela.value = 'escolher'
   erro.value = ''

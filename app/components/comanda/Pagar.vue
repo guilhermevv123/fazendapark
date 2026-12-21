@@ -108,6 +108,15 @@ function proximo() {
   aviso.value = ''
   tela.value = 'ler'
 }
+/* "Voltar" do topo e do Android (21/12/2026, dono): um passo por vez; da leitura vai ao Menu */
+function voltarUmPasso(e: Event) {
+  if (tela.value === 'ler') return
+  e.preventDefault()
+  if (tela.value === 'pagar') voltarDoPagamento()
+  else proximo()
+}
+onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso))
 </script>
 
 <template>
