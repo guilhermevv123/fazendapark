@@ -437,8 +437,11 @@ watch(() => nfc.ultima.value, (u) => {
                 </span>
                 <span class="mt-0.5 block text-xs text-ink-600">Toque para trocar o local de venda</span>
               </span>
-              <!-- internet e tempo de resposta saíram daqui (21/12/2026, dono): ficam em Ajustes. Sem internet
-                   ou com pedido na fila, a faixa de situação (ComandaSituacao) aparece em cima sozinha. -->
+              <span class="flex shrink-0 flex-col items-end gap-1">
+                <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
+                <!-- o "resposta em x s" saiu daqui (21/12/2026, dono): fica só em Ajustes -->
+                <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
+              </span>
             </button>
 
             <!-- APK novo publicado: do 1.21 em diante baixa pelo Wi-Fi e abre o instalador (um toque) -->

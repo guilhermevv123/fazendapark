@@ -1006,8 +1006,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <section v-else-if="tela === 'cardapio'" class="grid items-start gap-5 pb-24 lg:grid-cols-[minmax(0,1fr)_360px] lg:pb-0">
       <div class="min-w-0 space-y-3 sm:space-y-4">
         <!-- Balança + bebida: o prato já está no pedido; aqui só escolhe o que vai beber -->
-        <div v-if="comBebida" class="flex items-center gap-2 rounded-card bg-acao-claro px-2 py-2" data-parte="bebida-aviso">
-          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="bebida-voltar" @click="voltarDaBebida">‹ Voltar</button>
+        <div v-if="comBebida" class="flex items-center gap-2 rounded-card bg-acao-claro px-3 py-2.5" data-parte="bebida-aviso">
+          <!-- no app da maquininha o "Voltar" do topo já volta à pergunta (21/12/2026): sem botão repetido aqui -->
+          <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="bebida-voltar" @click="voltarDaBebida">‹ Voltar</button>
           <p class="min-w-0 flex-1 text-sm leading-tight text-ink-800"><b>{{ pratosDaBalanca.length > 1 ? `${pratosDaBalanca.length} pratos já no pedido.` : 'Prato já no pedido.' }}</b> Escolha o que mais vai querer e toque em Continuar.</p>
         </div>
         <!-- topo: local, conta e busca (celular: sem o título grande, só o local numa linha) -->
@@ -1076,16 +1077,16 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
               -->
               <div v-if="qtdNoCarrinho(i.id)" data-parte="quantidade"
                    class="absolute inset-x-0 top-0 flex h-16 touch-manipulation items-stretch overflow-hidden rounded-t-card bg-acao/90 text-white sm:h-28">
-                <button type="button" data-parte="tirar-um" class="flex flex-1 items-center justify-start pl-1.5 transition active:bg-acao-escuro sm:pl-3"
+                <button type="button" data-parte="tirar-um" class="flex flex-1 items-center justify-start pl-1 transition active:bg-acao-escuro sm:pl-3"
                         :aria-label="`Tirar um ${i.nome}`" @click.stop="tirar(i.id)">
-                  <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
                     <svg viewBox="0 0 24 24" class="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14" /></svg>
                   </span>
                 </button>
-                <span class="pointer-events-none flex items-center text-2xl font-bold tabular-nums sm:text-3xl" data-parte="qtd">{{ qtdNoCarrinho(i.id) }}</span>
-                <button type="button" data-parte="por-um" class="flex flex-1 items-center justify-end pr-1.5 transition active:bg-acao-escuro sm:pr-3"
+                <span class="pointer-events-none flex min-w-[1.25rem] items-center justify-center px-0.5 text-xl font-bold tabular-nums sm:text-3xl" data-parte="qtd">{{ qtdNoCarrinho(i.id) }}</span>
+                <button type="button" data-parte="por-um" class="flex flex-1 items-center justify-end pr-1 transition active:bg-acao-escuro sm:pr-3"
                         :aria-label="`Pôr mais um ${i.nome}`" @click.stop="por(i)">
-                  <span class="flex h-9 w-9 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
+                  <span class="flex h-8 w-8 items-center justify-center rounded-full bg-white text-acao shadow sm:h-12 sm:w-12">
                     <svg viewBox="0 0 24 24" class="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
                   </span>
                 </button>
