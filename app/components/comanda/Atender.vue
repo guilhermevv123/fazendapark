@@ -956,7 +956,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <template v-else-if="['livre', 'nao_cadastrada'].includes(lida.tipo)">
           <button v-if="!soPedido" type="button" data-acao="abrir-conta" class="btn-secundario min-h-[72px] text-lg" :disabled="!online" @click="tela = 'abrir'">Ligar ao ingresso</button>
         </template>
-        <button type="button" data-acao="voltar" class="btn-secundario min-h-[72px] text-xl" @click="voltarInicio">Voltar</button>
+        <button v-if="!noAppDoTablet" type="button" data-acao="voltar" class="btn-secundario min-h-[72px] text-xl" @click="voltarInicio">Voltar</button>
       </div>
     </section>
 
@@ -1180,7 +1180,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <div v-if="!vendaSemCartao.idadeOk" class="card space-y-3 p-4" data-parte="confirmar-idade">
         <p class="faixa-aviso">Tem bebida alcoólica no pedido. Sem cartão o sistema não sabe a idade: confira você.</p>
         <button type="button" data-acao="idade-ok" class="btn-primario min-h-[64px] w-full text-lg" @click="vendaSemCartao.idadeOk = true">O cliente tem 18 anos ou mais</button>
-        <button type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">Voltar ao pedido</button>
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">Voltar ao pedido</button>
       </div>
       <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto"
                         :pagar-com="pagarSemCartao" @pago="vendaPaga" @voltar="tela = 'ler'" />
@@ -1283,7 +1283,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="text-sm text-ink-700">Só o gerente libera isto: peça para ele lançar este pedido no tablet dele.</p>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
-        <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="tela = 'cardapio'">Voltar ao pedido</button>
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[72px] text-lg" @click="tela = 'cardapio'">Voltar ao pedido</button>
         <button type="button" data-acao="confirmar" class="btn-primario min-h-[72px] text-xl" :disabled="enviando || (!!precisaPin && estado?.eu.nivel !== 'gerente')" @click="confirmar">
           {{ enviando ? 'Lançando…' : 'Confirmar pedido' }}
         </button>
@@ -1351,7 +1351,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
 
     <!-- VER CONTA -->
     <section v-else-if="tela === 'conta' && lida?.conta" class="space-y-4">
-      <button type="button" class="btn-secundario" @click="tela = 'menu'">← Voltar</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario" @click="tela = 'menu'">← Voltar</button>
       <ComandaConta :id="lida.conta.id" :itens-do-cardapio="estado?.itens" @fechar="(c, g) => irFechar(c, g)" />
     </section>
 
@@ -1370,7 +1370,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <div v-if="aPagar.length === 1 && aPagar[0].faltaCents <= 0" class="card space-y-3 p-6 text-center">
         <p class="titulo text-2xl font-bold">Nada a pagar</p>
         <button type="button" class="btn-primario min-h-[56px] w-full" @click="fecharSemValor">Fechar conta e liberar pulseira</button>
-        <button type="button" class="btn-secundario w-full" @click="tela = 'menu'">Voltar</button>
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario w-full" @click="tela = 'menu'">Voltar</button>
       </div>
       <ComandaPagamento v-else :contas="aPagar" @pago="pago" @voltar="tela = 'menu'" />
     </section>

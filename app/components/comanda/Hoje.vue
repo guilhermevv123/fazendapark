@@ -8,7 +8,7 @@
  * todas as maquininhas, ao mesmo tempo — atualiza sozinho a cada 20 s) e "Desta maquininha"
  * (as contas que ESTE aparelho abriu hoje, abertas ou já pagas).
  */
-import { chamar, estado, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
+import { chamar, estado, mensagemDoErro, noAppDoTablet, sincronizar } from '~/composables/comandaOffline'
 import { bip } from '~/composables/comandaLeitor'
 import { reais } from '~/composables/formato'
 import ComandaConta from '~/components/comanda/Conta.vue'
@@ -79,7 +79,7 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
 
     <template v-if="contaId">
-      <button type="button" class="btn-secundario" @click="voltar">← Voltar para a lista</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario" @click="voltar">← Voltar para a lista</button>
       <p v-if="pago" class="faixa-aviso font-semibold">{{ pago }}</p>
       <template v-if="aPagar">
         <div v-if="aPagar[0].faltaCents <= 0" class="card space-y-3 p-6 text-center">

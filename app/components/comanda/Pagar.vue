@@ -5,7 +5,7 @@
  * maquininha → a conta fecha e a pulseira fica livre pra outro cliente.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, mensagemDoErro, sincronizar } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet, sincronizar } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
@@ -195,14 +195,14 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
             </div>
           </template>
           <button v-if="grupoAberto.length" type="button" class="btn-secundario min-h-[52px] w-full" @click="irPagar(true)">Pagar o grupo todo junto</button>
-          <button type="button" class="btn-secundario min-h-[52px] w-full text-lg" @click="proximo">Voltar</button>
+          <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[52px] w-full text-lg" @click="proximo">Voltar</button>
         </div>
       </template>
       <button v-if="temImpressora" type="button" data-acao="imprimir-extrato" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(false)">
         {{ imprimindo ? 'Imprimindo…' : 'Imprimir extrato' }}
       </button>
       <!-- o Voltar de baixo só quando a grade de cima (conta aberta e pode fechar) não tem o dela: antes apareciam dois -->
-      <button v-if="conta.situacao !== 'aberta' || !dados.pode.fechar" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
+      <button v-if="!noAppDoTablet && (conta.situacao !== 'aberta' || !dados.pode.fechar)" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
     </section>
 
     <!-- PAGAR -->

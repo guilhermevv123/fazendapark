@@ -18,7 +18,7 @@
  * `pagar.post.ts`). Se o aparelho fechar no meio, o já pago está gravado: ao voltar, `conferir`
  * relê o que falta.
  */
-import { chamar, ehFaltaDeRede, mensagemDoErro, novoIdLocal } from '~/composables/comandaOffline'
+import { chamar, ehFaltaDeRede, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: number }
@@ -292,6 +292,18 @@ function voltar() {
   if (!props.inicio && dividindo.value && !partes.value.length) { jeito.value = 'junto'; prepararParte(); return }
   emit('voltar')
 }
+/*
+ * "Voltar" do topo do app (21/12/2026, dono: nada repetido): o pagamento trata o passo dele primeiro
+ * (valor → forma, dividir…) e só no fim avisa a tela de fora. Escuta na captura e para o evento, pra
+ * tela de fora (Pagar, Atender) não voltar junto.
+ */
+function voltarDoTopo(e: Event) {
+  e.preventDefault()
+  e.stopImmediatePropagation()
+  voltar()
+}
+onMounted(() => window.addEventListener('comanda:voltar', voltarDoTopo, { capture: true }))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarDoTopo, { capture: true }))
 
 /* ------------------------------------------------------------------ começo (e conta nova na tela) */
 
@@ -361,7 +373,7 @@ const textoDoBotao = computed(() => {
           <span class="block text-xs font-normal text-ink-600">{{ o.d }}</span>
         </button>
       </div>
-      <button type="button" class="btn-secundario min-h-[52px] w-full" @click="voltar">Voltar</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[52px] w-full" @click="voltar">Voltar</button>
     </template>
 
     <template v-else>

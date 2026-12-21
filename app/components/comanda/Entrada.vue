@@ -15,7 +15,7 @@
  *   o cartão é outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 import { reais } from '~/composables/formato'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
@@ -439,8 +439,8 @@ function proximoCartao() {
           <p class="text-xl font-bold">{{ reais(totalDaCompra) }}</p>
         </div>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
+      <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="continuar-compra" :disabled="!escolhidos.length || meiaSemMotivo" @click="erro = ''; tela = 'comprador'">
           <span>Continuar</span>
           <span v-if="escolhidos.length" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
@@ -490,8 +490,8 @@ function proximoCartao() {
           <p v-if="troco !== null" class="text-lg font-bold" :class="troco < 0 ? 'text-erro' : 'text-ok'">{{ troco < 0 ? `Faltam ${reais(-troco)}` : `Troco: ${reais(troco)}` }}</p>
         </template>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
+      <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">
           <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : 'Vender' }}</span>
           <span v-if="!enviando && totalDaCompra > 0" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
@@ -527,7 +527,7 @@ function proximoCartao() {
         <input v-model="codigo" class="campo min-w-0 flex-1 text-lg" placeholder="Ou digite o código" autocapitalize="characters" @keydown.enter.prevent="validar()">
         <button type="button" class="btn-primario min-h-[52px] px-5" :disabled="!codigo.trim() || enviando" @click="validar()">Validar</button>
       </div>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Voltar</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Voltar</button>
     </section>
 
     <!-- ENTREGAR CARTÃO: dados -->
@@ -546,8 +546,8 @@ function proximoCartao() {
         <label class="block"><span class="rotulo">Nome completo</span>
           <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
+      <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" @click="inicio">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] text-lg" data-acao="continuar" :disabled="falta.length > 0 || conferindo" @click="conferirDados">{{ conferindo ? 'Conferindo…' : 'Continuar' }}</button>
       </div>
       <p v-if="falta.length" class="text-center text-sm text-ink-600">Falta: {{ falta.join(', ') }}.</p>
@@ -565,7 +565,7 @@ function proximoCartao() {
           Ingresso do site encontrado: {{ ingressoDoSite.evento }} (código {{ ingressoDoSite.codigo }}). A conta fica ligada a ele.
         </p>
       </div>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" :disabled="enviando" @click="erro = ''; tela = 'dados'">Voltar</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="enviando" @click="erro = ''; tela = 'dados'">Voltar</button>
     </section>
 
     <!-- ENTREGUE -->
@@ -579,7 +579,7 @@ function proximoCartao() {
         <p v-if="entregue.numero" class="text-sm text-ink-600">Conta nº {{ entregue.numero }}</p>
       </div>
       <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="proximo-cartao" @click="proximoCartao">Próximo cartão</button>
-      <button type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Voltar ao início</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Voltar ao início</button>
     </section>
   </div>
 </template>

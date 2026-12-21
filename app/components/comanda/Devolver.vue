@@ -6,7 +6,7 @@
  * Só caixa e gerente (o servidor confere). Comida no peso e cortesia não aparecem.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
@@ -229,8 +229,8 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
         <p class="mt-4 text-lg">Sai da conta:</p>
         <p class="titulo text-2xl font-bold text-acao tabular-nums">− {{ reais(valorDaDevolucao) }}</p>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
+      <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] whitespace-normal px-3 text-center text-lg leading-tight" :disabled="enviando" data-acao="confirmar-devolucao" @click="confirmar">
           {{ enviando ? 'Devolvendo…' : 'Confirmar devolução' }}
         </button>
@@ -253,8 +253,8 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
         </p>
         <p class="mt-1 text-xs text-ink-600">Comida no peso e cortesia não entram.</p>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <button type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
+      <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
+        <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] whitespace-normal px-3 text-center text-lg leading-tight" :disabled="enviando" data-acao="confirmar-tudo" @click="devolverTudo">
           {{ enviando ? 'Devolvendo…' : 'Devolver tudo e salvar' }}
         </button>
