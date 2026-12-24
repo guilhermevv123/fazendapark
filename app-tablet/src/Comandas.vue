@@ -426,18 +426,19 @@ watch(() => nfc.ultima.value, (u) => {
                 <svg v-else viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path :d="avisoAtualizacao === 'erro' ? 'M18 6L6 18M6 6l12 12' : 'M5 12l5 5L20 7'" /></svg>
               </span>
             </div>
-            <button type="button" class="card flex w-full items-start justify-between gap-3 px-5 py-4 text-left transition active:scale-[0.99] active:bg-acao-claro"
+            <!-- tudo centralizado (24/12/2026, dono: "deixa centralizado certo") -->
+            <button type="button" class="card flex w-full flex-col items-center gap-2 px-5 py-4 text-center transition active:scale-[0.99] active:bg-acao-claro"
                     data-parte="maquininha" data-acao="trocar-local" @click="abrirLocais">
-              <span class="min-w-0">
-                <span class="block truncate text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</span>
+              <span class="flex min-w-0 max-w-full flex-col items-center">
+                <span class="block max-w-full truncate text-xs font-bold uppercase tracking-wider text-ink-600">{{ quem || `Maquininha ${codigoDoAparelho}` }}</span>
                 <!-- nome grande de local: no máximo 2 linhas (auditoria 19/12/2026) -->
-                <span class="titulo mt-0.5 flex items-center gap-1.5 text-lg font-semibold leading-snug" :class="localAtual ? 'text-ink-900' : 'text-acao'">
+                <span class="titulo mt-0.5 flex max-w-full items-center justify-center gap-1.5 text-lg font-semibold leading-snug" :class="localAtual ? 'text-ink-900' : 'text-acao'">
                   <span class="line-clamp-2 min-w-0 break-words">{{ localAtual || 'Escolher o local' }}</span>
                   <svg viewBox="0 0 24 24" class="h-5 w-5 shrink-0 text-ink-600" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6" /></svg>
                 </span>
                 <span class="mt-0.5 block text-xs text-ink-600">Toque para trocar o local de venda</span>
               </span>
-              <span class="flex shrink-0 flex-col items-end gap-1">
+              <span class="flex flex-col items-center gap-1">
                 <span :class="online ? 'selo-ok' : 'selo-erro'">{{ online ? 'Com internet' : 'Sem internet' }}</span>
                 <!-- o "resposta em x s" saiu daqui (21/12/2026, dono): fica só em Ajustes -->
                 <span v-if="pendentes" class="text-xs font-semibold text-alerta">{{ pendentes }} {{ pendentes === 1 ? 'pedido' : 'pedidos' }} para enviar</span>
