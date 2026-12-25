@@ -120,14 +120,6 @@ const tamanhoDoTotal = computed(() => {
   return n > 14 ? 'text-[26px]' : n > 11 ? 'text-[30px]' : 'text-[36px]'
 })
 
-/** o que o cliente deve ter entregue: os próximos valores redondos ACIMA da conta (R$ 5, 10, 20, 50, 100) */
-const sugestoesDinheiro = computed(() => {
-  const v = valorDaVez.value
-  const set = new Set<number>()
-  for (const passo of [500, 1000, 2000, 5000, 10000]) set.add((Math.floor(v / passo) + 1) * passo)
-  return [...set].sort((a, b) => a - b).slice(0, 4)
-})
-
 function prepararParte() {
   forma.value = null
   recebidoCents.value = 0
@@ -195,9 +187,9 @@ function escolherForma(f: Forma) {
 }
 function responderTroco(sim: boolean) {
   erro.value = ''
-  if (sim && querTroco.value) return // tocar em "Sim" de novo não apaga a nota já escolhida
+  if (sim && querTroco.value) return // tocar em "Sim" de novo não apaga o que já foi digitado
   querTroco.value = sim
-  digitandoRecebido.value = false
+  digitandoRecebido.value = sim // só digitar, sem notas prontas (dono, 25/12/2026)
   recebidoCents.value = sim ? 0 : valorDaVez.value
   mostrarBotoes()
 }
@@ -209,6 +201,7 @@ function tecla(t: string) {
   let v = alvo.value
   if (t === 'apagar') v = Math.floor(v / 10)
   else if (t === 'limpar') v = 0
+  else if (t === '00') v = v * 100
   else v = v * 10 + Number(t)
   if (v > 99_999_999) return
   if (!digitandoRecebido.value && v > total.value) {
@@ -302,7 +295,7 @@ async function registrar() {
 /** Voltar: da forma para o valor (quando a pessoa digitou o valor), senão sai da tela */
 function voltar() {
   erro.value = ''
-  if (digitandoRecebido.value) { digitandoRecebido.value = false; recebidoCents.value = 0; return } // do teclado do troco para as notas
+  if (querTroco.value) { querTroco.value = null; digitandoRecebido.value = false; recebidoCents.value = valorDaVez.value; return } // do teclado para a pergunta
   if (etapa.value === 'forma' && (jeito.value === 'valor' || (jeito.value === 'itens' && itensAbertos.value.length))) {
     etapa.value = 'valor'
     forma.value = null
@@ -347,7 +340,7 @@ const textoDoBotao = computed(() => {
   if (enviando.value) return { acao: 'Registrando…', valor: '' }
   if (!forma.value) return { acao: 'Escolha como pagou', valor: '' }
   if (forma.value === 'dinheiro' && querTroco.value === null) return { acao: 'Precisa de troco?', valor: 'toque em Não ou Sim' }
-  if (forma.value === 'dinheiro' && querTroco.value && !recebidoCents.value) return { acao: 'Quanto o cliente entregou?', valor: '' }
+  if (forma.value === 'dinheiro' && querTroco.value && !recebidoCents.value) return { acao: 'Quanto o cliente entregou?', valor: 'digite no teclado' }
   const valor = `${reais(valorDaVez.value)} no ${nomeDaForma(forma.value)}`
   if (forma.value === 'pix' && props.pixComQr) return { acao: 'Mostrar o QR Code', valor }
   if (fechaAgora.value) return { acao: props.pagarCom ? 'Confirmar pagamento' : 'Confirmar e fechar a conta', valor }
@@ -510,33 +503,22 @@ const textoDoBotao = computed(() => {
             </div>
 
             <template v-if="querTroco">
-              <p class="rotulo">Quanto o cliente entregou?</p>
-              <template v-if="!digitandoRecebido">
-                <div class="grid grid-cols-2 gap-2">
-                  <button v-for="s in sugestoesDinheiro" :key="s" type="button" :data-nota="s" class="min-h-[50px] whitespace-nowrap text-lg tabular-nums"
-                          :class="recebidoCents === s ? 'btn-primario' : 'btn-secundario'" @click="recebidoCents = s; mostrarBotoes()">{{ reais(s) }}</button>
-                </div>
-                <button type="button" data-acao="outro-valor" class="btn-secundario min-h-[48px] w-full" @click="digitandoRecebido = true; recebidoCents = 0; mostrarBotoes()">Outro valor</button>
-              </template>
-              <template v-else>
-                <p class="rounded-xl bg-acao-claro px-4 py-2 text-right titulo whitespace-nowrap text-2xl font-bold tabular-nums">{{ reais(recebidoCents) }}</p>
-                <div class="grid grid-cols-3 gap-2">
-                  <button v-for="t in ['1', '2', '3', '4', '5', '6', '7', '8', '9']" :key="t" type="button"
-                          class="btn-secundario min-h-[46px] text-xl font-bold" @click="tecla(t)">{{ t }}</button>
-                  <button type="button" class="btn-secundario min-h-[46px] text-sm font-semibold" @click="digitandoRecebido = false; recebidoCents = 0">Notas</button>
-                  <button type="button" class="btn-secundario min-h-[46px] text-xl font-bold" @click="tecla('0')">0</button>
-                  <button type="button" class="btn-secundario min-h-[46px] text-xl" aria-label="Apagar" @click="tecla('apagar')">⌫</button>
-                </div>
-              </template>
-
-              <div v-if="recebidoCents > 0" class="space-y-1 rounded-xl px-4 py-3" :class="recebidoCurto ? 'bg-fundo-cinza' : 'bg-success-100'" data-parte="troco">
+              <div class="space-y-1 rounded-xl px-4 py-3" :class="recebidoCurto ? 'bg-fundo-cinza' : 'bg-success-100'" data-parte="troco">
                 <p class="flex items-baseline justify-between"><span>{{ dividindo ? 'Valor desta pessoa' : 'Total da conta' }}</span><b class="whitespace-nowrap tabular-nums">{{ reais(valorDaVez) }}</b></p>
-                <p class="flex items-baseline justify-between"><span>Cliente entregou</span><b class="whitespace-nowrap tabular-nums">{{ reais(recebidoCents) }}</b></p>
-                <p v-if="recebidoCurto" class="border-t border-linha pt-2 text-center font-semibold text-erro">Falta {{ reais(valorDaVez - recebidoCents) }}</p>
-                <p v-else class="flex items-baseline justify-between border-t border-ink-300 pt-2">
-                  <span class="text-lg font-bold">TROCO</span>
-                  <span class="titulo whitespace-nowrap text-3xl font-bold text-ok tabular-nums" data-parte="valor-do-troco">{{ reais(trocoCents) }}</span>
+                <p class="flex items-baseline justify-between"><span>Cliente entregou</span><b class="titulo whitespace-nowrap text-2xl text-acao tabular-nums" data-parte="entregou">{{ reais(recebidoCents) }}</b></p>
+                <p class="flex items-baseline justify-between border-t border-ink-300 pt-2">
+                  <template v-if="!recebidoCents"><span class="w-full text-center text-sm text-ink-600">Digite: 1-0-0-00 = R$ 100,00</span></template>
+                  <template v-else-if="recebidoCurto"><span class="font-semibold text-erro">Falta</span><b class="whitespace-nowrap text-xl text-erro tabular-nums">{{ reais(valorDaVez - recebidoCents) }}</b></template>
+                  <template v-else><span class="text-lg font-bold">TROCO</span>
+                    <span class="titulo whitespace-nowrap text-3xl font-bold text-ok tabular-nums" data-parte="valor-do-troco">{{ reais(trocoCents) }}</span></template>
                 </p>
+              </div>
+              <div class="grid grid-cols-3 gap-2" data-parte="teclado-troco">
+                <button v-for="t in ['1', '2', '3', '4', '5', '6', '7', '8', '9']" :key="t" type="button"
+                        class="btn-secundario !h-[44px] !min-h-0 !py-0 text-xl font-bold" @click="tecla(t)">{{ t }}</button>
+                <button type="button" class="btn-secundario !h-[44px] !min-h-0 !py-0 text-xl font-bold" @click="tecla('00')">00</button>
+                <button type="button" class="btn-secundario !h-[44px] !min-h-0 !py-0 text-xl font-bold" @click="tecla('0')">0</button>
+                <button type="button" class="btn-secundario !h-[44px] !min-h-0 !py-0 text-xl" aria-label="Apagar" @click="tecla('apagar')">⌫</button>
               </div>
             </template>
           </div>
