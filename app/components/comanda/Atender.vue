@@ -413,8 +413,25 @@ const pesoMenorQueOPrato = computed(() => pesoBruto.value > 0 && taraDoPeso.valu
 const pesoEmKg = (g: number) => `${(g / 1000).toFixed(3).replace('.', ',')} kg`
 const kgSoNumero = (g: number) => (g / 1000).toFixed(3).replace('.', ',')
 const valorDoPeso = computed(() => pesando.value ? Math.round((pesando.value.precoCents * pesoGramas.value) / 1000) : 0)
+/*
+ * CADA BALANÇA É UM PONTO DE VENDA (24/12/2026, dono: "não pode voltar pra tela inicial, tem que
+ * manter lá mesmo, pra agilizar"): a maquininha da sorveteria pesa sorvete o dia todo. Depois da
+ * venda ela volta direto pro peso do MESMO produto (o último pesado nesta maquininha), pronta pro
+ * próximo cliente. O Voltar do peso leva à lista, pra trocar de produto quando precisar.
+ */
+const CHAVE_PRODUTO_DA_BALANCA = 'cp_balanca_produto'
+function lembrarProdutoDaBalanca(id: string) { try { localStorage.setItem(CHAVE_PRODUTO_DA_BALANCA, id) } catch { /* sem storage */ } }
+function proximoDaBalanca() {
+  novoPedido()
+  if (!soBalanca.value || tela.value !== 'cardapio') return
+  let id = ''
+  try { id = localStorage.getItem(CHAVE_PRODUTO_DA_BALANCA) ?? '' } catch { /* sem storage */ }
+  const it = itensPorPeso.value.find((i) => i.id === id && !i.esgotado)
+  if (it) abrirPeso(it)
+}
 function abrirPeso(item: { id: string; nome: string; precoCents: number; maior18: boolean; esgotado?: boolean; taraGramas?: number }) {
   if (soBalanca.value && semLocal()) return
+  if (soBalanca.value) lembrarProdutoDaBalanca(item.id)
   pesando.value = item
   pesoDigitado.value = ''
 }
@@ -608,7 +625,7 @@ let voltaDaBalanca: ReturnType<typeof setTimeout> | undefined
 const SEGUNDOS_VOLTA_BALANCA = 5
 watch(() => [tela.value, cancelando.value] as const, ([t, c]) => {
   clearTimeout(voltaDaBalanca)
-  if (soBalanca.value && (t === 'feito' || t === 'cancelado' || t === 'vendido') && !c) voltaDaBalanca = setTimeout(() => novoPedido(), SEGUNDOS_VOLTA_BALANCA * 1000)
+  if (soBalanca.value && (t === 'feito' || t === 'cancelado' || t === 'vendido') && !c) voltaDaBalanca = setTimeout(() => proximoDaBalanca(), SEGUNDOS_VOLTA_BALANCA * 1000)
 })
 onBeforeUnmount(() => clearTimeout(voltaDaBalanca))
 
@@ -1201,7 +1218,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="text-sm text-ink-600">Registrada sem cartão<span v-if="vendido.numero"> · conta nº {{ vendido.numero }}</span></p>
       </div>
       <button v-if="temImpressora" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirVenda">{{ imprimindo ? 'Imprimindo…' : 'Imprimir comprovante' }}</button>
-      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">Próximo prato</button>
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="proximoDaBalanca">Próximo prato</button>
       <div v-else class="grid gap-3 sm:grid-cols-2">
         <button type="button" class="btn-primario min-h-[72px] text-xl" @click="novoPedido">+ Novo pedido</button>
         <button type="button" class="btn-secundario min-h-[72px] text-lg" @click="voltarInicio">Início</button>
@@ -1327,7 +1344,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         </template>
       </div>
 
-      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="proximoDaBalanca">
         Próximo prato<span v-if="!cancelando" class="ml-2 text-sm font-normal opacity-80">(volta sozinho)</span>
       </button>
       <div v-else class="grid gap-3 sm:grid-cols-2">
@@ -1343,7 +1360,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="mt-1 text-lg">{{ cancelado.resumo }} ({{ reais(cancelado.valorCents) }}) saiu da conta de <b>{{ cancelado.nome }}</b>.</p>
         <p class="text-sm text-ink-600">Fica registrado no histórico da conta, com o seu nome e a hora.</p>
       </div>
-      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="novoPedido">
+      <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="proximoDaBalanca">
         Próximo prato<span v-if="!cancelando" class="ml-2 text-sm font-normal opacity-80">(volta sozinho)</span>
       </button>
       <div v-else class="grid gap-3 sm:grid-cols-2">
