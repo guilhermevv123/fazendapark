@@ -50,6 +50,8 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   // 20/12/2026: "Comprar ingresso" (Entrada.vue), venda de balcão pela maquininha. Função 'abrir'.
   ['GET', /^\/api\/comandas\/ingressos-a-venda$/],
   ['POST', /^\/api\/comandas\/vender-ingresso$/],
+  // 25/12/2026: "Venda avulsa" (Atender.vue): pedido pago na hora, sem pulseira. Função 'pedido'.
+  ['POST', /^\/api\/comandas\/venda-sem-cartao$/],
   // 20/12/2026: "Ajustar limite" do menu (AjustarLimite.vue). Toda maquininha liberada.
   ['POST', /^\/api\/comandas\/limite$/],
 ]

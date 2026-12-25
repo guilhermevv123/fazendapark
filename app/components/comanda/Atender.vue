@@ -818,8 +818,8 @@ function pago(r: { trocoCents: number }) {
 
 /*
  * 20/12/2026 (dono): "chegou uma criança, não quer passar pelo cartão: faz o pedido, já faz o
- * pagamento e já foi. Já registrou." Na tela de encostar a pulseira, "Cliente sem cartão" leva
- * direto ao pagamento. O servidor grava pedido + pagamento juntos, numa conta própria já paga
+ * pagamento e já foi. Já registrou." Na tela de encostar a pulseira, "Venda avulsa" (nome de
+ * 25/12/2026; ficou desligada de 21 a 25/12) leva direto ao pagamento. O servidor grava pedido + pagamento juntos, numa conta própria já paga
  * (`venda-sem-cartao.post.ts`). Precisa de internet: sem ela não há como confirmar o pagamento.
  */
 const vendaSemCartao = ref<{ idLocal: string; idadeOk: boolean } | null>(null)
@@ -827,11 +827,11 @@ const temMais18 = computed(() => carrinho.value.some((i) => i.maior18))
 // computed (não um array escrito no template): a cada segundo a tela redesenha, e um array novo
 // faria o Pagamento recomeçar do zero no meio da escolha
 const contaSemCartao = computed(() => vendaSemCartao.value
-  ? [{ id: vendaSemCartao.value.idLocal, numero: 0, nome: 'Venda sem cartão', faltaCents: totalCarrinho.value }] : [])
+  ? [{ id: vendaSemCartao.value.idLocal, numero: 0, nome: 'Venda avulsa', faltaCents: totalCarrinho.value }] : [])
 const vendido = ref<{ numero: number; nome: string; totalCents: number; trocoCents: number; resumo: string; linhas: { qtd: number; nome: string; valorCents: number }[] } | null>(null)
 function irSemCartao() {
   if (!carrinho.value.length) return
-  if (!online.value) { bip('erro'); erro.value = 'Sem internet: a venda sem cartão precisa de internet. Use o cartão do cliente.'; return }
+  if (!online.value) { bip('erro'); erro.value = 'Sem internet: a venda avulsa precisa de internet. Use o cartão do cliente.'; return }
   erro.value = ''
   vendaSemCartao.value = { idLocal: novoIdLocal(), idadeOk: !temMais18.value }
   tela.value = 'semCartao'
@@ -847,7 +847,7 @@ async function pagarSemCartao(p: { forma: string; valorCents: number; recebidoCe
   }
   const r = await chamar<{ conta: any }>('/api/comandas/venda-sem-cartao', { method: 'POST', body: { pedido, pagamentos: [p], chave }, timeout: 15_000 })
   vendido.value = {
-    numero: r.conta?.numero ?? 0, nome: r.conta?.nome ?? 'Venda sem cartão', totalCents: totalCarrinho.value, trocoCents: 0, resumo: resumoCarrinho(),
+    numero: r.conta?.numero ?? 0, nome: r.conta?.nome ?? 'Venda avulsa', totalCents: totalCarrinho.value, trocoCents: 0, resumo: resumoCarrinho(),
     linhas: carrinho.value.map((i) => ({ qtd: i.quantidade, nome: i.nome, valorCents: i.precoCents * i.quantidade })),
   }
 }
@@ -1227,6 +1227,11 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="text-ink-600">{{ qtdCarrinho }} item(ns) · {{ reais(totalCarrinho) }} — entra na conta da pulseira</p>
         <p v-if="carregando || enviando" class="titulo animate-pulse text-xl font-bold text-acao">Pulseira lida · lançando…</p>
       </div>
+      <!-- Venda avulsa (25/12/2026, dono): sem pulseira, recebe na hora (Pix, débito, crédito, dinheiro) -->
+      <button type="button" data-acao="venda-avulsa" class="btn-secundario flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 border-acao text-acao" :disabled="carregando || enviando" @click="irSemCartao">
+        <span class="text-lg font-bold">Venda avulsa</span>
+        <span class="text-xs font-normal text-ink-600">sem pulseira · recebe {{ reais(totalCarrinho) }} agora</span>
+      </button>
       <!-- o resumo do pedido, pra conferir com o cliente antes de encostar (19/12/2026) -->
       <div class="card p-4" data-parte="resumo-pedido">
         <ul class="max-h-[34vh] divide-y divide-linha overflow-y-auto">
@@ -1240,18 +1245,17 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
           <b class="titulo text-2xl text-ink-900">{{ reais(totalCarrinho) }}</b>
         </div>
       </div>
-      <!-- "Cliente sem cartão" saiu (21/12/2026, dono: "todas as vendas devem passar no cartão NFC") -->
       <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">{{ soBalanca ? 'Voltar' : 'Voltar ao pedido' }}</button>
     </section>
 
     <!-- VENDA SEM CARTÃO: recebe na hora (20/12/2026) -->
     <section v-else-if="tela === 'semCartao' && vendaSemCartao" class="space-y-3" data-parte="venda-sem-cartao">
       <div class="card px-4 py-3">
-        <p class="titulo text-xl font-bold">Venda sem cartão</p>
+        <p class="titulo text-xl font-bold">Venda avulsa</p>
         <p class="text-sm text-ink-600">{{ resumoCarrinho() }}</p>
       </div>
       <div v-if="!vendaSemCartao.idadeOk" class="card space-y-3 p-4" data-parte="confirmar-idade">
-        <p class="faixa-aviso">Tem bebida alcoólica no pedido. Sem cartão o sistema não sabe a idade: confira você.</p>
+        <p class="faixa-aviso">Tem bebida alcoólica no pedido. Sem pulseira o sistema não sabe a idade: confira você.</p>
         <button type="button" data-acao="idade-ok" class="btn-primario min-h-[64px] w-full text-lg" @click="vendaSemCartao.idadeOk = true">O cliente tem 18 anos ou mais</button>
         <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">Voltar ao pedido</button>
       </div>
@@ -1268,7 +1272,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p class="titulo mt-3 text-3xl font-bold">Venda paga</p>
         <p v-if="vendido.trocoCents" class="titulo mt-2 text-4xl font-bold text-acao">Troco: {{ reais(vendido.trocoCents) }}</p>
         <p class="mt-2 text-lg"><b>{{ reais(vendido.totalCents) }}</b> · {{ vendido.resumo }}</p>
-        <p class="text-sm text-ink-600">Registrada sem cartão<span v-if="vendido.numero"> · conta nº {{ vendido.numero }}</span></p>
+        <p class="text-sm text-ink-600">Venda avulsa registrada<span v-if="vendido.numero"> · conta nº {{ vendido.numero }}</span></p>
       </div>
       <button v-if="temImpressora" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirVenda">{{ imprimindo ? 'Imprimindo…' : 'Imprimir comprovante' }}</button>
       <button v-if="soBalanca" type="button" class="btn-primario min-h-[72px] w-full text-xl" data-acao="proximo-prato" @click="proximoDaBalanca">Próximo prato</button>
