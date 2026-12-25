@@ -30,7 +30,9 @@ const enviando = ref(false)
 
 /* ---------------------------------------------------------------- validar ingresso */
 const codigo = ref('')
-const resultado = ref<{ ok: boolean; titulo: string; detalhe: string | null } | null>(null)
+const resultado = ref<{ ok: boolean; titulo: string; detalhe: string | null; chave?: number } | null>(null)
+/** quantos ingressos esta tela liberou desde que abriu (o porteiro conta as pessoas) */
+const liberadosAgora = ref(0)
 const veredito = ref<{ chave: number; titulo: string; detalhe: string; classe: string } | null>(null)
 
 async function validar(lido?: string) {
@@ -40,7 +42,8 @@ async function validar(lido?: string) {
   erro.value = ''
   try {
     const r = await chamar<any>('/api/comandas/validar-ingresso', { method: 'POST', body: lido ? { qr: valor } : { codigo: valor } })
-    resultado.value = r
+    resultado.value = { ...r, chave: Date.now() }
+    if (r.ok) liberadosAgora.value++
     veredito.value = { chave: Date.now(), titulo: r.titulo, detalhe: r.detalhe ?? '', classe: r.ok ? 'bg-ok text-white' : 'bg-erro text-white' }
     bip(r.ok ? 'ok' : 'erro')
     codigo.value = ''
@@ -340,28 +343,33 @@ async function imprimirIngressos() {
   const evento = catalogo.value?.evento?.nome ?? ''
   try {
     progressoDaImpressao.value = total > 1 ? `Imprimindo 1 de ${total}…` : 'Imprimindo…'
+    // 1º o comprovante da compra, curto (dono, 25/12/2026: "economize papel"): quantos, de qual tipo, total, troco
     await imprimirVia({
-      // 1º o comprovante da compra (quantos, de qual tipo, total, troco)
-      titulo: 'Compra de ingresso',
+      compacto: true,
+      titulo: 'Comprovante de compra',
       cliente: v.cliente ?? nome.value.trim(),
-      linhas: v.linhas,
-      extras: v.trocoCents ? [{ rotulo: 'Troco', valorCents: v.trocoCents }] : [],
+      linhas: [
+        ...(v.linhas ?? []).map((x: any) => ({ ...x, nome: `${x.qtd}× ${x.nome} · ${x.valorCents ? reais(x.valorCents) : 'grátis'}` })),
+        { qtd: 1, nome: `TOTAL ${reais(v.totalCents)}`, valorCents: v.totalCents },
+        ...(v.trocoCents ? [{ qtd: 1, nome: `Troco ${reais(v.trocoCents)}`, valorCents: v.trocoCents }] : []),
+      ],
       totalCents: v.totalCents,
-      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${evento ? ` · ${evento}` : ''}`,
+      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${evento ? ` · ${evento}` : ''} · não é documento fiscal`,
     })
     // depois, UM PAPEL POR INGRESSO, cada um com o seu QR (vale 1 pessoa na portaria)
     for (let i = 0; i < ingressos.length; i++) {
       const t = ingressos[i]
       const l = linhaDoIngresso(v, t)
       progressoDaImpressao.value = `Imprimindo ${i + 2} de ${total}…`
+      // papel curto (dono, 25/12/2026: "economize papel"): sem logo nem tabela, só o essencial e o QR
       await imprimirVia({
+        compacto: true,
         titulo: ingressos.length > 1 ? `Ingresso ${i + 1} de ${ingressos.length}` : 'Ingresso',
         cliente: v.cliente ?? nome.value.trim(),
-        linhas: [{ qtd: 1, nome: l.nome, valorCents: l.valorCents ?? 0 }],
-        totalRotulo: 'Valor',
+        linhas: [{ qtd: 1, nome: l.valorCents ? `${l.nome} · ${reais(l.valorCents)}` : l.nome, valorCents: l.valorCents ?? 0 }],
         totalCents: l.valorCents ?? 0,
         qrs: [{ texto: t.qr, legenda: t.codigo ?? '' }],
-        rodape: `Apresente este QR na entrada · vale 1 pessoa${evento ? ` · ${evento}` : ''}`,
+        rodape: 'Vale 1 pessoa · mostre na entrada',
       })
     }
   } catch (e) {
@@ -392,7 +400,7 @@ function proximoCartao() {
     <!-- ESCOLHER -->
     <section v-if="tela === 'escolher'" class="space-y-4">
       <h1 class="titulo text-2xl font-bold">Abrir conta</h1>
-      <button type="button" data-acao="validar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="tela = 'validar'">
+      <button type="button" data-acao="validar-ingresso" class="card flex min-h-[130px] w-full items-center gap-4 px-5 py-5 text-left transition active:scale-[0.99] active:bg-acao-claro" @click="resultado = null; liberadosAgora = 0; tela = 'validar'">
         <span class="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-acao-claro text-acao">
           <svg viewBox="0 0 24 24" class="h-8 w-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10" /></svg>
         </span>
@@ -551,12 +559,18 @@ function proximoCartao() {
 
     <!-- VALIDAR INGRESSO -->
     <section v-else-if="tela === 'validar'" class="space-y-4">
-      <h1 class="titulo text-2xl font-bold">Validar ingresso</h1>
-      <LeitorCamera :pausada="enviando" :veredito="veredito" @ler="validar" />
-      <div v-if="resultado" class="card p-6 text-center" :class="resultado.ok ? 'bg-success-100' : 'bg-erro-claro'" data-parte="resultado">
-        <p class="titulo text-4xl font-bold" :class="resultado.ok ? 'text-ok' : 'text-erro'">{{ resultado.titulo }}</p>
-        <p v-if="resultado.detalhe" class="mt-2 text-lg text-ink-800">{{ resultado.detalhe }}</p>
+      <div class="flex items-center justify-between gap-2">
+        <h1 class="titulo text-2xl font-bold">Validar ingresso</h1>
+        <span v-if="liberadosAgora" class="rounded-full bg-success-100 px-3 py-1 text-sm font-bold text-ok" data-parte="contador">{{ liberadosAgora }} {{ liberadosAgora === 1 ? 'entrou' : 'entraram' }}</span>
       </div>
+      <!-- o resultado GRANDE, em cima da câmera (no celular o aviso por cima da imagem não aparece) -->
+      <div v-if="resultado" :key="resultado.chave" class="rounded-card p-5 text-center text-white shadow-lg" :class="resultado.ok ? 'bg-ok' : 'bg-erro'" role="status" data-parte="resultado">
+        <p class="titulo text-4xl font-bold">{{ resultado.ok ? '✓ PODE ENTRAR' : `✕ ${resultado.titulo.toUpperCase()}` }}</p>
+        <p v-if="resultado.detalhe" class="mt-1 text-lg font-semibold">{{ resultado.detalhe }}</p>
+        <p class="mt-1 text-sm opacity-90">{{ resultado.ok ? 'Pode ler o próximo' : 'Não deixe entrar. Chame o gerente se precisar.' }}</p>
+      </div>
+      <div v-else class="rounded-card border-2 border-dashed border-linha p-4 text-center text-ink-600">Aponte a câmera para o QR do ingresso</div>
+      <LeitorCamera :pausada="enviando" :veredito="veredito" @ler="validar" />
       <div class="flex gap-2">
         <input v-model="codigo" class="campo min-w-0 flex-1 text-lg" placeholder="Ou digite o código" autocapitalize="characters" @keydown.enter.prevent="validar()">
         <button type="button" class="btn-primario min-h-[52px] px-5" :disabled="!codigo.trim() || enviando" @click="validar()">Validar</button>

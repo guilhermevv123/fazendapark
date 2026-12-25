@@ -61,6 +61,11 @@ export interface Via {
   rodape?: string
   /** QR de cada ingresso vendido na maquininha (20/12/2026), com o código embaixo */
   qrs?: { texto: string; legenda: string }[]
+  /**
+   * Papel CURTO (25/12/2026, dono: "economize papel"): o ingresso sem logo, sem tabela e sem
+   * total — só o nome do parque, o título, as linhas de texto, o QR grande e o código.
+   */
+  compacto?: boolean
 }
 
 /** os módulos do QR (sem margem): size × size, true = preto */
@@ -230,6 +235,37 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
     fonte(px, pesoEsq)
     const linhas = quebrar(ctx, esq, util - lDir - 12)
     for (const l of linhas) { ctx.fillText(l, MARGEM, y); y += Math.round(px * 1.25) }
+  }
+
+  const cortar = () => {
+    const final = document.createElement('canvas')
+    final.width = LARGURA
+    final.height = Math.ceil(y / 8) * 8
+    const fctx = final.getContext('2d')!
+    fctx.fillStyle = '#fff'
+    fctx.fillRect(0, 0, final.width, final.height)
+    fctx.drawImage(rascunho, 0, 0)
+    return final
+  }
+
+  if (v.compacto) {
+    centro('CONQUISTA PARK', 22, 800)
+    centro(String(v.titulo).toUpperCase(), 24, 800)
+    for (const l of v.linhas) centro(l.nome, 22, 700)
+    if (v.cliente) centro(String(v.cliente), 20, 500)
+    for (const x of v.qrs ?? []) {
+      const q = modulosDoQr(x.texto)
+      const px = Math.max(3, Math.min(8, Math.floor((util - 32) / q.size)))
+      const lado = q.size * px
+      const x0 = Math.round((LARGURA - lado) / 2)
+      y += 12
+      for (let l = 0; l < q.size; l++) for (let c = 0; c < q.size; c++) if (q.preto(l, c)) ctx.fillRect(x0 + c * px, y + l * px, px, px)
+      y += lado + 10
+      centro(x.legenda, 22, 800)
+    }
+    if (v.rodape) centro(v.rodape, 18, 500)
+    y += 8
+    return cortar()
   }
 
   // logo (já é 1 bit, 360 px de largura)
