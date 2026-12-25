@@ -45,8 +45,7 @@ const contas = computed(() => {
   }
   return [...l].sort(por[ordem.value])
 })
-const somaConsumo = computed(() => (vivo.value?.contas ?? []).reduce((s: number, c: any) => s + c.totalCents, 0))
-const somaPago = computed(() => (vivo.value?.contas ?? []).reduce((s: number, c: any) => s + c.pagoCents, 0))
+const pctRecebido = computed(() => vivo.value?.hoje.totalCents ? Math.round((vivo.value.hoje.recebidoCents / vivo.value.hoje.totalCents) * 100) : 0)
 
 const ha = (iso: string | null) => {
   if (!iso) return '—'
@@ -61,26 +60,36 @@ const hora = (d: Date | null) => d ? d.toLocaleTimeString('pt-BR', { timeZone: '
     <p v-if="erro" class="faixa-erro">{{ erro }} <span class="text-sm font-normal">(tentando de novo a cada 10 s)</span></p>
 
     <template v-if="vivo">
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <!-- o dia em três números (25/12/2026, dono): total = já recebido + falta receber -->
+      <div class="grid grid-cols-2 gap-3 lg:grid-cols-[2fr_1fr_1fr]">
+        <div class="card col-span-2 p-5 lg:col-span-1" data-parte="total-do-dia">
+          <p class="rotulo-kpi">Total de hoje</p>
+          <p class="titulo mt-1 whitespace-nowrap text-4xl font-bold text-ink-900 tabular-nums" data-valor="total">{{ reais(vivo.hoje.totalCents) }}</p>
+          <p v-if="vivo.hoje.descontoCents" class="mt-1 text-xs text-ink-600">já com {{ reais(vivo.hoje.descontoCents) }} de desconto</p>
+          <div class="mt-3 flex h-3 overflow-hidden rounded-full bg-ink-100" role="img" :aria-label="`${pctRecebido}% já recebido`">
+            <div class="bg-success-600" :style="{ width: `${pctRecebido}%` }" />
+          </div>
+          <div class="mt-3 grid grid-cols-2 gap-3">
+            <div>
+              <p class="flex items-center gap-1.5 text-sm text-ink-700"><span class="h-2.5 w-2.5 rounded-full bg-success-600" />Já recebido</p>
+              <p class="titulo whitespace-nowrap text-xl font-bold text-ok tabular-nums sm:text-2xl" data-valor="recebido">{{ reais(vivo.hoje.recebidoCents) }}</p>
+              <p class="text-xs text-ink-600">{{ pctRecebido }}%</p>
+            </div>
+            <div>
+              <p class="flex items-center gap-1.5 text-sm text-ink-700"><span class="h-2.5 w-2.5 rounded-full bg-ink-300" />Falta receber</p>
+              <p class="titulo whitespace-nowrap text-xl font-bold text-ink-900 tabular-nums sm:text-2xl" data-valor="falta">{{ reais(vivo.hoje.faltaCents) }}</p>
+              <p class="text-xs text-ink-600">{{ vivo.hoje.totalCents ? 100 - pctRecebido : 0 }}%</p>
+            </div>
+          </div>
+        </div>
         <div class="card p-5">
-          <p class="rotulo-kpi">Clientes com conta aberta</p>
+          <p class="rotulo-kpi">Contas abertas</p>
           <p class="numero-kpi mt-1">{{ vivo.totais.abertas }}</p>
           <p class="mt-1 text-xs text-ink-600">{{ vivo.totais.pertoDoLimite }} perto do limite</p>
         </div>
         <div class="card p-5">
-          <p class="rotulo-kpi">Consumido por eles</p>
-          <p class="numero-kpi mt-1">{{ reais(somaConsumo) }}</p>
-          <p class="mt-1 text-xs text-ink-600">já pagaram {{ reais(somaPago) }}</p>
-        </div>
-        <div class="card p-5 border-l-4 border-l-alerta">
-          <p class="rotulo-kpi">Falta receber</p>
-          <p class="numero-kpi mt-1">{{ reais(vivo.totais.emAbertoCents) }}</p>
-          <p class="mt-1 text-xs text-ink-600">pagam no fim, no caixa</p>
-        </div>
-        <div class="card p-5">
-          <p class="rotulo-kpi">Recebido hoje</p>
-          <p class="numero-kpi mt-1 text-ok">{{ reais(vivo.totais.recebidoHojeCents) }}</p>
-          <p class="mt-1 text-xs text-ink-600">{{ vivo.totais.pedidosHoje }} pedidos hoje</p>
+          <p class="rotulo-kpi">Pedidos hoje</p>
+          <p class="numero-kpi mt-1">{{ vivo.totais.pedidosHoje }}</p>
         </div>
       </div>
 
