@@ -491,7 +491,17 @@ const totalDosPratos = computed(() => pratosDaBalanca.value.reduce((s, c) => s +
 /** + Pesar outro prato: com um produto ao quilo só, abre o peso direto; com mais de um, volta à lista (os pratos ficam) */
 function pesarOutroPrato() {
   perguntaBebida.value = false
-  if (itensPorPeso.value.length === 1) abrirPeso(itensPorPeso.value[0]!)
+  // 24/12/2026 (dono: "clicar em pesar outro já deve aparecer pra digitar"): abre o peso direto,
+  // no produto do último prato (é o do ponto de venda). "Trocar" no peso leva à lista, se precisar.
+  const ultimo = [...pratosDaBalanca.value].reverse()[0]
+  const it = itensPorPeso.value.length === 1 ? itensPorPeso.value[0]
+    : itensPorPeso.value.find((i) => i.id === ultimo?.itemId && !i.esgotado)
+  if (it) abrirPeso(it)
+}
+/** no peso, escolher outro produto da lista (só quando o ponto tem mais de um); os pratos ficam */
+function trocarProdutoDoPeso() {
+  pesando.value = null
+  perguntaBebida.value = false
 }
 /** tira um prato pesado errado; sem nenhum, a janela fecha e volta à lista */
 function tirarPrato(chave: string) {
@@ -1493,6 +1503,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
             <p class="line-clamp-2 break-words font-bold leading-tight">{{ pesando.nome }}</p>
             <p class="text-xs text-ink-600"><span class="valor-inteiro">{{ reais(pesando.precoCents) }}</span> o kg</p>
           </div>
+          <button v-if="soBalanca && itensPorPeso.length > 1" type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-trocar" @click="trocarProdutoDoPeso">Trocar</button>
         </header>
         <div class="flex min-h-0 flex-1 flex-col gap-2 p-3">
           <div class="rounded-card bg-white px-4 py-3 ring-1 ring-linha" data-parte="peso-visor">
