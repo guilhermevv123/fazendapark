@@ -171,6 +171,15 @@ export function exigirFuncao(event: H3Event, funcao: Funcao): ContextoDaComanda 
   return c
 }
 
+/** Receber pagamento: a função 'receber' e, conforme a regra da casa, só do caixa para cima. */
+export async function exigirRecebimento(event: H3Event): Promise<ContextoDaComanda> {
+  const c = exigirFuncao(event, 'receber')
+  if (!nivelCobre(c.nivel, 'caixa') && !(await configDaComanda(c.orgId)).atendenteFechaConta) {
+    recusa('Fechar conta é no caixa. Peça ao cliente para passar no caixa.', 'so_caixa')
+  }
+  return c
+}
+
 /** Erro de regra (não de sistema): 422 com a mensagem e um código pra tela decidir o que mostrar. */
 export function recusa(mensagem: string, codigo: string, extra: Record<string, unknown> = {}): never {
   throw createError({ statusCode: 422, statusMessage: mensagem, data: { codigo, ...extra } })

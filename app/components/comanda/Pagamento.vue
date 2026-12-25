@@ -7,6 +7,7 @@
  *  - PAGAR TUDO: escolhe a forma (Pix, Débito, Crédito, Dinheiro) e confirma. Dinheiro pergunta
  *    "Precisa de troco?" (25/12/2026, dono): Não = valor certinho; Sim = quanto o cliente entregou,
  *    e a tela mostra total, entregue e o troco.
+ *    Pix mostra o QR Code do Asaas (25/12/2026, dono) e o pagamento entra sozinho quando cai.
  *  - DIVIDIR IGUAL: diz quantas pessoas; cada uma paga a parte dela (os centavos que sobram vão
  *    nas primeiras e a última paga o resto exato).
  *  - CADA UM PAGA UM VALOR: digita no teclado da própria tela (o do Android cobria metade dela)
@@ -22,6 +23,7 @@
 import { chamar, ehFaltaDeRede, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
 import { subirAoMudar } from '~/composables/topo'
 import { reais } from '~/composables/formato'
+import ComandaPixQr from '~/components/comanda/PixQr.vue'
 
 interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: number }
 /** `inicio`: abre direto num jeito (o Receber da maquininha já escolheu no resumo) */
@@ -218,7 +220,35 @@ function continuarParaForma() {
 
 /* ------------------------------------------------------------------ registrar */
 
-async function registrar() {
+/** o QR Code na tela: o que será pago em cada conta (null = sem QR) */
+const pixAberto = ref<{ pagamento: { idLocal: string; contas: { id: string; valorCents: number; fechar: boolean }[]; nota?: string }
+  valorCents: number; n: number; nomesDosItens: string } | null>(null)
+function abrirQr(valor: number, n: number, nota: string | undefined, nomesDosItens: string) {
+  let resta = valor
+  const contas: { id: string; valorCents: number; fechar: boolean }[] = []
+  for (const c of props.contas) {
+    const r = restante.value[c.id] ?? 0
+    if (!r || !resta) continue
+    const v = Math.min(r, resta)
+    resta -= v
+    contas.push({ id: c.id, valorCents: v, fechar: v === r })
+  }
+  pixAberto.value = { pagamento: { idLocal: chaveDaParte.value, contas, nota }, valorCents: valor, n, nomesDosItens }
+}
+/** o Asaas confirmou: o servidor já gravou o pagamento (e fechou a conta que zerou) */
+async function pixCaiu() {
+  const p = pixAberto.value
+  if (!p) return
+  for (const c of p.pagamento.contas) restante.value[c.id] = Math.max(0, (restante.value[c.id] ?? 0) - c.valorCents)
+  await conferir() // o cliente pode ter consumido com o QR na tela: aí sobra o que falta
+  pixAberto.value = null
+  terminarParte(p.n, 'pix', p.valorCents, 0, p.nomesDosItens)
+}
+/** saiu do QR: a conta pode ter mudado enquanto ele estava na tela */
+function fecharQr() { pixAberto.value = null; conferir() }
+
+/** `semQr`: o Pix já foi recebido de outro jeito, só anota */
+async function registrar(semQr = false) {
   erro.value = ''
   const valor = valorDaVez.value
   const f = forma.value
@@ -243,6 +273,7 @@ async function registrar() {
   // mesma chave enquanto esta parte não der certo: repetir depois de queda nunca cobra duas vezes
   if (!chaveDaParte.value) chaveDaParte.value = novoIdLocal()
   const chave = chaveDaParte.value
+  if (f === 'pix' && !props.pagarCom && !semQr) { abrirQr(valor, n, nota, nomesDosItens); return }
   enviando.value = true
   try {
     // o valor vai preenchendo as contas na ordem; a conta que zera fecha e solta a pulseira
@@ -279,8 +310,12 @@ async function registrar() {
       return
     }
   }
-  chaveDaParte.value = ''
   enviando.value = false
+  terminarParte(n, f, valor, troco, nomesDosItens)
+}
+/** esta parte está paga: fecha a tela (não falta nada) ou passa para a próxima pessoa */
+function terminarParte(n: number, f: Forma, valor: number, troco: number, nomesDosItens: string) {
+  chaveDaParte.value = ''
   if (total.value <= 0) {
     emit('pago', { trocoCents: troco, contas: props.contas.length })
     return
@@ -312,6 +347,7 @@ function voltar() {
  * (`comanda:voltar-dentro`, Comandas.vue), pra tela de fora (Pagar, Atender) não voltar junto.
  */
 function voltarDoTopo(e: Event) {
+  if (pixAberto.value) return // o QR trata o Voltar dele (cancela o QR antes de sair)
   e.preventDefault()
   // registrando o pagamento: sair agora perdia a resposta e um 2º recebimento entrava em dobro (auditoria 24/12)
   if (enviando.value) return
@@ -342,14 +378,17 @@ const textoDoBotao = computed(() => {
   if (forma.value === 'dinheiro' && querTroco.value === null) return { acao: 'Precisa de troco?', valor: 'toque em Não ou Sim' }
   if (forma.value === 'dinheiro' && querTroco.value && !recebidoCents.value) return { acao: 'Quanto o cliente entregou?', valor: 'digite no teclado' }
   const valor = `${reais(valorDaVez.value)} no ${nomeDaForma(forma.value)}`
-  if (forma.value === 'pix' && props.pixComQr) return { acao: 'Mostrar o QR Code', valor }
+  if (forma.value === 'pix' && (props.pixComQr || !props.pagarCom)) return { acao: 'Mostrar o QR Code', valor }
   if (fechaAgora.value) return { acao: props.pagarCom ? 'Confirmar pagamento' : 'Confirmar e fechar a conta', valor }
   return { acao: `Registrar pessoa ${pessoaDaVez.value}`, valor }
 })
 </script>
 
 <template>
-  <div data-parte="pagamento" class="space-y-3">
+  <!-- PIX: o QR Code no lugar da tela, até o dinheiro cair (ou voltar) -->
+  <ComandaPixQr v-if="pixAberto" :pagamento="pixAberto.pagamento" :valor-cents="pixAberto.valorCents"
+                @pago="pixCaiu" @manual="pixAberto = null; registrar(true)" @voltar="fecharQr" />
+  <div v-else data-parte="pagamento" class="space-y-3">
     <!-- quanto falta -->
     <div class="card px-4 py-3" data-parte="falta">
       <div class="flex items-baseline justify-between gap-2">
@@ -533,7 +572,7 @@ const textoDoBotao = computed(() => {
                 :disabled="valorCents <= 0" @click="continuarParaForma">Continuar</button>
         <button v-else type="button" :data-acao="dividindo ? 'registrar-parte' : 'confirmar-pagamento'"
                 class="btn-primario flex min-h-[60px] w-full flex-col items-center justify-center gap-0.5 px-3 leading-tight"
-                :disabled="enviando || !forma || recebidoCurto || (forma === 'dinheiro' && querTroco === null) || valorDaVez <= 0" @click="registrar">
+                :disabled="enviando || !forma || recebidoCurto || (forma === 'dinheiro' && querTroco === null) || valorDaVez <= 0" @click="registrar()">
           <span class="block whitespace-nowrap text-lg font-bold">{{ textoDoBotao.acao }}</span>
           <span v-if="textoDoBotao.valor" class="block whitespace-nowrap text-sm font-semibold tabular-nums opacity-90">{{ textoDoBotao.valor }}</span>
         </button>

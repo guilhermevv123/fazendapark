@@ -1,10 +1,11 @@
 /** GET /api/comandas/pix/:id — o cliente já pagou? Pago, a venda já volta registrada. */
-import { exigirFuncao, resumoDaComanda } from '../../../../utils/comandas'
-import { acharPix, conferirPixUmaVez } from '../../../../utils/pix-maquininha'
+import { ctx, exigirFuncao, resumoDaComanda } from '../../../../utils/comandas'
+import { acharPix, conferirPixUmaVez, funcaoDoPix } from '../../../../utils/pix-maquininha'
 
 export default defineEventHandler(async (event) => {
-  const c = exigirFuncao(event, 'pedido')
+  const c = ctx(event)
   const linha = await acharPix(c.orgId, getRouterParam(event, 'id') ?? '')
+  exigirFuncao(event, funcaoDoPix(linha))
   // Asaas ou banco falhou agora: a tela continua esperando e pergunta de novo em 3 s
   const l = await conferirPixUmaVez(linha).catch((e: any) => {
     console.warn('[pix maquininha] não consegui perguntar agora:', e?.message ?? e)

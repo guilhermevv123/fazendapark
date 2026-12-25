@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Pix com QR Code na maquininha (25/12/2026, dono): o QR com o valor certo na tela, o cliente paga no
- * banco dele e a venda entra sozinha. A tela pergunta ao servidor a cada 3 s; se o aparelho desligar,
+ * banco dele e o pagamento entra sozinho. Usado ao fechar a conta (`pagamento`) e na venda avulsa (`pedido`). A tela pergunta ao servidor a cada 3 s; se o aparelho desligar,
  * a varredura do servidor registra do mesmo jeito.
  * Sair (Voltar) cancela o QR antes: se o cliente pagou no último instante, volta como pago.
  */
@@ -9,7 +9,13 @@ import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffl
 import { reais } from '~/composables/formato'
 import { svgDoQr } from '~/composables/impressora'
 
-const props = defineProps<{ pedido: Record<string, any>; valorCents: number }>()
+const props = defineProps<{
+  valorCents: number
+  /** venda avulsa: o pedido inteiro */
+  pedido?: Record<string, any>
+  /** fechar a conta: quanto entra em cada uma (`idLocal` = a tentativa, para repetir sem gerar outro QR) */
+  pagamento?: { idLocal: string; contas: { id: string; valorCents: number; fechar: boolean }[]; nota?: string }
+}>()
 const emit = defineEmits<{ pago: [conta: any]; manual: []; voltar: [] }>()
 
 const id = ref('')
@@ -30,7 +36,7 @@ function resolvido(r: { situacao: string; erro?: string | null; conta?: any }): 
   if (r.situacao === 'pago') { vivo = false; emit('pago', r.conta); return true }
   if (r.situacao === 'erro') {
     fase.value = 'falhou'
-    erro.value = `O Pix caiu, mas a venda não fechou: ${r.erro ?? 'chame o gerente'}. Não cobre de novo; chame o gerente.`
+    erro.value = `O Pix caiu, mas não entrou na conta: ${r.erro ?? 'chame o gerente'}. Não cobre de novo; chame o gerente.`
     return true
   }
   return false
@@ -41,7 +47,7 @@ async function gerar() {
   erro.value = ''
   svg.value = ''
   try {
-    const r = await chamar<any>('/api/comandas/pix', { method: 'POST', body: { pedido: props.pedido, valorCents: props.valorCents }, timeout: 20_000 })
+    const r = await chamar<any>('/api/comandas/pix', { method: 'POST', body: props.pagamento ? { conta: props.pagamento } : { pedido: props.pedido, valorCents: props.valorCents }, timeout: 20_000 })
     if (!vivo) { if (r.situacao === 'esperando') chamar(`/api/comandas/pix/${r.id}/cancelar`, { method: 'POST', body: {} }).catch(() => {}); return }
     if (resolvido(r)) return
     id.value = r.id
@@ -133,7 +139,7 @@ onBeforeUnmount(() => {
       <p v-if="fase === 'saindo'" class="mt-2 text-base font-semibold text-ink-700">Cancelando o QR Code…</p>
     </div>
 
-    <p v-if="semRede && fase === 'esperando'" class="faixa-aviso text-sm">Internet fraca. Se o cliente já pagou, aguarde: a venda entra sozinha.</p>
+    <p v-if="semRede && fase === 'esperando'" class="faixa-aviso text-sm">Internet fraca. Se o cliente já pagou, aguarde: o pagamento entra sozinho.</p>
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
 
     <button v-if="fase === 'vencido' || (fase === 'falhou' && !id)" type="button" data-acao="novo-qr" class="btn-primario min-h-[56px] w-full text-lg" @click="gerar">Gerar outro QR Code</button>

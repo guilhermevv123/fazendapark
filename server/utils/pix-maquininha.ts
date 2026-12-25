@@ -1,6 +1,9 @@
 /**
  * PIX COM QR CODE NA MAQUININHA (25/12/2026, dono: "ela quer pagar no Pix; na hora já aparecer o QR
- * Code e a pessoa paga no banco dela"). Só na venda avulsa.
+ * Code e a pessoa paga no banco dela"). Dois usos:
+ *  - FECHAR A CONTA (`gerarPixDaConta`): a conta toda, ou a parte de uma pessoa. O que será pago em
+ *    cada conta fica no `pedido` da linha (`tipo: 'conta'`), e o pagamento entra por `pagar-conta.ts`;
+ *  - venda avulsa (`gerarPixDaVenda`), desligada nas telas em 25/12/2026 à tarde.
  *
  *  1. `gerarPixDaVenda`: o SERVIDOR calcula o total, cria no Asaas um QR com esse valor (um pagamento
  *     só, vence em 10 min) e guarda o pedido com os preços do momento em `comanda_pix`;
@@ -16,16 +19,23 @@ import {
   type ConfigAsaas, ErroAsaas, apagarQrPixEstatico, chavesPixDaConta, cobrancasDoQrPix, criarQrPixEstatico,
   pagamentoPeloAsaas, reaisParaCentavos,
 } from './asaas'
-import { type ContextoDaComanda, type PedidoDoTablet, reaisTexto, recusa, valorPorPeso } from './comandas'
+import { type ContextoDaComanda, type PedidoDoTablet, reaisTexto, recusa, SQL_PAGO, SQL_TOTAL, valorPorPeso } from './comandas'
 import { q, q1 } from './db'
+import { registrarPagamentoDaConta } from './pagar-conta'
 import { registrarVendaAvulsa } from './venda-avulsa'
 
 export const SEGUNDOS_DO_QR = 600
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PAGOS = new Set(['RECEIVED', 'CONFIRMED'])
 
+/** o que este QR paga: quanto em cada conta (um grupo pode pagar várias de uma vez) */
+export interface PagamentoPorPix { tipo: 'conta'; idLocal: string; contas: { id: string; numero: number; valorCents: number }[]; nota: string }
+const ehDaConta = (p: PedidoDoTablet | PagamentoPorPix): p is PagamentoPorPix => (p as PagamentoPorPix)?.tipo === 'conta'
+/** quem pode mexer neste QR: o de conta é de quem recebe; o de venda avulsa, de quem lança pedido */
+export const funcaoDoPix = (l: LinhaDoPix) => ehDaConta(l.pedido) ? 'receber' as const : 'pedido' as const
+
 export interface LinhaDoPix {
-  id: string; org_id: string; id_local: string; valor_cents: string | number; pedido: PedidoDoTablet
+  id: string; org_id: string; id_local: string; valor_cents: string | number; pedido: PedidoDoTablet | PagamentoPorPix
   precos: Record<string, number>; contexto: ContextoDaComanda; qr_id: string; copia_cola: string
   situacao: 'esperando' | 'pago' | 'cancelado' | 'expirado' | 'erro'
   payment_id: string | null; comanda_id: string | null; erro: string | null; expira_em: Date; segundos?: number
@@ -85,11 +95,43 @@ export async function gerarPixDaVenda(c: ContextoDaComanda, p: PedidoDoTablet, v
   if (valorNaTela !== total) {
     recusa(`O total desta venda é ${reaisTexto(total)} (o preço mudou). Volte ao pedido e confira.`, 'valor_mudou', { totalCents: total })
   }
+  return gerarQr(c, { ...p, uid: null, comandaId: null, semInternet: false, pin: null } as PedidoDoTablet, total, precos, 'Fazenda Park - venda avulsa')
+}
+
+/** QR para pagar a conta (ou a parte de uma pessoa). Confere no banco quanto falta em cada uma. */
+export async function gerarPixDaConta(c: ContextoDaComanda, b: any): Promise<LinhaDoPix> {
+  const idLocal = String(b?.idLocal ?? '')
+  if (!/^[0-9A-Za-z_-]{8,80}$/.test(idLocal)) recusa('Pagamento sem identificação. Volte e tente de novo.', 'pagamento_invalido')
+  const pedidas = (Array.isArray(b?.contas) ? b.contas : []).slice(0, 30).map((x: any) => ({
+    id: String(x?.id ?? ''), valorCents: Math.trunc(Number(x?.valorCents)), fechar: !!x?.fechar }))
+  if (!pedidas.length || pedidas.some((x: any) => !UUID.test(x.id) || !(x.valorCents > 0)) || new Set(pedidas.map((x: any) => x.id)).size !== pedidas.length) {
+    recusa('Não há valor a pagar.', 'valor')
+  }
+  const contas = new Map((await q<any>(
+    `SELECT c.id, c.numero, c.situacao, GREATEST(${SQL_TOTAL} - ${SQL_PAGO}, 0) AS falta FROM comandas c WHERE c.org_id = $1 AND c.id = ANY($2::uuid[])`,
+    [c.orgId, pedidas.map((x: any) => x.id)])).map((r: any) => [r.id, r]))
+  for (const x of pedidas) {
+    const r = contas.get(x.id)
+    if (!r) recusa('Conta não encontrada.', 'sem_conta')
+    if (!['aberta', 'nao_paga', 'cobrada'].includes(r.situacao)) recusa(`A conta ${r.numero} já está fechada.`, 'ja_fechada')
+    // o cliente consumiu (ou alguém pagou) com esta tela aberta: o QR sairia com o valor errado
+    if (x.valorCents > Number(r.falta) || (x.fechar && x.valorCents !== Number(r.falta))) {
+      recusa(`Agora falta ${reaisTexto(Number(r.falta))} na conta ${r.numero}. Volte e confira o valor.`, 'valor_mudou', { faltaCents: Number(r.falta) })
+    }
+  }
+  const alvo: PagamentoPorPix = { tipo: 'conta', idLocal, nota: String(b?.nota ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    contas: pedidas.map((x: any) => ({ id: x.id, numero: Number(contas.get(x.id).numero), valorCents: x.valorCents })) }
+  return gerarQr(c, alvo, alvo.contas.reduce((s, x) => s + x.valorCents, 0), {}, `Fazenda Park - conta ${alvo.contas[0]!.numero}`)
+}
+
+async function gerarQr(c: ContextoDaComanda, p: PedidoDoTablet | PagamentoPorPix, total: number, precos: Record<string, number>, descricao: string): Promise<LinhaDoPix> {
   // o mesmo pedido já tem QR valendo (a resposta se perdeu, ou a tela reabriu): devolve o mesmo
   const valendo = `SELECT *, extract(epoch FROM expira_em - now())::int AS segundos FROM comanda_pix
                     WHERE org_id = $1 AND id_local = $2 AND situacao = 'esperando'`
   const antes = await q1<LinhaDoPix>(valendo, [c.orgId, p.idLocal])
-  if (antes && Number(antes.valor_cents) === total && antes.segundos! > 60) return antes
+  // (na conta, só se for para as mesmas contas com os mesmos valores)
+  const alvoDe = (x: PedidoDoTablet | PagamentoPorPix) => ehDaConta(x) ? x.contas.map((k) => `${k.id}:${k.valorCents}`).join() : ''
+  if (antes && Number(antes.valor_cents) === total && antes.segundos! > 60 && alvoDe(antes.pedido) === alvoDe(p)) return antes
   if (antes) {
     const r = await cancelarPix(antes)
     if (r.situacao === 'pago') return r
@@ -102,7 +144,7 @@ export async function gerarPixDaVenda(c: ContextoDaComanda, p: PedidoDoTablet, v
     const chave = cfg && await chavePix(c.orgId, cfg)
     if (!cfg || !chave) recusa(INDISPONIVEL, 'pix_indisponivel')
     qr = await criarQrPixEstatico(cfg, {
-      chavePix: chave, valorCents: total, descricao: 'Fazenda Park - venda avulsa', segundos: SEGUNDOS_DO_QR,
+      chavePix: chave, valorCents: total, descricao, segundos: SEGUNDOS_DO_QR,
       referencia: `maquininha:${p.idLocal}`,
     })
     if (!qr?.id || !qr?.payload) throw new Error('resposta sem QR')
@@ -118,7 +160,7 @@ export async function gerarPixDaVenda(c: ContextoDaComanda, p: PedidoDoTablet, v
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now() + make_interval(secs => $9))
        ON CONFLICT DO NOTHING
        RETURNING *, extract(epoch FROM expira_em - now())::int AS segundos`,
-      [c.orgId, p.idLocal, total, JSON.stringify({ ...p, uid: null, comandaId: null, semInternet: false, pin: null }),
+      [c.orgId, p.idLocal, total, JSON.stringify(p),
         JSON.stringify(precos), JSON.stringify(c), qr.id, qr.payload, SEGUNDOS_DO_QR]))[0]
     if (nova) return nova
   } catch (e) {
@@ -156,6 +198,23 @@ export async function conferirPix(l: LinhaDoPix, cfgPronta?: ConfigAsaas | null)
   }
   const valor = Number(l.valor_cents)
   if (recebido !== valor) return terminar('erro', null, `pagou ${reaisTexto(recebido)} num QR de ${reaisTexto(valor)}`)
+  if (ehDaConta(l.pedido)) {
+    const { contas, nota } = l.pedido
+    try {
+      for (const k of contas) {
+        await registrarPagamentoDaConta(l.contexto, k.id, {
+          pagamentos: [{ forma: 'pix', valorCents: k.valorCents, recebidoCents: null }], fechar: 'se_zerar', nota,
+          chave: `pix:${l.qr_id}`, pixAsaas: pagamento.id })
+      }
+      return terminar('pago', contas[0]!.id, null)
+    } catch (e: any) {
+      const codigo = e?.data?.codigo
+      if (!codigo && e?.statusCode !== 404) throw e // banco fora do ar: a próxima pergunta repete
+      return terminar('erro', contas[0]!.id, ['ja_fechada', 'passou'].includes(codigo) && !/juntada/.test(String(e?.statusMessage))
+        ? `a conta ${contas.map((k) => k.numero).join(', ')} já tinha sido paga de outro jeito (pago em dobro: devolver o Pix)`
+        : e?.statusMessage ?? e?.message ?? 'o pagamento foi recusado')
+    }
+  }
   try {
     const v = await registrarVendaAvulsa({
       c: l.contexto, pedido: l.pedido, precos: l.precos, chave: `pix:${l.qr_id}`, pixAsaas: pagamento.id,
