@@ -15,7 +15,7 @@
 import type { PoolClient } from 'pg'
 import {
   configDaComanda, contaFinal, ctx, exigirGerente, nivelCobre, reaisTexto, recusa, registrar,
-  resumoDaComanda, soltarPulseiras, SQL_PAGO, SQL_TOTAL, texto, uidLimpo, type ContextoDaComanda,
+  resumoDaComanda, soltarPulseiras, SQL_PAGO, SQL_TOTAL, SQL_TOTAL_ITENS, texto, uidLimpo, type ContextoDaComanda,
 } from '../../../../utils/comandas'
 import { tx } from '../../../../utils/db'
 
@@ -243,8 +243,15 @@ export default defineEventHandler(async (event) => {
       case 'desconto_conta': {
         precisaMotivo()
         const g = await exigirGerente(c, b.pin)
-        const d = Math.trunc(Number(b.descontoCents))
+        // em reais ou em % (25/12/2026, dono): a porcentagem é sobre o consumo de AGORA, com a conta travada
+        const v = (await cl.query(`SELECT ${SQL_TOTAL_ITENS} AS consumo, ${SQL_PAGO} AS pago FROM comandas c WHERE c.id = $1`, [id])).rows[0]
+        const pct = b.percentual == null ? null : Number(b.percentual)
+        if (pct !== null && !(pct > 0 && pct <= 100)) recusa('A porcentagem vai de 1 a 100.', 'desconto')
+        const d = pct === null ? Math.trunc(Number(b.descontoCents)) : Math.round(Number(v.consumo) * pct / 100)
         if (!Number.isInteger(d) || d < 0) recusa('Desconto inválido.', 'desconto')
+        // aumentar o desconto nunca passa do que ainda falta (a conta ficaria devendo ao cliente)
+        const maximo = Math.max(0, Number(v.consumo) - Number(v.pago))
+        if (d > maximo && d > Number(conta.desconto_cents ?? 0)) recusa(`O desconto não pode passar de ${reaisTexto(maximo)}.`, 'desconto_alto', { maximoCents: maximo })
         await cl.query(`UPDATE comandas SET desconto_cents = $2, desconto_motivo = $3 WHERE id = $1`, [id, d, motivo])
         await registrar(cl, c, { comandaId: id, acao: 'desconto_conta', descricao: `Desconto na conta: ${reaisTexto(d)} — motivo: ${motivo}${nomeG(g)}` })
         break

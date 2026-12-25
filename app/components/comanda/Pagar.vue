@@ -8,10 +8,11 @@ import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro, noAppDoTablet, sincronizar } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
+import ComandaDesconto from '~/components/comanda/Desconto.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
-type Tela = 'ler' | 'resumo' | 'pagar' | 'pago'
+type Tela = 'ler' | 'resumo' | 'desconto' | 'pagar' | 'pago'
 const tela = ref<Tela>('ler')
 subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const erro = ref('')
@@ -22,7 +23,7 @@ const aPagar = ref<any[]>([])
 const troco = ref(0)
 
 async function aoLer(lido: string) {
-  if (tela.value === 'pagar') return
+  if (tela.value === 'pagar' || tela.value === 'desconto') return
   erro.value = ''
   aviso.value = ''
   try {
@@ -43,7 +44,7 @@ async function aoLer(lido: string) {
     erro.value = mensagemDoErro(e)
   }
 }
-useLeitorDePulseira(aoLer, computed(() => tela.value !== 'pagar'))
+useLeitorDePulseira(aoLer, computed(() => tela.value !== 'pagar' && tela.value !== 'desconto'))
 
 const conta = computed(() => dados.value?.conta)
 const itens = computed(() => (dados.value?.itens ?? []).filter((i: any) => !i.cancelado))
@@ -78,6 +79,17 @@ async function voltarDoPagamento() {
   tela.value = 'resumo'
   try { dados.value = await chamar<any>(`/api/comandas/conta/${conta.value.id}`) } catch { /* fica o que tinha */ }
   if (!['aberta', 'nao_paga', 'cobrada'].includes(conta.value?.situacao)) { troco.value = 0; tela.value = 'pago' }
+}
+/** desconto dado (ou tirado): relê a conta e volta ao resumo com o total novo */
+const consumoCents = computed(() => itens.value.reduce((s: number, i: any) => s + i.subtotalCents, 0))
+async function descontoAplicado() {
+  bip('ok')
+  erro.value = ''
+  try { dados.value = await chamar<any>(`/api/comandas/conta/${conta.value.id}`); tela.value = 'resumo' } catch (e) {
+    // sem reler, o total da tela estaria velho: manda ler o cartão de novo
+    proximo()
+    erro.value = mensagemDoErro(e, 'O desconto entrou. Encoste a pulseira de novo para ver o total.')
+  }
 }
 /** via de consumo na impressora da maquininha (APK 1.19+) */
 const temImpressora = ref(false)
@@ -115,6 +127,7 @@ function voltarUmPasso(e: Event) {
   if (tela.value === 'ler') return
   e.preventDefault()
   if (tela.value === 'pagar') voltarDoPagamento()
+  else if (tela.value === 'desconto') tela.value = 'resumo'
   else proximo()
 }
 onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
@@ -181,6 +194,9 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
       <template v-if="conta.situacao === 'aberta'">
         <div v-if="!dados.pode.fechar" class="faixa-aviso">Para fechar, mande o cliente ao caixa.</div>
         <div v-else class="space-y-2">
+          <button v-if="dados.pode.gerente && (conta.faltaCents > 0 || conta.descontoCents)" type="button" data-acao="desconto" class="btn-secundario min-h-[52px] w-full text-base" @click="erro = ''; tela = 'desconto'">
+            {{ conta.descontoCents ? `Mudar desconto (${reais(conta.descontoCents)})` : 'Dar desconto (R$ ou %)' }}
+          </button>
           <button v-if="conta.faltaCents > 0" type="button" data-acao="pagar" class="btn-primario min-h-[60px] w-full whitespace-nowrap text-xl" @click="irPagar(false)">Pagar tudo · {{ reais(conta.faltaCents) }}</button>
           <button v-else type="button" class="btn-primario min-h-[60px] w-full text-lg" @click="fecharSemValor">Fechar conta (nada a pagar)</button>
           <template v-if="conta.faltaCents > 0">
@@ -206,6 +222,10 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
       <!-- o Voltar de baixo só quando a grade de cima (conta aberta e pode fechar) não tem o dela: antes apareciam dois -->
       <button v-if="!noAppDoTablet && (conta.situacao !== 'aberta' || !dados.pode.fechar)" type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Voltar</button>
     </section>
+
+    <!-- DESCONTO (antes de pagar) -->
+    <ComandaDesconto v-else-if="tela === 'desconto' && conta" :conta-id="conta.id" :consumo-cents="consumoCents" :desconto-cents="conta.descontoCents ?? 0"
+                     :pago-cents="conta.pagoCents" @aplicado="descontoAplicado" @voltar="tela = 'resumo'" />
 
     <!-- PAGAR -->
     <ComandaPagamento v-else-if="tela === 'pagar'" :contas="aPagar" :inicio="inicio" @pago="pago" @voltar="voltarDoPagamento" />
