@@ -73,6 +73,38 @@ const abertasSemPagar = computed(() => (d.value?.naoPagas ?? []).filter((n: any)
         </p>
       </div>
 
+      <!-- conferência: o dia fechou certo? (24/12/2026) -->
+      <div v-if="d.conferencia" class="card p-5" data-parte="conferencia">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p class="titulo-bloco">O dia fechou certo?</p>
+            <p class="mt-1 text-sm text-ink-600">Tudo o que os {{ d.conferencia.clientes }} cliente(s) consumiram tem de virar pagamento. Aqui está a conta.</p>
+          </div>
+          <span v-if="!d.fechamento.passou && d.conferencia.aindaNoParqueCents" class="selo-alerta">Dia em andamento</span>
+          <span v-else-if="!d.conferencia.semPagarCents && !d.conferencia.diferencaCents && !d.conferencia.aindaNoParqueCents" class="selo-ok">✓ Fechou certo: todos pagaram</span>
+          <span v-else class="selo-erro">Atenção: faltou receber</span>
+        </div>
+        <table class="mt-4 w-full max-w-xl text-[15px]">
+          <tbody class="divide-y divide-linha">
+            <tr><td class="py-2">Consumo dos clientes</td><td class="py-2 text-right font-bold tabular-nums">{{ reais(d.conferencia.consumoCents) }}</td></tr>
+            <tr><td class="py-2 text-ink-700">Pago</td><td class="py-2 text-right tabular-nums text-ok">− {{ reais(d.conferencia.pagoCents) }}</td></tr>
+            <tr v-if="d.conferencia.aindaNoParqueCents"><td class="py-2 text-ink-700">Ainda no parque, vão pagar ({{ d.conferencia.clientesNoParque }})</td><td class="py-2 text-right tabular-nums">− {{ reais(d.conferencia.aindaNoParqueCents) }}</td></tr>
+            <tr><td class="py-2 text-ink-700">Saíram sem pagar ({{ d.naoPagas.length }})</td><td class="py-2 text-right tabular-nums" :class="d.conferencia.semPagarCents ? 'font-semibold text-erro' : ''">− {{ reais(d.conferencia.semPagarCents) }}</td></tr>
+            <tr v-if="d.conferencia.perdoadoCents"><td class="py-2 text-ink-700">Perdoado pelo gerente</td><td class="py-2 text-right tabular-nums">− {{ reais(d.conferencia.perdoadoCents) }}</td></tr>
+            <tr class="font-bold"><td class="py-2">Diferença</td><td class="py-2 text-right tabular-nums" :class="d.conferencia.diferencaCents ? 'text-erro' : 'text-ok'">{{ reais(d.conferencia.diferencaCents) }}</td></tr>
+          </tbody>
+        </table>
+        <ul v-if="d.conferencia.contasComDiferenca.length" class="mt-3 space-y-1 text-sm">
+          <li v-for="x in d.conferencia.contasComDiferenca" :key="x.id" class="text-erro">
+            Conta <NuxtLink :to="`/admin/comandas/conta/${x.id}`" class="font-semibold underline">nº {{ x.numero }} {{ x.nome }}</NuxtLink> foi fechada com {{ reais(x.faltaCents) }} sem pagar.
+          </li>
+        </ul>
+        <p v-if="d.conferencia.caixasFechados" class="mt-3 text-sm" :class="d.conferencia.diferencaDosCaixasCents ? 'text-erro' : 'text-ink-600'">
+          Dinheiro na gaveta: {{ d.conferencia.caixasFechados }} caixa(s) contado(s),
+          {{ d.conferencia.diferencaDosCaixasCents === 0 ? 'bateu certinho' : d.conferencia.diferencaDosCaixasCents > 0 ? `sobrou ${reais(d.conferencia.diferencaDosCaixasCents)}` : `faltou ${reais(-d.conferencia.diferencaDosCaixasCents)}` }}.
+        </p>
+      </div>
+
       <!-- números -->
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div class="card p-5"><p class="rotulo-kpi">Vendido</p><p class="numero-kpi mt-1">{{ reais(d.vendidoCents) }}</p><p class="mt-1 text-xs text-ink-600">{{ d.pedidos }} pedidos · {{ d.contas.total }} contas</p><p v-if="d.descontoContaCents" class="mt-0.5 text-xs text-ink-600">− {{ reais(d.descontoContaCents) }} de desconto na conta</p></div>

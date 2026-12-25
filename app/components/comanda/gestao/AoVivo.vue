@@ -187,7 +187,7 @@ const ha = (iso: string) => {
       <div class="card overflow-hidden">
         <div class="flex items-center justify-between px-5 pt-5">
           <p class="titulo-bloco">Contas abertas agora</p>
-          <NuxtLink :to="{ query: { aba: 'contas' } }" class="text-sm font-semibold text-acao">Ver todas →</NuxtLink>
+          <NuxtLink :to="{ query: { aba: 'aovivo' } }" class="text-sm font-semibold text-acao">Ver todas ao vivo →</NuxtLink>
         </div>
         <div class="overflow-x-auto">
           <table class="mt-3 w-full min-w-[620px] text-sm">

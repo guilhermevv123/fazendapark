@@ -82,6 +82,31 @@ export default defineEventHandler(async (event) => {
   const pagasDepois = contasDoDia.filter((x) => ['paga', 'paga_depois'].includes(x.situacao)
     && x.fechadaEm && new Date(x.fechadaEm).getTime() >= fechamentoEm.getTime())
 
+  /*
+   * CONFERÊNCIA (24/12/2026, dono: "fazer a conta se fechou tudo certo"): o consumo das contas
+   * abertas no dia tem de ser igual a pago + ainda no parque + saiu sem pagar + perdoado. Sobrou
+   * diferença = conta fechada com saldo (vale olhar). Os caixas que contaram a gaveta entram junto.
+   */
+  const somaFalta = (f: (x: typeof contasDoDia[number]) => boolean) => contasDoDia.filter(f).reduce((s, x) => s + x.faltaCents, 0)
+  const consumoCents = contasDoDia.reduce((s, x) => s + x.totalCents, 0)
+  const pagoCents = contasDoDia.reduce((s, x) => s + (x.totalCents - x.faltaCents), 0)
+  const aindaNoParqueCents = passouDoFechamento ? 0 : somaFalta((x) => x.situacao === 'aberta')
+  const semPagarCents = naoPagas.reduce((s, n) => s + n.faltaCents, 0)
+  const perdoadoCents = somaFalta((x) => x.situacao === 'perdoada')
+  const comSaldoEstranho = contasDoDia.filter((x) => x.faltaCents > 0 && !['aberta', 'nao_paga', 'cobrada', 'perdoada'].includes(x.situacao))
+  const caixas = await q1<any>(
+    `SELECT COUNT(*)::int AS n, COALESCE(SUM(contado_cents - esperado_cents), 0) AS dif
+       FROM comanda_fechamentos WHERE org_id = $1 AND criado_em BETWEEN $2 AND $3`, par)
+  const conferencia = {
+    consumoCents, pagoCents, aindaNoParqueCents, semPagarCents, perdoadoCents,
+    clientes: contasDoDia.length,
+    clientesNoParque: passouDoFechamento ? 0 : contasDoDia.filter((x) => x.situacao === 'aberta' && x.faltaCents > 0).length,
+    diferencaCents: consumoCents - pagoCents - aindaNoParqueCents - semPagarCents - perdoadoCents,
+    contasComDiferenca: comSaldoEstranho.map((x) => ({ id: x.id, numero: x.numero, nome: x.nome, faltaCents: x.faltaCents, situacao: x.situacao })),
+    caixasFechados: Number(caixas?.n ?? 0),
+    diferencaDosCaixasCents: Number(caixas?.dif ?? 0),
+  }
+
   const porForma: Record<string, number> = { dinheiro: 0, pix: 0, debito: 0, credito: 0 }
   for (const f of formas) porForma[f.forma] = Number(f.total)
   const recebido = Object.values(porForma).reduce((s, v) => s + v, 0)
@@ -114,6 +139,7 @@ export default defineEventHandler(async (event) => {
       ...porSituacao,
     },
     naoPagas,
+    conferencia,
     // contas ainda abertas sem nada a pagar (pedido desfeito, tudo pago): só falta soltar a pulseira
     abertasSemValor: passouDoFechamento ? contasDoDia.filter((x) => x.situacao === 'aberta' && x.faltaCents <= 0).map((x) => x.id) : [],
     porAtendente: atendentes.map((a) => ({ nome: a.nome, pedidos: Number(a.pedidos), vendidoCents: Number(a.vendido ?? 0), cancelados: Number(a.cancelados) })),

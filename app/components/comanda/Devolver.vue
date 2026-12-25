@@ -6,7 +6,7 @@
  * Só caixa e gerente (o servidor confere). Comida no peso e cortesia não aparecem.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
-import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
+import { chamar, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
@@ -79,16 +79,31 @@ function mudar(d: number) {
 }
 const valorDaDevolucao = computed(() => (escolhido.value?.precoCents ?? 0) * quantos.value)
 
+/*
+ * CHAVE DE REPETIÇÃO (24/12/2026, auditoria "nada duplicado"): a internet cai, a resposta se
+ * perde, o atendente toca de novo — sem chave saíam 2 cervejas em vez de 1. A mesma devolução
+ * (conta + produto + preço + quantidade) leva a MESMA chave até dar certo; o servidor reconhece
+ * e não devolve de novo. Depois que deu certo, a chave sai: uma devolução nova ganha outra.
+ */
+const chaves = new Map<string, string>()
+function chaveDe(l: { produtoId?: string | null; nome: string; precoCents: number }, qtd: number) {
+  const a = `${conta.value?.id}|${l.produtoId ?? ''}|${l.nome}|${l.precoCents}|${qtd}`
+  if (!chaves.has(a)) chaves.set(a, 'dev:' + novoIdLocal())
+  return { a, chave: chaves.get(a)! }
+}
+
 async function confirmar() {
   const l = escolhido.value
   if (!l || enviando.value) return
   enviando.value = true
   erro.value = ''
   try {
+    const k = chaveDe(l, quantos.value)
     const r = await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
       method: 'POST',
-      body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: quantos.value },
+      body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: quantos.value, chave: k.chave },
     })
+    chaves.delete(k.a)
     ultima.value = { nome: l.nome, quantidade: quantos.value, valorCents: valorDaDevolucao.value }
     await carregar(r.conta?.id ?? conta.value.id)
     bip('ok')
@@ -120,10 +135,12 @@ async function devolverTudo() {
   let valor = 0
   try {
     for (const l of lista) {
+      const k = chaveDe(l, l.quantidade)
       await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
         method: 'POST',
-        body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: l.quantidade },
+        body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: l.quantidade, chave: k.chave },
       })
+      chaves.delete(k.a)
       feitos += l.quantidade
       valor += l.precoCents * l.quantidade
     }

@@ -141,7 +141,17 @@ export default defineEventHandler(async (event) => {
     }
     if (pu.descartada) recusa('Esta pulseira foi descartada. Use outra.', 'descartada')
     if (pu.bloqueada) recusa('Esta pulseira está bloqueada. Chame o gerente.', 'bloqueada')
-    const emUso = (await cl.query(`SELECT 1 FROM comanda_vinculos WHERE pulseira_id = $1 AND fim_em IS NULL`, [pu.id])).rows[0]
+    const emUso = (await cl.query(
+      `SELECT co.id, co.responsavel_documento, co.ticket_id, co.aberta_em FROM comanda_vinculos v JOIN comandas co ON co.id = v.comanda_id
+        WHERE v.pulseira_id = $1 AND v.fim_em IS NULL`, [pu.id])).rows[0]
+    // REPETIÇÃO (24/12/2026, auditoria "nada duplicado"): a 1ª tentativa abriu a conta mas a resposta
+    // se perdeu; o atendente encosta de novo. Mesma pulseira, mesmo CPF (ou mesmo ingresso), aberta
+    // há poucos minutos = é a MESMA abertura: devolve a conta em vez de "já está em uso" (que fazia
+    // pegar outro cartão e abrir 2 contas pra mesma pessoa).
+    if (emUso && Date.now() - new Date(emUso.aberta_em).getTime() < 10 * 60_000
+      && ((dados.documento && emUso.responsavel_documento === dados.documento) || (dados.ticketId && emUso.ticket_id === dados.ticketId))) {
+      return emUso.id as string
+    }
     if (emUso) recusa('Esta pulseira já está numa conta aberta. Encoste de novo para ver.', 'em_uso')
 
     const nova = (await cl.query(

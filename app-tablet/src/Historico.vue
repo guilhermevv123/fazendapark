@@ -1,14 +1,17 @@
 <script setup lang="ts">
 /**
- * Histórico DESTA maquininha (15/12/2026). Mostra o que foi feito neste aparelho nos últimos
- * 7 dias (`GET /api/comandas/historico`): os dias numa fileira em cima, o resumo do dia
- * (contas abertas, pedidos, recebido) e a lista com filtro. O geral de todas fica no painel.
+ * Histórico DESTA maquininha (15/12/2026). Mostra o que foi feito neste aparelho
+ * (`GET /api/comandas/historico`). O geral de todas fica no painel.
  *
  * Refeito no mesmo dia (o dono achou "bem simples"): antes os PEDIDOS nem apareciam, e cada
  * linha era só o texto cru do registro.
  *
- * 19/12/2026: filtro por data (Hoje, Ontem, 7 dias, 30 dias ou as datas que quiser) e "Todos os
- * dias" junta o período inteiro numa lista só. Abre em Hoje.
+ * 19/12/2026: filtro por data (Hoje, Ontem, 7 dias, 30 dias ou as datas que quiser). Abre em Hoje.
+ *
+ * 24/12/2026 (dono: "muito bagunçado, deixa mais organizado e simples"): períodos numa fileira só,
+ * o resumo num cartão só (vendido · recebido · contas), a lista separada por dia, e cada linha
+ * sempre no mesmo desenho: ícone do tipo, título curto ("Pedido · Bar Drinks"), valor à direita,
+ * cliente e conta embaixo com a hora à direita, e no máximo uma linha cinza de detalhe.
  */
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
@@ -18,13 +21,13 @@ interface Item {
   quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string
   valorCents: number | null; conta: number | null; cliente: string | null; riscado: boolean; semInternet?: boolean
   linhas?: { qtd: number; nome: string; valorCents: number }[]
+  /** 24/12/2026: o servidor novo manda separados (o antigo só no texto) */
+  ponto?: string | null; acao?: string
 }
 interface Dia { dia: string; resumo: { contas: number; pedidos: number; pedidosCents: number; recebidoCents: number }; itens: Item[] }
 const dias = ref<Dia[]>([])
 const erro = ref('')
 const carregando = ref(true)
-const escolhido = ref('')
-const TODOS = 'todos'
 const filtro = ref<'tudo' | 'pedido' | 'pagamento' | 'conta'>('tudo')
 
 const diaDe = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'America/Bahia' })
@@ -33,28 +36,28 @@ const diasAtras = (n: number) => diaDe(new Date(Date.now() - n * 86400000))
 type Periodo = 'hoje' | 'ontem' | '7' | '30' | 'datas'
 const PERIODOS: { id: Periodo; nome: string }[] = [
   { id: 'hoje', nome: 'Hoje' }, { id: 'ontem', nome: 'Ontem' }, { id: '7', nome: '7 dias' },
-  { id: '30', nome: '30 dias' }, { id: 'datas', nome: 'Escolher data' },
+  { id: '30', nome: '30 dias' }, { id: 'datas', nome: 'Data' },
 ]
 const periodo = ref<Periodo>('hoje')
 const de = ref(hoje)
 const ate = ref(hoje)
 function escolherPeriodo(p: Periodo) {
   periodo.value = p
+  if (p === 'datas') return
   if (p === 'hoje') { de.value = hoje; ate.value = hoje }
   else if (p === 'ontem') { de.value = diasAtras(1); ate.value = diasAtras(1) }
   else if (p === '7') { de.value = diasAtras(6); ate.value = hoje }
   else if (p === '30') { de.value = diasAtras(29); ate.value = hoje }
-  if (p !== 'datas') carregar()
+  carregar()
 }
 function aplicarDatas() {
   if (!de.value) return
   if (!ate.value || ate.value < de.value) ate.value = de.value
   carregar()
 }
-const umDiaSo = computed(() => de.value === ate.value)
 const textoDoPeriodo = computed(() => {
   const f = (d: string) => d.split('-').reverse().join('/')
-  return umDiaSo.value ? (de.value === hoje ? 'hoje' : `em ${f(de.value)}`) : `de ${f(de.value)} a ${f(ate.value)}`
+  return de.value === ate.value ? (de.value === hoje ? 'hoje' : `em ${f(de.value)}`) : `de ${f(de.value)} a ${f(ate.value)}`
 })
 
 async function carregar() {
@@ -66,13 +69,13 @@ async function carregar() {
       dia: d.dia, resumo: d.resumo ?? vazio,
       itens: (d.itens ?? []).map((i: any) => ({ tipo: 'outro', titulo: i.descricao ?? 'Registro', detalhe: '', valorCents: null, conta: null, cliente: null, riscado: false, ...i })),
     }))
-    // um dia só: mostra ele; período: abre em "Todos os dias"
-    if (dias.value.length <= 1) escolhido.value = dias.value[0]?.dia ?? ''
-    else if (escolhido.value !== TODOS && !dias.value.some((d) => d.dia === escolhido.value)) escolhido.value = TODOS
     erro.value = ''
   } catch (e) { erro.value = mensagemDoErro(e) } finally { carregando.value = false }
 }
 onMounted(carregar)
+let laco: ReturnType<typeof setInterval> | undefined
+onMounted(() => { laco = setInterval(() => { if (periodo.value === 'hoje' && !aberto.value) carregar() }, 30_000) })
+onBeforeUnmount(() => clearInterval(laco))
 
 /** 19/12/2026: tocar num pedido abre o detalhe, com Imprimir (APK 1.19+) */
 const temImpressora = ref(false)
@@ -91,55 +94,103 @@ async function imprimir(i: Item) {
   } catch (e) { erro.value = mensagemDoErro(e) } finally { imprimindo.value = false }
 }
 
-/** o dia escolhido, ou o período inteiro somado ("Todos os dias") */
-const dia = computed<Dia | null>(() => {
-  if (escolhido.value !== TODOS) return dias.value.find((d) => d.dia === escolhido.value) ?? null
-  if (!dias.value.length) return null
-  const resumo = { contas: 0, pedidos: 0, pedidosCents: 0, recebidoCents: 0 }
+/** o período inteiro somado */
+const resumo = computed(() => {
+  const r = { contas: 0, pedidos: 0, pedidosCents: 0, recebidoCents: 0 }
   for (const d of dias.value) {
-    resumo.contas += d.resumo.contas; resumo.pedidos += d.resumo.pedidos
-    resumo.pedidosCents += d.resumo.pedidosCents; resumo.recebidoCents += d.resumo.recebidoCents
+    r.contas += d.resumo.contas; r.pedidos += d.resumo.pedidos
+    r.pedidosCents += d.resumo.pedidosCents; r.recebidoCents += d.resumo.recebidoCents
   }
-  return { dia: TODOS, resumo, itens: dias.value.flatMap((d) => d.itens) }
+  return r
 })
-const lista = computed(() => (dia.value?.itens ?? []).filter((i) => filtro.value === 'tudo'
-  || (filtro.value === 'conta' ? i.tipo === 'conta' || i.tipo === 'outro' : i.tipo === filtro.value)))
+const passa = (i: Item) => filtro.value === 'tudo'
+  || (filtro.value === 'conta' ? i.tipo === 'conta' || i.tipo === 'outro' : i.tipo === filtro.value)
+/** a lista separada por dia (o mais novo primeiro), só com o que passa no filtro */
+const grupos = computed(() => dias.value
+  .map((d) => ({ dia: d.dia, itens: d.itens.filter(passa) }))
+  .filter((g) => g.itens.length))
 const FILTROS = [{ id: 'tudo', nome: 'Tudo' }, { id: 'pedido', nome: 'Pedidos' }, { id: 'pagamento', nome: 'Recebidos' }, { id: 'conta', nome: 'Contas' }] as const
 
 function nomeDoDia(d: string) {
-  if (d === hoje) return 'Hoje'
   const [a, m, dd] = d.split('-').map(Number)
   const data = new Date(a!, m! - 1, dd)
-  const ontem = new Date(); ontem.setDate(ontem.getDate() - 1)
-  if (data.toDateString() === ontem.toDateString()) return 'Ontem'
-  return data.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '')
+  const curta = data.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  if (d === hoje) return `Hoje · ${curta}`
+  if (d === diasAtras(1)) return `Ontem · ${curta}`
+  return data.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' })
 }
 const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' })
-/** em "Todos os dias" a linha mostra também a data */
 const dataCurta = (d: string) => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Bahia', day: '2-digit', month: '2-digit' })
-const COR: Record<string, string> = {
-  pedido: 'bg-acao-claro text-acao', pagamento: 'bg-ok-claro text-ok', conta: 'bg-ink-100 text-ink-800', outro: 'bg-ink-100 text-ink-700',
+
+/* ---------- o desenho de cada linha ---------- */
+type Tipo = 'pedido' | 'pagamento' | 'abrir' | 'fechar' | 'devolver' | 'cancelar' | 'pulseira' | 'limite' | 'outro'
+function tipoDe(i: Item): Tipo {
+  if (i.tipo === 'pedido') return 'pedido'
+  if (i.tipo === 'pagamento') return 'pagamento'
+  if (i.tipo === 'conta') return 'abrir'
+  const a = i.acao ?? ''
+  const t = i.titulo
+  if (a === 'fechar' || t === 'Conta fechada') return 'fechar'
+  if (a === 'devolver' || t === 'Devolução') return 'devolver'
+  if (['desfazer_pedido', 'cancelar_item', 'anular_pagamento', 'nao_paga'].includes(a) || /desfeito|cancelado|anulado/i.test(t)) return 'cancelar'
+  if (a.includes('pulseira') || /pulseira/i.test(t)) return 'pulseira'
+  if (a === 'limite' || /limite/i.test(t)) return 'limite'
+  return 'outro'
 }
-const ICONE: Record<string, string> = {
-  pedido: 'M4 6h16M4 12h16M4 18h10', pagamento: 'M3 7h18v10H3zM12 12a2 2 0 100-.01',
-  conta: 'M12 5v14M5 12h14', outro: 'M12 8v4l3 2M12 3a9 9 0 100 18 9 9 0 000-18z',
+const COR: Record<Tipo, string> = {
+  pedido: 'bg-acao-claro text-acao', pagamento: 'bg-ok-claro text-ok', abrir: 'bg-acao-claro text-acao',
+  fechar: 'bg-ok-claro text-ok', devolver: 'bg-ink-100 text-ink-800', cancelar: 'bg-ink-100 text-erro',
+  pulseira: 'bg-ink-100 text-ink-800', limite: 'bg-ink-100 text-ink-800', outro: 'bg-ink-100 text-ink-700',
+}
+const ICONE: Record<Tipo, string> = {
+  pedido: 'M4 6h16M4 12h16M4 18h10',
+  pagamento: 'M3 7h18v10H3zM12 12a2 2 0 100-.01',
+  abrir: 'M12 5v14M5 12h14',
+  fechar: 'M5 12l5 5L20 7',
+  devolver: 'M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3',
+  cancelar: 'M18 6L6 18M6 6l12 12',
+  pulseira: 'M8.5 8.5a5 5 0 010 7M12 6a8.5 8.5 0 010 12M15.5 3.5a12 12 0 010 17',
+  limite: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6',
+  outro: 'M12 8v4l3 2M12 3a9 9 0 100 18 9 9 0 000-18z',
+}
+function titulo(i: Item) {
+  return i.tipo === 'pedido' ? 'Pedido' : i.titulo
+}
+/** quem: o cliente e a conta, numa linha só */
+function quem(i: Item) {
+  if (i.cliente && i.conta) return `nº ${i.conta} · ${i.cliente}`
+  if (i.conta) return `Conta nº ${i.conta}`
+  return i.cliente ?? ''
+}
+const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** a linha cinza: os itens do pedido, ou o texto do registro sem repetir o título */
+function detalhe(i: Item) {
+  if (i.tipo === 'pedido') {
+    const itens = i.linhas?.length ? i.linhas.map((l) => `${l.qtd}× ${l.nome}`).join(', ') : i.detalhe
+    return i.ponto ? `${i.ponto} · ${itens}` : itens
+  }
+  if (i.tipo === 'pagamento') return i.riscado ? 'Pagamento anulado' : ''
+  let t = (i.detalhe ?? '').trim()
+  if (i.tipo === 'conta') {
+    // "Conta 18 aberta para Maria com a pulseira 123" → "Pulseira 123"
+    const uid = t.match(/pulseira\s+(\S+)/i)?.[1]
+    const sozinha = /primeiro pedido/i.test(t)
+    return [sozinha ? 'Aberta no 1º pedido' : '', uid ? `Pulseira ${uid}` : ''].filter(Boolean).join(' · ')
+  }
+  // "Devolução: 1× COPO…" → "1× COPO…"; "Conta 18: …" → "…"
+  t = t.replace(new RegExp(`^${escapar(i.titulo)}\\s*[:·—-]\\s*`, 'i'), '')
+  t = t.replace(/^Conta\s+(nº\s*)?\d+\s*[:·—-]\s*/i, '')
+  return t === i.titulo ? '' : t
 }
 </script>
 
 <template>
-  <section class="space-y-4" data-tela="historico">
-    <div class="flex items-center justify-between gap-3">
-      <p class="text-sm text-ink-600">O que esta maquininha fez {{ textoDoPeriodo }}.</p>
-      <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-4" :disabled="carregando" @click="carregar">
-        {{ carregando ? 'Atualizando…' : 'Atualizar' }}
-      </button>
-    </div>
-
-    <!-- o período -->
-    <!-- 4 períodos numa linha + "Escolher data" embaixo: tudo cabe nos 360 px sem arrastar pro lado -->
-    <div class="grid grid-cols-4 gap-2" data-parte="periodo">
-      <button v-for="p in PERIODOS" :key="p.id" type="button" class="min-h-[44px] rounded-card border px-1 text-sm font-semibold transition"
-              :class="[periodo === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800', p.id === 'datas' ? 'col-span-4' : '']" @click="escolherPeriodo(p.id)">
+  <section class="space-y-3" data-tela="historico">
+    <!-- o período, numa fileira só (cabe nos 360 px). Tocar no que já está escolhido atualiza;
+         em "Hoje" a lista também se atualiza sozinha a cada 30 s -->
+    <div class="grid grid-cols-5 gap-1.5" data-parte="periodo">
+      <button v-for="p in PERIODOS" :key="p.id" type="button" class="min-h-[40px] rounded-full border px-1 text-[13px] font-semibold transition"
+              :class="periodo === p.id ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolherPeriodo(p.id)">
         {{ p.nome }}
       </button>
     </div>
@@ -153,66 +204,69 @@ const ICONE: Record<string, string> = {
       <button type="button" class="btn-primario min-h-[44px] px-5" :disabled="carregando" @click="aplicarDatas">Ver</button>
     </div>
 
-    <p v-if="erro" class="faixa-erro" role="alert">{{ erro }}</p>
+    <p v-if="erro && !aberto" class="faixa-erro" role="alert">{{ erro }}</p>
     <p v-else-if="carregando && !dias.length" class="card p-6 text-center text-ink-600">Carregando…</p>
-    <p v-else-if="!dias.length" class="card p-8 text-center text-ink-600">Nada feito nesta maquininha {{ textoDoPeriodo }}.</p>
+    <div v-else-if="!dias.length" class="card p-8 text-center">
+      <p class="font-semibold text-ink-800">Nada por aqui</p>
+      <p class="mt-1 text-sm text-ink-600">Esta maquininha não fez nada {{ textoDoPeriodo }}.</p>
+    </div>
 
-    <template v-if="dia">
-      <!-- os dias -->
-      <div v-if="dias.length > 1" class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-parte="dias">
-        <button type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold transition"
-                :class="escolhido === TODOS ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolhido = TODOS">
-          Todos os dias
-        </button>
-        <button v-for="d in dias" :key="d.dia" type="button" class="min-h-[44px] shrink-0 rounded-card border px-4 text-sm font-semibold capitalize transition"
-                :class="d.dia === escolhido ? 'border-acao bg-acao text-white' : 'border-linha bg-white text-ink-800'" @click="escolhido = d.dia">
-          {{ nomeDoDia(d.dia) }}
-        </button>
-      </div>
-
-      <!-- o resumo do dia -->
-      <!-- contas e pedidos lado a lado; o recebido (valor que pode ser grande) ganha a linha inteira -->
-      <div class="grid grid-cols-2 gap-3" data-parte="resumo">
-        <div class="card px-3 py-4 text-center">
-          <p class="titulo text-2xl font-bold tabular-nums">{{ dia.resumo.contas }}</p>
-          <p class="mt-1 text-xs text-ink-600">{{ dia.resumo.contas === 1 ? 'conta aberta' : 'contas abertas' }}</p>
+    <template v-if="dias.length">
+      <!-- o resumo: três números num cartão só -->
+      <div class="card grid grid-cols-3 divide-x divide-linha px-0 py-3 text-center" data-parte="resumo">
+        <div class="px-2">
+          <p class="text-xs text-ink-600">Vendido</p>
+          <p class="titulo mt-0.5 text-[17px] font-bold tabular-nums">{{ reais(resumo.pedidosCents) }}</p>
+          <p class="text-xs text-ink-500">{{ resumo.pedidos }} {{ resumo.pedidos === 1 ? 'pedido' : 'pedidos' }}</p>
         </div>
-        <div class="card px-3 py-4 text-center">
-          <p class="titulo text-2xl font-bold tabular-nums">{{ dia.resumo.pedidos }}</p>
-          <p class="mt-1 text-xs text-ink-600">{{ dia.resumo.pedidos === 1 ? 'pedido' : 'pedidos' }} · <span class="valor-inteiro">{{ reais(dia.resumo.pedidosCents) }}</span></p>
+        <div class="px-2">
+          <p class="text-xs text-ink-600">Recebido</p>
+          <p class="titulo mt-0.5 text-[17px] font-bold tabular-nums text-ok">{{ reais(resumo.recebidoCents) }}</p>
         </div>
-        <div class="card col-span-2 flex items-baseline justify-between gap-3 px-4 py-3">
-          <p class="text-sm text-ink-600">Recebido</p>
-          <p class="titulo text-2xl font-bold tabular-nums">{{ reais(dia.resumo.recebidoCents) }}</p>
+        <div class="px-2">
+          <p class="text-xs text-ink-600">Contas</p>
+          <p class="titulo mt-0.5 text-[17px] font-bold tabular-nums">{{ resumo.contas }}</p>
+          <p class="text-xs text-ink-500">{{ resumo.contas === 1 ? 'aberta' : 'abertas' }}</p>
         </div>
       </div>
 
       <!-- filtro -->
       <div class="grid grid-cols-4 rounded-card border border-linha bg-white p-1" data-parte="filtro">
-        <button v-for="f in FILTROS" :key="f.id" type="button" class="min-h-[40px] rounded-card text-sm font-semibold transition"
+        <button v-for="f in FILTROS" :key="f.id" type="button" class="min-h-[38px] rounded-card text-sm font-semibold transition"
                 :class="filtro === f.id ? 'bg-acao text-white' : 'text-ink-700'" @click="filtro = f.id">{{ f.nome }}</button>
       </div>
 
-      <p v-if="!lista.length" class="card p-6 text-center text-ink-600">Nada deste tipo neste dia.</p>
-      <ul v-else class="card divide-y divide-linha overflow-hidden" data-parte="lista">
-        <li v-for="(i, k) in lista" :key="k" class="flex items-start gap-3 px-4 py-3.5" :class="[i.riscado ? 'opacity-60' : '', i.tipo === 'pedido' ? 'cursor-pointer active:bg-ink-100' : '']"
-            @click="i.tipo === 'pedido' ? (aberto = i) : null">
-          <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full" :class="COR[i.tipo]">
-            <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE[i.tipo]" /></svg>
-          </span>
-          <span class="min-w-0 flex-1 [overflow-wrap:anywhere]">
-            <span class="flex items-baseline justify-between gap-3">
-              <span class="font-semibold text-ink-900" :class="i.riscado ? 'line-through' : ''">{{ i.titulo }}</span>
-              <span v-if="i.valorCents !== null" class="shrink-0 font-semibold tabular-nums" :class="i.riscado ? 'line-through' : ''">{{ reais(i.valorCents) }}</span>
+      <p v-if="!grupos.length" class="card p-6 text-center text-ink-600">Nada deste tipo {{ textoDoPeriodo }}.</p>
+
+      <!-- a lista, separada por dia -->
+      <div v-for="g in grupos" :key="g.dia" data-parte="lista">
+        <p class="mb-1.5 mt-1 px-1 text-xs font-bold uppercase tracking-wider text-ink-500">{{ nomeDoDia(g.dia) }}</p>
+        <ul class="card divide-y divide-linha overflow-hidden p-0">
+          <li v-for="(i, k) in g.itens" :key="k" class="flex items-center gap-3 px-3.5 py-3"
+              :class="[i.riscado ? 'opacity-60' : '', i.tipo === 'pedido' ? 'cursor-pointer active:bg-ink-100' : '']"
+              @click="i.tipo === 'pedido' ? (aberto = i) : null">
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full" :class="COR[tipoDe(i)]">
+              <svg viewBox="0 0 24 24" class="h-[18px] w-[18px]" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path :d="ICONE[tipoDe(i)]" /></svg>
             </span>
-            <span v-if="i.detalhe" class="mt-0.5 block text-sm leading-snug text-ink-700">{{ i.detalhe }}</span>
-            <span class="mt-1 block text-xs text-ink-600">
-              <template v-if="escolhido === TODOS">{{ dataCurta(i.quando) }} · </template>{{ hora(i.quando) }}<template v-if="i.conta"> · Conta nº {{ i.conta }}</template><template v-if="i.cliente"> · {{ i.cliente }}</template>
-              <template v-if="i.semInternet"> · feito sem internet</template>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-3">
+                <span class="truncate font-semibold text-ink-900" :class="i.riscado ? 'line-through' : ''">{{ titulo(i) }}</span>
+                <span v-if="i.valorCents !== null" class="shrink-0 font-bold tabular-nums"
+                      :class="[i.riscado ? 'line-through' : '', i.tipo === 'pagamento' && !i.riscado ? 'text-ok' : 'text-ink-900']">
+                  {{ i.tipo === 'pagamento' && !i.riscado ? '+ ' : '' }}{{ reais(i.valorCents) }}
+                </span>
+              </span>
+              <span class="mt-0.5 flex items-baseline justify-between gap-3 text-sm text-ink-600">
+                <span class="truncate">{{ quem(i) }}</span>
+                <span class="shrink-0 tabular-nums">{{ hora(i.quando) }}</span>
+              </span>
+              <span v-if="detalhe(i) || i.semInternet" class="mt-0.5 line-clamp-2 block text-xs leading-snug text-ink-500">
+                {{ detalhe(i) }}<template v-if="i.semInternet">{{ detalhe(i) ? ' · ' : '' }}feito sem internet</template>
+              </span>
             </span>
-          </span>
-        </li>
-      </ul>
+          </li>
+        </ul>
+      </div>
     </template>
 
     <!-- detalhe do pedido -->
@@ -220,7 +274,7 @@ const ICONE: Record<string, string> = {
       <div class="card w-full max-w-md space-y-3 p-5">
         <div>
           <p class="titulo text-xl font-bold">Pedido · <span class="valor-inteiro">{{ reais(aberto.valorCents ?? 0) }}</span></p>
-          <p class="text-sm text-ink-600">{{ dataCurta(aberto.quando) }} · {{ hora(aberto.quando) }}<template v-if="aberto.conta"> · Conta nº {{ aberto.conta }}</template><template v-if="aberto.cliente"> · {{ aberto.cliente }}</template></p>
+          <p class="text-sm text-ink-600">{{ dataCurta(aberto.quando) }} · {{ hora(aberto.quando) }}<template v-if="aberto.ponto"> · {{ aberto.ponto }}</template><template v-if="aberto.conta"> · Conta nº {{ aberto.conta }}</template><template v-if="aberto.cliente"> · {{ aberto.cliente }}</template></p>
         </div>
         <ul v-if="aberto.linhas?.length" class="divide-y divide-linha">
           <li v-for="(l, k) in aberto.linhas" :key="k" class="flex justify-between gap-3 py-2">

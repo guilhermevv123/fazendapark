@@ -12,6 +12,7 @@ import { chamar } from '~/composables/comandaOffline'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaCaixa from '~/components/comanda/Caixa.vue'
 import ComandaAoVivo from '~/components/comanda/gestao/AoVivo.vue'
+import ComandaClientesAgora from '~/components/comanda/gestao/ClientesAgora.vue'
 import ComandaVendas from '~/components/comanda/gestao/Vendas.vue'
 import ComandaPedidos from '~/components/comanda/gestao/Pedidos.vue'
 import ComandaResumo from '~/components/comanda/gestao/Resumo.vue'
@@ -36,6 +37,8 @@ type Secao = { id: string; nome: string; resumo: string; nivel: Nivel; partes?: 
  */
 const SECOES: Secao[] = [
   { id: 'geral', nome: 'Visão geral', nivel: 'caixa', resumo: 'Como está o dia agora: vendas, recebimentos e contas abertas.' },
+  // 24/12/2026 (dono): ver no PC quanto cada cliente está gastando agora, ao vivo
+  { id: 'aovivo', nome: 'Ao vivo', nivel: 'caixa', resumo: 'Quanto cada cliente está gastando agora. Atualiza sozinho a cada 10 segundos.' },
   { id: 'dia', nome: 'Resumo do dia', nivel: 'gerente', resumo: 'O fechamento do dia: quanto vendeu, quanto entrou e quem saiu sem pagar.' },
   { id: 'caixa', nome: 'Caixa', nivel: 'atendente', resumo: 'Receber dos clientes e fechar o seu caixa no fim do expediente.' },
   { id: 'contas', nome: 'Contas', nivel: 'caixa', resumo: 'Todas as contas dos clientes e os pedidos que chegaram depois da conta fechada.',
@@ -115,6 +118,7 @@ const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
     <ClientOnly>
       <template v-if="!secao" />
       <ComandaAoVivo v-else-if="secao.id === 'geral'" />
+      <ComandaClientesAgora v-else-if="secao.id === 'aovivo'" />
       <ComandaResumo v-else-if="secao.id === 'dia'" />
       <ComandaSituacao v-else-if="secao.id === 'caixa'" discreta><ComandaCaixa embutido /></ComandaSituacao>
       <template v-else-if="secao.id === 'contas'">

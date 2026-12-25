@@ -18,6 +18,9 @@ const FORMA: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix', debito
 const TITULO: Record<string, string> = {
   abrir: 'Conta aberta', fechar: 'Conta fechada', desfazer_pedido: 'Pedido desfeito', cancelar_item: 'Item cancelado',
   devolver: 'Devolução', trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado',
+  limite: 'Limite alterado', reabrir: 'Conta reaberta', perdoar: 'Conta perdoada', trocar_item: 'Item trocado',
+  corrigir_quantidade: 'Quantidade corrigida', desconto_item: 'Desconto no item', desconto_conta: 'Desconto na conta',
+  nao_paga: 'Saiu sem pagar', encerrar_dia: 'Dia encerrado', forma_pagamento: 'Forma de pagamento trocada',
 }
 
 export default defineEventHandler(async (event) => {
@@ -80,6 +83,8 @@ export default defineEventHandler(async (event) => {
 
   type Item = { quando: string; tipo: 'pedido' | 'pagamento' | 'conta' | 'outro'; titulo: string; detalhe: string;
     valorCents: number | null; conta: number | null; cliente: string | null; riscado: boolean; semInternet?: boolean
+    /** 24/12/2026 (tela mais simples): o local do pedido e a ação do registro, separados do texto */
+    ponto?: string | null; acao?: string
     /** só nos pedidos: os itens, pra imprimir a via (19/12/2026) */
     linhas?: { qtd: number; nome: string; valorCents: number }[] }
   const porDia = new Map<string, { itens: Item[]; contas: number; pedidos: number; pedidosCents: number; recebidoCents: number }>()
@@ -94,7 +99,7 @@ export default defineEventHandler(async (event) => {
     d.itens.push({
       quando: p.quando, tipo: 'pedido', titulo: 'Pedido', riscado, semInternet: p.feito_sem_internet,
       detalhe: (p.itens as any[]).map((i) => `${i.qtd}× ${i.nome}${i.cancelado ? ' (cancelado)' : ''}`).join(', ') + (p.ponto ? ` · ${p.ponto}` : ''),
-      valorCents: Number(p.valor), conta: p.numero, cliente: p.cliente,
+      valorCents: Number(p.valor), conta: p.numero, cliente: p.cliente, ponto: p.ponto ?? null,
       linhas: (p.itens as any[]).filter((i) => !i.cancelado).map((i) => ({ qtd: Number(i.qtd), nome: i.nome, valorCents: Number(i.valor) })),
     })
   }
@@ -108,7 +113,7 @@ export default defineEventHandler(async (event) => {
     const d = doDia(h.dia)
     if (h.acao === 'abrir') d.contas++
     d.itens.push({ quando: h.quando, tipo: h.acao === 'abrir' ? 'conta' : 'outro', titulo: TITULO[h.acao] ?? 'Registro',
-      detalhe: h.descricao, valorCents: null, conta: h.numero, cliente: h.cliente, riscado: false })
+      detalhe: h.descricao, valorCents: null, conta: h.numero, cliente: h.cliente, riscado: false, acao: h.acao })
   }
   return {
     de, ate,

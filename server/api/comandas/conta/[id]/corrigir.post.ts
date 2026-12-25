@@ -99,6 +99,13 @@ export default defineEventHandler(async (event) => {
          * no peso e cortesia (R$ 0) não entram. Nunca devolve mais do que foi lançado.
          */
         precisaCaixa()
+        // repetição da MESMA devolução (resposta perdida e toque de novo, 24/12/2026): a conta está
+        // travada (FOR UPDATE acima), então dois envios iguais nunca passam juntos; o segundo vê o
+        // primeiro gravado aqui e não devolve de novo
+        const chave = typeof b.chave === 'string' && /^[\w:-]{8,120}$/.test(b.chave) ? b.chave : null
+        if (chave && (await cl.query(
+          `SELECT 1 FROM comanda_historico WHERE comanda_id = $1 AND acao = 'devolver' AND detalhes->>'chave' = $2 LIMIT 1`,
+          [id, chave])).rows[0]) break
         if (!aberta) recusa('Esta conta já foi fechada. Devolução depois de pago é acertada no caixa, por fora.', 'conta_fechada')
         const qtd = Math.trunc(Number(b.quantidade))
         if (!Number.isInteger(qtd) || qtd < 1 || qtd > 999) recusa('Escolha quantas unidades voltam.', 'quantidade')
@@ -142,7 +149,7 @@ export default defineEventHandler(async (event) => {
         }
         await registrar(cl, c, { comandaId: id, acao: 'devolver',
           descricao: `Devolução: ${qtd}× ${linhas[0].nome} (−${reaisTexto(devolvidoCents)})`,
-          detalhes: { produtoId, nome: linhas[0].nome, quantidade: qtd, precoCents: preco, devolvidoCents } })
+          detalhes: { produtoId, nome: linhas[0].nome, quantidade: qtd, precoCents: preco, devolvidoCents, chave } })
         break
       }
       case 'trocar_item': {
