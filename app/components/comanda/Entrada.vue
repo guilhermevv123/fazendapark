@@ -9,12 +9,12 @@
  *   Sem código no WhatsApp. O CPF liga a conta ao cadastro do cliente (ingressos, compras), mas
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
  * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, recebe
- *   (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel. SEM nome, CPF nem contato
- *   (25/12/2026, dono: "pula isso, já vai fazer na hora de pegar o cartão")
- *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai o comprovante e, depois, UM PAPEL COM
- *   QR PARA CADA INGRESSO (24/12/2026, dono: imprimir todos os ingressos da venda presencial; a
- *   portaria lê o papel). Entregar o cartão é
- *   outra etapa, fora daqui (dono, 20/12/2026).
+ *   (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel. SEM nome nem CPF, que
+ *   ficam na entrega do cartão; só o telefone, opcional (25/12/2026, dono).
+ *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). A venda JÁ DÁ A ENTRADA
+ *   (25/12/2026, dono: "a moça está vendendo e lendo o QR; faz o papel menor e sem o QR") e sai UM
+ *   papel pequeno por venda. Só o ingresso que não vale agora (outro dia) sai com o QR dele.
+ *   Entregar o cartão é outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
@@ -285,6 +285,9 @@ const recebidoCents = computed(() => {
 const troco = computed(() => (forma.value === 'dinheiro' && recebidoCents.value !== null ? recebidoCents.value - totalDaCompra.value : null))
 const faltaNaCompra = computed(() => {
   const f: string[] = []
+  // o telefone é opcional; começou a digitar, tem que estar inteiro
+  const digitos = telefone.value.replace(/\D/g, '').length
+  if (digitos > 0 && digitos < 10) f.push('telefone completo, com DDD')
   // só gratuito (R$ 0): não tem o que receber
   if (!forma.value && totalDaCompra.value > 0) f.push('forma de pagamento')
   if (troco.value !== null && troco.value < 0) f.push('valor recebido maior que o total')
@@ -311,9 +314,11 @@ async function vender() {
         forma: totalDaCompra.value > 0 ? forma.value : 'dinheiro',
         recebidoCents: totalDaCompra.value > 0 && forma.value === 'dinheiro' ? recebidoCents.value : null,
         chave: chaveDaVenda.value,
+        comprador: telefone.value ? { telefone: telefone.value } : null,
+        entrarAgora: true,
       },
     })
-    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, valorCents: o.precoCents * carrinho.value[o.chave]! })),
+    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, tipo: o.nome, valorCents: o.precoCents * carrinho.value[o.chave]! })),
       // o preço de cada opção, pra pôr o valor no papel de cada ingresso
       precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })) }
     bip('ok')
@@ -327,38 +332,38 @@ async function vender() {
   }
 }
 
-/** quantos ingressos saíram nesta venda */
-const qtdVendida = (v: any): number => v?.ingressos?.length || (v?.linhas ?? []).reduce((s: number, l: any) => s + (l.qtd ?? 0), 0)
 /** o papel de cada ingresso: o tipo (Inteira, Meia…) e o valor dele */
 function linhaDoIngresso(v: any, t: any): { nome: string; valorCents: number | null } {
   const p = (v.precos ?? []).find((x: any) => x.grupo === t.lote && (x.tipo == null || x.tipo === t.tipo))
   const tipo = t.tipo && t.tipo !== t.lote ? t.tipo : (p?.nome ?? 'Inteira')
   return { nome: `${t.lote ?? 'Ingresso'} · ${tipo}`, valorCents: p ? p.precoCents : null }
 }
+/** a venda já deu a entrada: quem entrou, e o que ainda precisa do QR (ingresso de outro dia) */
+const pessoasQueEntraram = (v: any): number => (v?.ingressos ?? []).filter((t: any) => t.entrou).reduce((s: number, t: any) => s + (Number(t.pessoas) || 1), 0)
+const semEntrada = (v: any): any[] => (v?.ingressos ?? []).filter((t: any) => t.qr && (!t.entrou || t.voltaOutroDia))
 /** "Imprimindo 2 de 5…" */
 const progressoDaImpressao = ref('')
 async function imprimirIngressos() {
   const v = venda.value
   if (!v || imprimindo.value || !mostrarImprimir()) return
   imprimindo.value = true
-  const ingressos: any[] = (v.ingressos ?? []).filter((x: any) => x?.qr)
+  const ingressos = semEntrada(v)
+  const entraram = pessoasQueEntraram(v)
   const total = 1 + ingressos.length
-  const evento = catalogo.value?.evento?.nome ?? ''
   try {
     progressoDaImpressao.value = total > 1 ? `Imprimindo 1 de ${total}…` : 'Imprimindo…'
-    // 1º o comprovante da compra, curto (dono, 25/12/2026: "economize papel"): quantos, de qual tipo, total, troco
+    // o papel da venda, UM só e pequeno: quantos entraram, de qual tipo e o total
     await imprimirVia({
       compacto: true,
-      titulo: 'Comprovante de compra',
+      mini: true,
+      titulo: entraram ? `${entraram} ${entraram === 1 ? 'entrada liberada' : 'entradas liberadas'}` : 'Comprovante de compra',
       linhas: [
-        ...(v.linhas ?? []).map((x: any) => ({ ...x, nome: `${x.qtd}× ${x.nome} · ${x.valorCents ? reais(x.valorCents) : 'grátis'}` })),
-        { qtd: 1, nome: `TOTAL ${reais(v.totalCents)}`, valorCents: v.totalCents },
-        ...(v.trocoCents ? [{ qtd: 1, nome: `Troco ${reais(v.trocoCents)}`, valorCents: v.trocoCents }] : []),
+        ...(v.linhas ?? []).map((x: any) => ({ ...x, nome: `${x.qtd}× ${x.tipo ?? x.nome} · ${x.valorCents ? reais(x.valorCents) : 'grátis'}` })),
+        ...(v.totalCents ? [{ qtd: 1, nome: `TOTAL ${reais(v.totalCents)}`, valorCents: v.totalCents }] : []),
       ],
       totalCents: v.totalCents,
-      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${evento ? ` · ${evento}` : ''} · não é documento fiscal`,
     })
-    // depois, UM PAPEL POR INGRESSO, cada um com o seu QR (vale 1 pessoa na portaria)
+    // só o que NÃO entrou agora (ingresso de outro dia) sai com o QR, um papel por pessoa
     for (let i = 0; i < ingressos.length; i++) {
       const t = ingressos[i]
       const l = linhaDoIngresso(v, t)
@@ -425,7 +430,7 @@ function proximoCartao() {
         </span>
         <span>
           <span class="block text-xl font-bold text-ink-900">Comprar ingresso</span>
-          <span class="block text-sm text-ink-600">Escolhe, recebe e imprime o QR de cada ingresso</span>
+          <span class="block text-sm text-ink-600">Escolhe, recebe e já libera a entrada</span>
         </span>
       </button>
     </section>
@@ -492,7 +497,7 @@ function proximoCartao() {
       <p v-if="meiaSemMotivo" class="text-center text-sm text-erro">Escolha o motivo da meia-entrada.</p>
     </section>
 
-    <!-- COMPRAR INGRESSO: pagamento (sem dados do cliente) -->
+    <!-- COMPRAR INGRESSO: telefone (opcional) e pagamento -->
     <section v-else-if="tela === 'comprador'" class="space-y-4" data-parte="comprador">
       <h1 class="titulo text-2xl font-bold">Pagamento</h1>
       <div class="card space-y-1 p-4" data-parte="carrinho-resumo">
@@ -506,6 +511,8 @@ function proximoCartao() {
         </div>
         <p v-if="escolhidos.some((o) => o.especie !== 'inteira')" class="pt-1 text-sm font-bold text-alerta">Meia e grátis: confira o documento antes de vender.</p>
       </div>
+      <label class="card block p-5"><span class="rotulo">Telefone com DDD (opcional)</span>
+        <input :value="telefone" class="campo text-lg" inputmode="tel" maxlength="15" placeholder="(77) 99999-0000" autocomplete="off" data-campo="telefone-venda" @input="digitarFone"></label>
       <div v-if="totalDaCompra === 0" class="card p-5 text-center" data-parte="sem-pagamento">
         <p class="text-lg font-bold text-ok">Tudo grátis: não precisa cobrar.</p>
       </div>
@@ -540,7 +547,8 @@ function proximoCartao() {
         <p class="titulo mt-3 text-2xl font-bold">{{ venda.ingressos?.length > 1 ? `${venda.ingressos.length} ingressos vendidos` : 'Ingresso vendido' }}</p>
         <p class="mt-1 text-lg">{{ reais(venda.totalCents) }}</p>
         <p v-if="venda.trocoCents" class="text-xl font-bold text-ok">Troco: {{ reais(venda.trocoCents) }}</p>
-        <p class="mt-1 text-base text-ink-700">{{ qtdVendida(venda) > 1 ? 'Entregue um papel com QR para cada pessoa.' : 'Entregue o papel com QR ao cliente.' }}</p>
+        <p class="mt-1 text-base text-ink-700">{{ semEntrada(venda).length ? 'Entregue o papel com QR: ele é lido no dia do ingresso.' : 'Não precisa ler QR. Pode entregar o cartão.' }}</p>
+        <p v-if="pessoasQueEntraram(venda)" class="mt-3 rounded-card bg-ok p-3 text-xl font-bold text-white" data-parte="ja-entrou">✓ {{ pessoasQueEntraram(venda) }} {{ pessoasQueEntraram(venda) === 1 ? 'pessoa pode entrar' : 'pessoas podem entrar' }}</p>
       </div>
       <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="concluir-compra" :disabled="imprimindo" @click="inicio">{{ imprimindo ? 'Espere imprimir…' : 'Concluir' }}</button>
       <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? (progressoDaImpressao || 'Imprimindo…') : 'Imprimir de novo' }}</button>

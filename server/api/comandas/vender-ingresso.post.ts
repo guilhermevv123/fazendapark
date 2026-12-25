@@ -7,9 +7,14 @@
  * no mesmo commit, dinheiro no relatório da bilheteria. O que muda é só de onde vem o caixa:
  *   - cada maquininha vira um ponto de venda do evento ("Maquininha <nome>"), criado na 1ª venda;
  *   - o caixa desse ponto abre sozinho (fundo zero) e é fechado no painel, como os outros.
- * SEM dados do cliente (25/12/2026, dono: "pula isso de nome, CPF; já vai fazer na hora de pegar o
- * cartão"): o ingresso é o papel com QR. Maquininha com a tela antiga ainda manda o comprador: aí os
- * dados são conferidos e usados como antes (titular no ingresso, link no WhatsApp).
+ * SEM nome nem CPF (25/12/2026, dono: "já vai fazer na hora de pegar o cartão"): o ingresso é o papel
+ * da venda e a tela pede só o telefone (opcional). Maquininha com a tela antiga ainda manda o
+ * comprador: aí os dados são conferidos e usados como antes (titular no ingresso, link no WhatsApp).
+ *
+ * `entrarAgora` (25/12/2026, dono: "a moça está vendendo e lendo o QR; entrar como vendido já"): a
+ * venda já dá a entrada, pela MESMA decisão da portaria (`validarNaPorta`: trava, livro, log). Cada
+ * ingresso volta com `entrou`; o que a porta não deixa entrar agora (outro dia, fora do horário)
+ * volta `entrou: false` e a tela imprime o QR dele. A tela antiga não manda isto: segue lendo o QR.
  */
 import { q, q1 } from '../../utils/db'
 import { cpfValido } from '../../utils/documento'
@@ -17,6 +22,7 @@ import { montarQr } from '../../utils/ingresso'
 import { autorDaRequisicao, registrarAuditoria } from '../../utils/auditoria'
 import { configDaComanda, exigirFuncao, recusa, telefoneLimpo, texto } from '../../utils/comandas'
 import { venderNoBalcao } from '../admin/evento/[id]/pdv/venda.post'
+import { validarNaPorta } from '../checkin.post'
 
 interface Corpo {
   eventoId?: string
@@ -24,7 +30,8 @@ interface Corpo {
   forma?: string
   recebidoCents?: number | null
   chave?: string | null
-  comprador?: { nome?: string; documento?: string; telefone?: string }
+  comprador?: { nome?: string; documento?: string; telefone?: string } | null
+  entrarAgora?: boolean
 }
 
 export default defineEventHandler(async (event) => {
@@ -87,16 +94,38 @@ export default defineEventHandler(async (event) => {
     chave: b.chave ?? null,
   }, { acrescimoPresencialCents: (await configDaComanda(c.orgId)).acrescimoPresencialCents, documentoVistoNaHora: true })
 
-  // só quando veio telefone (tela antiga): o ingresso no WhatsApp, a mesma fila do pagamento online
-  if (fone) {
-    await q(
-      `INSERT INTO whatsapp_sends (org_id, event_id, order_id, origin, to_phone, to_name)
-       VALUES ($1,$2,$3,'automatico',$4,$5)
-       ON CONFLICT DO NOTHING`, [c.orgId, ev!.id, recibo.pedidoId, `55${fone}`, nome])
+  const ingressos: any[] = (recibo.ingressos ?? []).map((t: any) => ({ ...t, qr: montarQr(t.codigo, ev!.id), entrou: false, pessoas: 1 }))
+  if (b.entrarAgora === true) {
+    const gate = texto(`Maquininha ${c.aparelho ?? ''}`.trim(), 40) ?? 'Maquininha'
+    // toque duplo devolve a MESMA venda: o que já entrou na 1ª vez não é lido de novo
+    const estado = new Map((await q<{ id: string; usado: boolean; passaporte: boolean }>(
+      `SELECT t.id, t.status = 'usado' AS usado, COALESCE(s.sessions_covered, 1) > 1 AS passaporte
+         FROM tickets t JOIN sectors s ON s.id = t.sector_id WHERE t.order_id = $1`, [recibo.pedidoId])).map((x) => [x.id, x]))
+    for (const t of ingressos) {
+      // passaporte de vários dias entra hoje e AINDA precisa do QR pros outros dias
+      t.voltaOutroDia = !!estado.get(t.id)?.passaporte
+      if (estado.get(t.id)?.usado) { t.entrou = true; continue }
+      try {
+        const r: any = await validarNaPorta({ qr: t.qr, eventId: ev!.id, gate }, { sessao: { usuarioId: c.usuarioId, orgId: c.orgId } })
+        t.entrou = r?.ok === true || r?.resultado === 'ja_usado'
+        t.pessoas = Number(r?.pessoas ?? 1)
+      } catch (e) {
+        // a venda já está paga e gravada: sem a entrada, este ingresso sai com o QR no papel
+        console.error('[vender-ingresso] entrada na venda falhou', (e as any)?.message ?? e)
+      }
+    }
   }
 
-  return {
-    ...recibo,
-    ingressos: (recibo.ingressos ?? []).map((t: any) => ({ ...t, qr: montarQr(t.codigo, ev!.id) })),
+  // com telefone: o link do ingresso no WhatsApp, a mesma fila do pagamento online. Se todos já
+  // entraram não há QR pra mandar: o telefone fica guardado com a venda, sem mensagem.
+  if (fone) {
+    const todosEntraram = ingressos.length > 0 && ingressos.every((t) => t.entrou)
+    await q(
+      `INSERT INTO whatsapp_sends (org_id, event_id, order_id, origin, to_phone, to_name, status, last_error)
+       VALUES ($1,$2,$3,'automatico',$4,$5,$6,$7)
+       ON CONFLICT DO NOTHING`, [c.orgId, ev!.id, recibo.pedidoId, `55${fone}`, nome,
+      todosEntraram ? 'desligado' : 'na_fila', todosEntraram ? 'entrada liberada na venda: só o telefone guardado' : null])
   }
+
+  return { ...recibo, ingressos }
 })

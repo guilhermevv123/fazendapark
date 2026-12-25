@@ -66,6 +66,8 @@ export interface Via {
    * total — só o nome do parque, o título, as linhas de texto, o QR grande e o código.
    */
   compacto?: boolean
+  /** ainda menor (25/12/2026, dono: "faz esse papel menor"): logo pequena e letras apertadas */
+  mini?: boolean
 }
 
 /** os módulos do QR (sem margem): size × size, true = preto */
@@ -252,7 +254,7 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
     // a logo volta no papel curto (dono, 25/12/2026: 'cadê a logotipo'); no tamanho original, nítida
     const logoC = await carregarImagem(LOGO_VIA)
     if (logoC) {
-      const w = Math.min(logoC.width, LARGURA - MARGEM * 2)
+      const w = Math.min(v.mini ? 190 : logoC.width, LARGURA - MARGEM * 2)
       const h = Math.round(logoC.height * (w / logoC.width))
       ctx.drawImage(logoC, (LARGURA - w) / 2, y, w, h)
       y += h + 6
