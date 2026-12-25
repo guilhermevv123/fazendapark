@@ -33,7 +33,7 @@ describe('ADM-52 · cada etapa por si', () => {
   it('as etapas de verdade estão todas na rodada', () => {
     expect(ETAPAS.map((e) => e.nome)).toEqual([
       'pedidos vencidos', 'cobranças de reserva vencida', 'transferências paradas',
-      'análise de risco sem saída', 'cadastro de pedido morto',
+      'análise de risco sem saída', 'cadastro de pedido morto', 'pix da maquininha',
       // por último: a única etapa sem pressa (rede de baixo do webhook do Asaas, 05/10)
       'cobranças do asaas pagas sem aviso',
     ])

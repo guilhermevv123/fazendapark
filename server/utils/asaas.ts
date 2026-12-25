@@ -431,6 +431,32 @@ export async function qrCodePix(
   }
 }
 
+/* ------------------------------------------- QR do Pix sem cliente (25/12) */
+/**
+ * QR estático pela chave Pix da conta: não pede CPF nem cliente (a cobrança comum exige). Com valor,
+ * para UM pagamento só, e vence sozinho. Quando alguém paga, o Asaas cria a cobrança e ela traz o
+ * `pixQrCodeId` (docs.asaas.com/reference/criar-qrcode-estatico).
+ */
+export async function criarQrPixEstatico(cfg: ConfigAsaas, d: {
+  chavePix: string; valorCents: number; descricao: string; segundos: number; referencia: string
+}): Promise<{ id: string; payload: string }> {
+  return chamar(cfg, 'POST', '/pix/qrCodes/static', {
+    addressKey: d.chavePix, value: centavosParaReais(d.valorCents), description: d.descricao, format: 'PAYLOAD',
+    expirationSeconds: d.segundos, allowsMultiplePayments: false, externalReference: d.referencia,
+  })
+}
+export async function apagarQrPixEstatico(cfg: ConfigAsaas, id: string): Promise<any> {
+  return chamar(cfg, 'DELETE', `/pix/qrCodes/static/${encodeURIComponent(id)}`)
+}
+export async function cobrancasDoQrPix(cfg: ConfigAsaas, id: string): Promise<any[]> {
+  const r = await chamar(cfg, 'GET', `/payments?pixQrCodeId=${encodeURIComponent(id)}&limit=10`)
+  // confere de novo aqui: se o filtro um dia for ignorado, a lista viria com cobrança de OUTRA pessoa
+  return (r?.data ?? []).filter((p: any) => p?.pixQrCodeId === id)
+}
+export async function chavesPixDaConta(cfg: ConfigAsaas): Promise<{ key: string; type: string; status: string }[]> {
+  return (await chamar(cfg, 'GET', '/pix/addressKeys?status=ACTIVE&limit=20'))?.data ?? []
+}
+
 export async function cancelarCobranca(cfg: ConfigAsaas, id: string): Promise<any> {
   return chamar(cfg, 'DELETE', `/payments/${id}`)
 }

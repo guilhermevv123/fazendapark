@@ -27,6 +27,7 @@
  */
 import { liberarExpirados } from '../utils/estoque'
 import { cancelarCobrancasDeExpirados, varrerCobrancasDoAsaas, varrerEmAnalise } from '../utils/asaas'
+import { varrerPixDaMaquininha } from '../utils/pix-maquininha'
 import { expirarTransferencias } from '../utils/transferencia'
 import { esquecerCadastrosPendentes } from '../utils/cadastro'
 import { db, tx } from '../utils/db'
@@ -80,6 +81,13 @@ export const ETAPAS: Etapa[] = [
     nome: 'cadastro de pedido morto',
     rodar: () => esquecerCadastrosPendentes(db()),
     falar: (n) => `[cadastro] ${n} formulário(s) de pedido não pago apagado(s)`,
+  },
+  {
+    // Pix com QR na maquininha (067): a tela pergunta sozinha a cada 3 s; aqui é para o aparelho que
+    // desligou, perdeu a internet ou cancelou com o cliente já pagando. Prazo próprio (15 s).
+    nome: 'pix da maquininha',
+    rodar: () => varrerPixDaMaquininha(Date.now() + 15_000),
+    falar: (n) => `[pix maquininha] ${n} venda(s) registrada(s) pela varredura (a tela não estava mais esperando)`,
   },
   {
     // A rede de baixo do webhook do Asaas (05/10). O cartão (e o Pix plano B) só virava ingresso

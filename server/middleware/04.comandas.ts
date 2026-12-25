@@ -55,6 +55,10 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   ['POST', /^\/api\/comandas\/devolver-ingresso$/],
   // 25/12/2026: "Venda avulsa" (Atender.vue): pedido pago na hora, sem pulseira. Função 'pedido'.
   ['POST', /^\/api\/comandas\/venda-sem-cartao$/],
+  // 25/12/2026: Pix com QR Code na venda avulsa (gerar, perguntar se pagou, cancelar).
+  ['POST', /^\/api\/comandas\/pix$/],
+  ['GET', /^\/api\/comandas\/pix\/[^/]+$/],
+  ['POST', /^\/api\/comandas\/pix\/[^/]+\/cancelar$/],
   // 20/12/2026: "Ajustar limite" do menu (AjustarLimite.vue). Toda maquininha liberada.
   ['POST', /^\/api\/comandas\/limite$/],
 ]

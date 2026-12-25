@@ -31,8 +31,10 @@ interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: nu
 const props = defineProps<{
   contas: ContaAPagar[]; inicio?: 'junto' | 'iguais' | 'valor'
   pagarCom?: (p: { forma: Forma; valorCents: number; recebidoCents?: number }, chave: string) => Promise<void>
+  /** 25/12/2026: escolher Pix não registra nada, só avisa (`pixQr`): quem chama mostra o QR Code */
+  pixComQr?: boolean
 }>()
-const emit = defineEmits<{ pago: [resultado: { trocoCents: number; contas: number }]; voltar: [] }>()
+const emit = defineEmits<{ pago: [resultado: { trocoCents: number; contas: number }]; voltar: []; pixQr: [] }>()
 
 type Forma = 'pix' | 'debito' | 'credito' | 'dinheiro'
 const FORMAS: { id: Forma; nome: string }[] = [
@@ -214,6 +216,7 @@ async function registrar() {
   const valor = valorDaVez.value
   const f = forma.value
   if (!f) { erro.value = 'Escolha como pagou.'; return }
+  if (f === 'pix' && props.pixComQr) { emit('pixQr'); return }
   if (!valor || valor <= 0) { erro.value = 'Não há valor a pagar.'; return }
   if (valor > total.value) { erro.value = `O valor passa do que falta (${reais(total.value)}).`; return }
   if (recebidoCurto.value) { erro.value = 'O dinheiro recebido é menor que o valor.'; return }
@@ -296,18 +299,17 @@ function voltar() {
 }
 /*
  * "Voltar" do topo do app (21/12/2026, dono: nada repetido): o pagamento trata o passo dele primeiro
- * (valor → forma, dividir…) e só no fim avisa a tela de fora. Escuta na captura e para o evento, pra
- * tela de fora (Pagar, Atender) não voltar junto.
+ * (valor → forma, dividir…) e só no fim avisa a tela de fora. O app avisa a tela de dentro primeiro
+ * (`comanda:voltar-dentro`, Comandas.vue), pra tela de fora (Pagar, Atender) não voltar junto.
  */
 function voltarDoTopo(e: Event) {
   e.preventDefault()
-  e.stopImmediatePropagation()
   // registrando o pagamento: sair agora perdia a resposta e um 2º recebimento entrava em dobro (auditoria 24/12)
   if (enviando.value) return
   voltar()
 }
-onMounted(() => window.addEventListener('comanda:voltar', voltarDoTopo, { capture: true }))
-onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarDoTopo, { capture: true }))
+onMounted(() => window.addEventListener('comanda:voltar-dentro', voltarDoTopo))
+onBeforeUnmount(() => window.removeEventListener('comanda:voltar-dentro', voltarDoTopo))
 
 /* ------------------------------------------------------------------ começo (e conta nova na tela) */
 
@@ -329,6 +331,7 @@ const textoDoBotao = computed(() => {
   if (enviando.value) return { acao: 'Registrando…', valor: '' }
   if (!forma.value) return { acao: 'Escolha como pagou', valor: '' }
   const valor = `${reais(valorDaVez.value)} no ${nomeDaForma(forma.value)}`
+  if (forma.value === 'pix' && props.pixComQr) return { acao: 'Mostrar o QR Code', valor }
   if (fechaAgora.value) return { acao: props.pagarCom ? 'Confirmar pagamento' : 'Confirmar e fechar a conta', valor }
   return { acao: `Registrar pessoa ${pessoaDaVez.value}`, valor }
 })

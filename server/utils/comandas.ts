@@ -467,7 +467,11 @@ async function abrirContaDaPulseira(cl: PoolClient, c: ContextoDaComanda, uid: s
   return { id: nova.id }
 }
 
-export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Promise<ResultadoDoPedido> {
+export async function gravarPedido(
+  c: ContextoDaComanda, p: PedidoDoTablet,
+  /** só o servidor passa (nunca vem do aparelho): preços já PAGOS no QR do Pix; valem no lugar do cardápio */
+  precosPagos?: Record<string, number>,
+): Promise<ResultadoDoPedido> {
   const idLocal = String(p.idLocal ?? '')
   const falha = (codigo: string, mensagem: string, extra?: Record<string, unknown>): ResultadoDoPedido =>
     ({ idLocal, ok: false, codigo, mensagem, extra })
@@ -574,6 +578,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
       const cardapio = (await cl.query(
         `SELECT id, nome, preco_cents, maior_18, esgotado, ativo, por_peso FROM comanda_itens WHERE org_id = $1 AND id = ANY($2::uuid[])`,
         [c.orgId, ids])).rows
+      if (precosPagos) for (const r of cardapio) if (precosPagos[r.id] != null) { r.preco_cents = precosPagos[r.id]; r.ativo = true }
       const porId = new Map(cardapio.map((r: any) => [r.id, r]))
       const faltando = ids.filter((id) => !porId.has(id))
       if (faltando.length) return falha('item_sumiu', 'Um item do pedido não existe mais no cardápio. Refaça o pedido.')
@@ -681,7 +686,7 @@ export async function gravarPedido(c: ContextoDaComanda, p: PedidoDoTablet): Pro
   } catch (e: any) {
     if (e instanceof RecusaDoPedido) return falha(e.codigo, e.message, e.extra)
     // dois envios do MESMO pedido ao mesmo tempo: o segundo bate no UNIQUE e devolve o primeiro
-    if (e?.code === '23505' && String(e?.constraint ?? '').includes('id_local')) return gravarPedido(c, p)
+    if (e?.code === '23505' && String(e?.constraint ?? '').includes('id_local')) return gravarPedido(c, p, precosPagos)
     throw e
   }
 }

@@ -78,7 +78,7 @@ function modulosDoQr(texto: string): { size: number; preto: (l: number, c: numbe
   return { size: m.size, preto: (l: number, c: number) => !!m.get(l, c) }
 }
 /** o QR em SVG (pro caminho antigo, o HTML da via) */
-function svgDoQr(texto: string): string {
+export function svgDoQr(texto: string): string {
   const q = modulosDoQr(texto)
   let d = ''
   for (let l = 0; l < q.size; l++) for (let c = 0; c < q.size; c++) if (q.preto(l, c)) d += `M${c + 4} ${l + 4}h1v1h-1z`

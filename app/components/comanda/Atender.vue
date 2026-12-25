@@ -25,6 +25,7 @@ import FotoDoItem from '~/components/comanda/FotoDoItem.vue'
 import ComandaAbrirConta from '~/components/comanda/AbrirConta.vue'
 import ComandaConta from '~/components/comanda/Conta.vue'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
+import ComandaPixQr from '~/components/comanda/PixQr.vue'
 import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 
@@ -836,18 +837,43 @@ function irSemCartao() {
   vendaSemCartao.value = { idLocal: novoIdLocal(), idadeOk: !temMais18.value }
   tela.value = 'semCartao'
 }
-async function pagarSemCartao(p: { forma: string; valorCents: number; recebidoCents?: number }, chave: string) {
+function pedidoSemCartao() {
   const v = vendaSemCartao.value
   if (!v) throw new Error('Venda perdida. Escolha os itens de novo.')
-  const pedido = {
+  return {
     idLocal: v.idLocal, uid: null, comandaId: null,
     itens: carrinho.value.map((i) => ({ itemId: i.itemId, quantidade: i.quantidade, pesoGramas: i.pesoGramas ?? null, pesoBrutoGramas: i.pesoBrutoGramas ?? null })),
     mesa: mesaTexto.value || null, cliente: clienteNome.value.trim() || null, observacao: observacao.value || null, pontoId: pontoId.value || null,
     feitoEm: new Date().toISOString(),
   }
-  const r = await chamar<{ conta: any }>('/api/comandas/venda-sem-cartao', { method: 'POST', body: { pedido, pagamentos: [p], chave }, timeout: 15_000 })
+}
+async function pagarSemCartao(p: { forma: string; valorCents: number; recebidoCents?: number }, chave: string) {
+  const r = await chamar<{ conta: any }>('/api/comandas/venda-sem-cartao', { method: 'POST', body: { pedido: pedidoSemCartao(), pagamentos: [p], chave }, timeout: 15_000 })
+  guardarVendido(r.conta)
+}
+/*
+ * Pix com QR Code (25/12/2026, dono): escolheu Pix → a tela mostra o QR com o valor e espera o banco
+ * confirmar; a venda entra sozinha (`pix-maquininha.ts`). "Registrar sem o QR" é o de antes, pra
+ * quem pagou na plaquinha.
+ */
+const pixQr = ref<ReturnType<typeof pedidoSemCartao> | null>(null)
+watch(tela, (t) => { if (t !== 'semCartao') pixQr.value = null })
+function pixCaiu(conta: any) {
+  pixQr.value = null
+  guardarVendido(conta)
+  vendaPaga({ trocoCents: 0 })
+}
+async function pixSemQr() {
+  pixQr.value = null
+  erro.value = ''
+  try {
+    await pagarSemCartao({ forma: 'pix', valorCents: totalCarrinho.value }, `pix-manual:${vendaSemCartao.value?.idLocal}`)
+    vendaPaga({ trocoCents: 0 })
+  } catch (e) { bip('erro'); erro.value = mensagemDoErro(e) }
+}
+function guardarVendido(conta: any) {
   vendido.value = {
-    numero: r.conta?.numero ?? 0, nome: r.conta?.nome ?? 'Venda avulsa', totalCents: totalCarrinho.value, trocoCents: 0, resumo: resumoCarrinho(),
+    numero: conta?.numero ?? 0, nome: conta?.nome ?? 'Venda avulsa', totalCents: totalCarrinho.value, trocoCents: 0, resumo: resumoCarrinho(),
     linhas: carrinho.value.map((i) => ({ qtd: i.quantidade, nome: i.nome, valorCents: i.precoCents * i.quantidade })),
   }
 }
@@ -1259,7 +1285,9 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <button type="button" data-acao="idade-ok" class="btn-primario min-h-[64px] w-full text-lg" @click="vendaSemCartao.idadeOk = true">O cliente tem 18 anos ou mais</button>
         <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="voltarDaLeitura">Voltar ao pedido</button>
       </div>
-      <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto"
+      <ComandaPixQr v-else-if="pixQr" :pedido="pixQr" :valor-cents="totalCarrinho"
+                    @pago="pixCaiu" @manual="pixSemQr" @voltar="pixQr = null" />
+      <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto" pix-com-qr @pix-qr="pixQr = pedidoSemCartao()"
                         :pagar-com="pagarSemCartao" @pago="vendaPaga" @voltar="tela = 'ler'" />
     </section>
 

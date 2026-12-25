@@ -184,6 +184,12 @@ function voltarAndroid() {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     return
   }
+  // primeiro a tela de DENTRO (pagamento, QR do Pix), depois a de fora. São dois eventos porque, no
+  // evento disparado direto na janela, o Chrome chama os ouvintes na ordem de chegada: a captura não
+  // passa na frente, e a tela de fora voltava antes da de dentro (25/12/2026).
+  const deDentro = new Event('comanda:voltar-dentro', { cancelable: true })
+  window.dispatchEvent(deDentro)
+  if (deDentro.defaultPrevented) return
   const passo = new Event('comanda:voltar', { cancelable: true })
   window.dispatchEvent(passo)
   if (passo.defaultPrevented) return
