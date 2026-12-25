@@ -35,9 +35,9 @@ export default defineEventHandler(async (event) => {
                     COUNT(*) FILTER (WHERE i.cancelado) AS itens_cancelados,
                     COALESCE(SUM(i.desconto_cents) FILTER (WHERE NOT i.cancelado), 0) AS desconto,
                     (SELECT COALESCE(SUM(desconto_cents), 0) FROM comandas WHERE org_id = $1 AND aberta_em BETWEEN $2 AND $3) AS desconto_conta,
-                    COUNT(DISTINCT l.id) AS pedidos,
+                    COUNT(DISTINCT l.id) FILTER (WHERE NOT i.cancelado) AS pedidos,
                     COUNT(DISTINCT l.id) FILTER (WHERE l.feito_sem_internet) AS sem_internet,
-                    COUNT(DISTINCT l.comanda_id) AS contas_com_consumo ${ITENS}`, par),
+                    COUNT(DISTINCT l.comanda_id) FILTER (WHERE NOT i.cancelado) AS contas_com_consumo ${ITENS}`, par),
     q<any>(`SELECT situacao, COUNT(*) AS n FROM comandas WHERE org_id = $1 AND aberta_em BETWEEN $2 AND $3 GROUP BY situacao`, par),
     q<any>(`SELECT forma, SUM(valor_cents) AS total, COUNT(*) AS n FROM comanda_pagamentos
              WHERE org_id = $1 AND NOT anulado AND feito_em BETWEEN $2 AND $3 GROUP BY forma`, par),

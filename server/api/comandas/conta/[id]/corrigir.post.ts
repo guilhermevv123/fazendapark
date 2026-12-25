@@ -9,7 +9,8 @@
  * - o ATENDENTE desfaz o próprio item dentro do prazo (`minutos_para_desfazer`);
  * - o CAIXA troca/move/junta, troca pulseira, marca menor, edita o nome;
  * - o GERENTE (ou o PIN dele digitado no tablet) faz o resto: cancelar fora do prazo,
- *   desconto, reabrir, anular pagamento, mudar limite, perdoar.
+ *   desconto, reabrir, anular pagamento, mudar limite, perdoar;
+ * - TIRAR a venda inteira (teste/erro): gerente, e só no painel (nunca na maquininha).
  */
 import type { PoolClient } from 'pg'
 import {
@@ -272,6 +273,35 @@ export default defineEventHandler(async (event) => {
         }
         await registrar(cl, c, { comandaId: id, acao: 'anular_pagamento',
           descricao: `Anulou o pagamento de ${reaisTexto(p.valor_cents)} (${p.forma}) — motivo: ${motivo}${nomeG(g)}` })
+        break
+      }
+      case 'tirar_venda': {
+        /*
+         * 25/12/2026 (pedido do dono): venda de TESTE (ou lançada errada) sai da conta de uma vez:
+         * itens cancelados, pagamentos anulados e a conta continua fechada, em R$ 0. Nada é apagado.
+         * Só no painel: as maquininhas todas são "gerente", e ali qualquer um receberia em dinheiro
+         * e tiraria a venda.
+         */
+        precisaMotivo()
+        if (c.maquininhaId || c.linkId) recusa('Tirar uma venda só é feito no painel, pelo gerente.', 'so_painel')
+        const g = await exigirGerente(c, b.pin)
+        if (!['aberta', 'paga', 'paga_depois'].includes(conta.situacao)) recusa('Esta conta não pode ser tirada.', 'situacao')
+        if ((await cl.query(`SELECT 1 FROM comanda_vinculos WHERE comanda_id = $1 AND fim_em IS NULL LIMIT 1`, [id])).rows[0]) {
+          recusa('O cartão desta conta ainda está em uso. Cancele os itens um por um, ou feche a conta antes.', 'cartao_em_uso')
+        }
+        const itens = (await cl.query(
+          `UPDATE comanda_lancamento_itens SET cancelado = true, cancelado_em = now(), cancelado_por = $2, cancelado_motivo = $3
+            WHERE comanda_id = $1 AND NOT cancelado RETURNING nome, quantidade`, [id, c.usuarioId, motivo])).rows
+        const pagos = (await cl.query(
+          `UPDATE comanda_pagamentos SET anulado = true, anulado_em = now(), anulado_por = $2, anulado_motivo = $3
+            WHERE comanda_id = $1 AND NOT anulado RETURNING forma, valor_cents`, [id, c.usuarioId, motivo])).rows
+        if (!itens.length && !pagos.length) recusa('Esta venda já foi tirada.', 'ja_tirada')
+        await cl.query(
+          `UPDATE comandas SET situacao = 'paga', desconto_cents = 0, fechada_em = COALESCE(fechada_em, now()), fechada_por = COALESCE(fechada_por, $2) WHERE id = $1`,
+          [id, c.usuarioId])
+        await registrar(cl, c, { comandaId: id, acao: 'tirar_venda',
+          descricao: `Venda tirada da conta: ${itens.map((i: any) => `${i.quantidade}× ${i.nome}`).join(', ') || 'sem itens'}`
+            + `${pagos.length ? ` · ${pagos.map((p: any) => `${p.forma} ${reaisTexto(Number(p.valor_cents))}`).join(' + ')} anulado` : ''} — motivo: ${motivo}${nomeG(g)}` })
         break
       }
       case 'forma_pagamento': {

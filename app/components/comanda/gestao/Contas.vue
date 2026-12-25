@@ -21,7 +21,7 @@ watch(busca, () => { clearTimeout(espera); espera = setTimeout(carregar, 300) })
 function exportar() {
   baixarCsv('comandas-contas', ['Nº', 'Nome', 'Responsável', 'WhatsApp', 'Aberta', 'Fechada', 'Situação', 'Consumo', 'Pago', 'Falta'],
     contas.value.map((c) => [c.numero, c.nome, c.responsavelNome, c.responsavelTelefone ?? '', dataHora(c.abertaEm), c.fechadaEm ? dataHora(c.fechadaEm) : '',
-      SIT[c.situacao]?.[0] ?? c.situacao, (c.totalCents / 100).toFixed(2).replace('.', ','), (c.pagoCents / 100).toFixed(2).replace('.', ','), (c.faltaCents / 100).toFixed(2).replace('.', ',')]))
+      c.tirada ? 'Cancelada' : SIT[c.situacao]?.[0] ?? c.situacao, (c.totalCents / 100).toFixed(2).replace('.', ','), (c.pagoCents / 100).toFixed(2).replace('.', ','), (c.faltaCents / 100).toFixed(2).replace('.', ',')]))
 }
 const SIT: Record<string, [string, string]> = {
   aberta: ['Aberta', 'selo-ok'], paga: ['Paga', 'selo-neutro'], paga_depois: ['Paga depois', 'selo-neutro'],
@@ -55,7 +55,7 @@ const SIT: Record<string, [string, string]> = {
             <td><NuxtLink :to="`/admin/comandas/conta/${c.id}`" class="font-semibold">{{ c.nome }}</NuxtLink></td>
             <td>{{ c.responsavelNome }}<br><span class="text-xs text-ink-600">{{ c.responsavelTelefone ?? '—' }}</span></td>
             <td>{{ dataHora(c.abertaEm) }}</td>
-            <td><span :class="SIT[c.situacao]?.[1] ?? 'selo-neutro'">{{ SIT[c.situacao]?.[0] ?? c.situacao }}</span></td>
+            <td><span v-if="c.tirada" class="selo-neutro">Cancelada</span><span v-else :class="SIT[c.situacao]?.[1] ?? 'selo-neutro'">{{ SIT[c.situacao]?.[0] ?? c.situacao }}</span></td>
             <td class="text-right tabular-nums">{{ reais(c.totalCents) }}</td>
             <td class="text-right font-semibold tabular-nums" :class="c.faltaCents > 0 ? 'text-erro' : ''">{{ reais(c.faltaCents) }}</td>
           </tr>

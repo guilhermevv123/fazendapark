@@ -243,6 +243,8 @@ export interface ResumoDaConta {
   fechadaEm: string | null
   pulseira: string | null
   ultimoPedidoEm: string | null
+  /** a venda inteira foi cancelada (teste ou erro): continua no histórico, fora dos totais */
+  tirada?: boolean
 }
 
 export const SQL_RESUMO = `
@@ -250,6 +252,9 @@ export const SQL_RESUMO = `
          c.dados_confirmados, c.origem, c.order_id, c.menor_de_idade, c.limite_cents,
          c.aberta_em, c.fechada_em,
          ${SQL_TOTAL} AS total_cents, ${SQL_PAGO} AS pago_cents, ${SQL_PULSEIRA_ATIVA} AS pulseira,
+         -- venda tirada (teste/erro): fechada, com itens, e todos cancelados
+         (c.situacao = 'paga' AND EXISTS (SELECT 1 FROM comanda_lancamento_itens x WHERE x.comanda_id = c.id)
+           AND NOT EXISTS (SELECT 1 FROM comanda_lancamento_itens x WHERE x.comanda_id = c.id AND NOT x.cancelado)) AS tirada,
          (SELECT MAX(l.feito_em) FROM comanda_lancamentos l WHERE l.comanda_id = c.id) AS ultimo_pedido_em
     FROM comandas c`
 
@@ -275,6 +280,7 @@ export function resumoDaLinha(r: any): ResumoDaConta {
     fechadaEm: r.fechada_em,
     pulseira: r.pulseira ?? null,
     ultimoPedidoEm: r.ultimo_pedido_em ?? null,
+    tirada: !!r.tirada && pago === 0,
   }
 }
 

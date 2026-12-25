@@ -17,7 +17,7 @@ import { q } from '../../utils/db'
 const FORMA: Record<string, string> = { dinheiro: 'Dinheiro', pix: 'Pix', debito: 'Débito', credito: 'Crédito' }
 const TITULO: Record<string, string> = {
   abrir: 'Conta aberta', fechar: 'Conta fechada', desfazer_pedido: 'Pedido desfeito', cancelar_item: 'Item cancelado',
-  devolver: 'Devolução', trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado',
+  devolver: 'Devolução', trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado', tirar_venda: 'Venda tirada',
   limite: 'Limite alterado', reabrir: 'Conta reaberta', perdoar: 'Conta perdoada', trocar_item: 'Item trocado',
   corrigir_quantidade: 'Quantidade corrigida', desconto_item: 'Desconto no item', desconto_conta: 'Desconto na conta',
   nao_paga: 'Saiu sem pagar', pedido_apos_fechar: 'Pedido depois de fechar', encerrar_dia: 'Dia encerrado', forma_pagamento: 'Forma de pagamento trocada',

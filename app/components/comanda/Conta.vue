@@ -30,6 +30,11 @@ watch(() => props.id, carregar, { immediate: true })
 const conta = computed(() => dados.value?.conta)
 const pode = computed(() => dados.value?.pode ?? {})
 const aberta = computed(() => conta.value?.situacao === 'aberta')
+/** só na gestão (dono, 25/12/2026): nem na maquininha, nem na tela de atendimento */
+const naGestao = () => !noAppDoTablet.value && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/')
+const podeTirar = computed(() => naGestao() && ['aberta', 'paga', 'paga_depois'].includes(conta.value?.situacao)
+  && !(dados.value?.pulseiras ?? []).some((p: any) => !p.fimEm)
+  && ((dados.value?.itens ?? []).some((i: any) => !i.cancelado) || (dados.value?.pagamentos ?? []).some((p: any) => !p.anulado)))
 const SITUACAO: Record<string, [string, string]> = {
   aberta: ['Aberta', 'selo-ok'], paga: ['Paga', 'selo-neutro'], paga_depois: ['Paga depois', 'selo-neutro'],
   nao_paga: ['NÃO PAGA', 'selo-erro'], cobrada: ['Cobrada', 'selo-alerta'], perdoada: ['Perdoada', 'selo-neutro'], juntada: ['Juntada', 'selo-neutro'],
@@ -126,7 +131,8 @@ defineExpose({ carregar })
               <span v-if="conta.fechadaEm"> · fechada {{ dataHora(conta.fechadaEm) }}<span v-if="conta.fechadaPor"> por {{ conta.fechadaPor }}</span></span></p>
           </div>
           <div class="flex flex-wrap gap-1.5">
-            <span :class="SITUACAO[conta.situacao]?.[1] ?? 'selo-neutro'">{{ SITUACAO[conta.situacao]?.[0] ?? conta.situacao }}</span>
+            <span v-if="conta.tirada" class="selo-neutro" data-parte="venda-tirada">Venda cancelada</span>
+            <span v-else :class="SITUACAO[conta.situacao]?.[1] ?? 'selo-neutro'">{{ SITUACAO[conta.situacao]?.[0] ?? conta.situacao }}</span>
             <span v-if="conta.menorDeIdade" class="selo-alerta">Menor de 18</span>
             <span v-if="conta.dadosConfirmados" class="selo-ok">Contato confirmado</span>
             <span v-else class="selo-alerta">Contato NÃO confirmado</span>
@@ -196,6 +202,8 @@ defineExpose({ carregar })
           <button v-if="aberta" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'limite', titulo: 'Mudar limite', campos: ['limiteCents', 'motivo'] }, { limiteCents: conta.limiteCents })">Mudar limite</button>
           <button v-if="aberta" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'desconto_conta', titulo: 'Desconto na conta', campos: ['descontoCents', 'motivo'] }, { descontoCents: conta.descontoCents })">Desconto</button>
           <button v-if="!aberta && conta.situacao !== 'juntada'" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'reabrir', titulo: 'Reabrir conta', campos: ['motivo'] })">Reabrir</button>
+          <!-- 25/12/2026 (dono): venda de teste sai dos totais de uma vez. Só no painel (o servidor também recusa a maquininha) -->
+          <button v-if="podeTirar" type="button" data-acao="tirar-venda" class="btn-secundario text-erro" @click="abrirCorrecao({ acao: 'tirar_venda', titulo: 'Tirar esta venda da conta', campos: ['motivo'], texto: `Use para teste ou venda lançada errada. Os itens e o pagamento (${reais(conta.pagoCents)}) saem dos totais do dia; a venda continua no histórico, como cancelada. Se alguém pagou de verdade, o dinheiro não volta sozinho.` }, { motivo: 'Teste' })">Tirar esta venda (teste ou erro)</button>
           <button v-if="['nao_paga','cobrada'].includes(conta.situacao)" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'perdoar', titulo: 'Perdoar a dívida', campos: ['motivo'], texto: 'O parque assume o valor. Fica registrado.' })">Perdoar</button>
           <button v-if="['nao_paga','cobrada'].includes(conta.situacao)" type="button" data-acao="cobrar" class="btn-primario" @click="prepararCobranca(false)">Cobrar no WhatsApp</button>
         </template>

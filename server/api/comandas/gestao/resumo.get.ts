@@ -26,7 +26,7 @@ export default defineEventHandler(async (event) => {
                     COALESCE(SUM(GREATEST(i.preco_cents * i.quantidade - (SELECT COALESCE(SUM(s.preco_cents * s.quantidade), 0) FROM comanda_lancamento_itens s WHERE s.substitui_id = i.id), 0)) FILTER (WHERE i.cancelado), 0) AS cancelado,
                     COALESCE(SUM(i.desconto_cents) FILTER (WHERE NOT i.cancelado), 0) AS desconto,
                     (SELECT COALESCE(SUM(desconto_cents), 0) FROM comandas WHERE org_id = $1 AND aberta_em BETWEEN $2 AND $3) AS desconto_conta,
-                    COUNT(DISTINCT l.id) AS pedidos ${ITENS_DO_DIA}`, par),
+                    COUNT(DISTINCT l.id) FILTER (WHERE NOT i.cancelado) AS pedidos ${ITENS_DO_DIA}`, par),
     q<any>(`SELECT forma, SUM(valor_cents) AS total, COUNT(*) AS n FROM comanda_pagamentos
              WHERE org_id = $1 AND NOT anulado AND feito_em BETWEEN $2 AND $3 GROUP BY forma`, par),
     q<any>(`SELECT situacao, COUNT(*) AS n FROM comandas WHERE org_id = $1 AND aberta_em BETWEEN $2 AND $3 GROUP BY situacao`, par),
@@ -48,7 +48,7 @@ export default defineEventHandler(async (event) => {
               FROM comanda_historico h LEFT JOIN comandas c ON c.id = h.comanda_id
              WHERE h.org_id = $1 AND h.quando BETWEEN $2 AND $3
                AND h.acao IN ('cancelar_item','corrigir_quantidade','trocar_item','desconto_item','desconto_conta','desfazer_pedido',
-                              'reabrir','anular_pagamento','forma_pagamento','perdoar','limite','mover_saida','pedido_apos_fechar')
+                              'reabrir','anular_pagamento','tirar_venda','forma_pagamento','perdoar','limite','mover_saida','pedido_apos_fechar')
              ORDER BY h.quando DESC`, par),
     q<any>(`SELECT COALESCE(u.name, '—') AS nome, p.forma, SUM(p.valor_cents) AS total
               FROM comanda_pagamentos p LEFT JOIN LATERAL (SELECT COALESCE((SELECT k.nome FROM comanda_links k WHERE k.id = p.link_id), (SELECT 'Maquininha ' || m.nome FROM comanda_maquininhas m WHERE m.org_id = p.org_id AND m.aparelho = p.aparelho LIMIT 1), (SELECT x.name FROM users x WHERE x.id = p.feito_por)) AS name) u ON true
