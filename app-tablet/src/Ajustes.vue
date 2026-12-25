@@ -50,7 +50,8 @@ async function testarImpressora() {
       totalRotulo: 'Total',
       totalCents: 0,
       // QR de exemplo (24/12/2026): confere se o QR do ingresso sai legível no papel
-      qrs: [{ texto: 'TESTE-CONQUISTA-PARK', legenda: 'QR de teste (não é ingresso)' }],
+      // mesmo formato e tamanho do QR de um ingresso (DT2): na tela Validar ingresso a câmera lê e responde 'QR inválido'
+      qrs: [{ texto: 'DT2:teste:00000000-0000-4000-8000-000000000000:TESTE0001:AAAAAAAAAA', legenda: 'QR de teste (não é ingresso)' }],
     })
     resultadoImpressora.value = { ok: true, texto: 'Imprimiu. Confira se a via saiu inteira.' }
   } catch (e) {
