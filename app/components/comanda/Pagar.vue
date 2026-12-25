@@ -217,7 +217,10 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
           <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
         <p class="titulo mt-3 text-3xl font-bold">Conta paga</p>
-        <p v-if="troco" class="titulo mt-2 text-4xl font-bold text-acao">Troco: {{ reais(troco) }}</p>
+        <div v-if="troco" class="mt-3 rounded-xl bg-success-100 px-4 py-4" data-parte="devolva-troco">
+          <p class="text-lg font-semibold">Devolva de troco</p>
+          <p class="titulo whitespace-nowrap font-bold text-ok tabular-nums" :class="troco >= 10000 ? 'text-3xl' : 'text-5xl'">{{ reais(troco) }}</p>
+        </div>
         <p class="mt-2 text-lg">Pulseira liberada — pode recolher e usar em outro cliente.</p>
       </div>
       <button v-if="temImpressora && conta" type="button" data-acao="imprimir-comprovante" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimir(true)">

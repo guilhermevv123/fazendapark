@@ -1489,7 +1489,10 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <section v-else-if="tela === 'pago'" class="space-y-4">
       <div class="card p-8 text-center">
         <p class="titulo text-3xl font-bold text-ok">Conta paga ✓</p>
-        <p v-if="troco" class="titulo mt-2 text-4xl font-bold text-acao">Troco: {{ reais(troco) }}</p>
+        <div v-if="troco" class="mt-3 rounded-xl bg-success-100 px-4 py-4" data-parte="devolva-troco">
+          <p class="text-lg font-semibold">Devolva de troco</p>
+          <p class="titulo whitespace-nowrap font-bold text-ok tabular-nums" :class="troco >= 10000 ? 'text-3xl' : 'text-5xl'">{{ reais(troco) }}</p>
+        </div>
         <p class="mt-2 text-lg">Pulseira liberada — pode recolher e usar em outro cliente.</p>
       </div>
       <button type="button" class="btn-primario min-h-[72px] w-full text-xl" @click="voltarInicio">Início</button>

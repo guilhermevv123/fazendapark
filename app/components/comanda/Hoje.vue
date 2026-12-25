@@ -58,9 +58,9 @@ async function fecharSemValor() {
     aoPagar()
   } catch (e) { erro.value = mensagemDoErro(e) }
 }
-function aoPagar() {
+function aoPagar(r?: { trocoCents: number }) {
   bip('ok')
-  pago.value = 'Pagamento registrado. A pulseira está livre.'
+  pago.value = `${r?.trocoCents ? `Devolva de troco: ${reais(r.trocoCents)}. ` : ''}Pagamento registrado. A pulseira está livre.`
   aPagar.value = null
   contaRef.value?.carregar()
   sincronizar().catch(() => {})

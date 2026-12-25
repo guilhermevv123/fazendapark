@@ -171,7 +171,7 @@ async function fecharMeuCaixa() {
 
         <div v-if="pago" class="card p-6 text-center">
           <p class="titulo text-2xl font-bold text-ok">Conta paga ✓ — pulseira liberada</p>
-          <p v-if="pago.trocoCents" class="titulo mt-1 text-3xl font-bold text-acao">Troco: {{ reais(pago.trocoCents) }}</p>
+          <p v-if="pago.trocoCents" class="titulo mt-1 text-3xl font-bold text-acao">Devolva de troco: {{ reais(pago.trocoCents) }}</p>
         </div>
 
         <template v-if="aPagar">
