@@ -142,7 +142,7 @@ const totais = computed(() => {
  * resolvem de formas opostas.
  */
 function disponibilidade(l: any) {
-  if (!l.visivel) return { texto: 'Oculto', classe: 'selo-neutro' }
+  if (!l.visivel) return { texto: 'Pausado', classe: 'selo-neutro' }
   const agora = Date.now()
   const abre = paraData(l.abreEm)
   const expira = paraData(l.expiraEm)
@@ -315,7 +315,7 @@ function rotuloCanais(canais: string[] | undefined) {
   const site = c.includes('online'), balcao = c.includes('bilheteria')
   if (site && balcao) return ''
   if (site) return 'só no site'
-  if (balcao) return 'só na bilheteria'
+  if (balcao) return 'só na portaria (maquininha)'
   return 'fora do site e da bilheteria'
 }
 
@@ -549,8 +549,24 @@ function expandir(loteId: string) {
   else expandidos.value.push(loteId)
 }
 
+/*
+ * Pausar/ativar a venda do lote (25/12/2026, dono: "melhore isso que tá muito confuso"). Era um
+ * ícone ✓/✕ sem texto no meio das ações: um clique sem querer tirou da maquininha o ingresso do
+ * dia. Agora é um botão com nome, e PAUSAR pede um 2º clique (ativar é na hora).
+ */
+const confirmandoPausa = ref('')
 async function alternarVisivel(lote: any) {
+  if (lote.visivel && confirmandoPausa.value !== lote.id) { confirmandoPausa.value = lote.id; return }
+  confirmandoPausa.value = ''
   await chamar('PATCH', { o: 'lote', id: lote.id, campos: { visivel: !lote.visivel } })
+}
+/** onde o lote aparece quando está vendendo, em português */
+function ondeVende(l: any) {
+  const c: string[] = l.canais ?? []
+  const site = c.includes('online'), portaria = c.includes('bilheteria')
+  const onde = site && portaria ? 'no site e na maquininha' : site ? 'no site' : portaria ? 'na maquininha' : ''
+  if (!onde) return 'não vende em lugar nenhum'
+  return l.visivel ? `aparece ${onde}` : `não aparece ${onde}`
 }
 
 useHead({ title: 'Ingressos' })
@@ -757,8 +773,18 @@ useHead({ title: 'Ingressos' })
                   </p>
                 </td>
 
-                <td class="px-3 py-3">
+                <td class="px-3 py-3" data-parte="lote-venda">
                   <span :class="disponibilidade(lote).classe">{{ disponibilidade(lote).texto }}</span>
+                  <p class="mt-1 text-xs text-tinta-fraca">
+                    {{ ondeVende(lote) }}
+                  </p>
+                  <button type="button" data-parte="lote-pausar"
+                          class="mt-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ring-inset transition"
+                          :class="!lote.visivel ? 'bg-ok text-white ring-ok hover:opacity-90'
+                            : confirmandoPausa === lote.id ? 'bg-erro text-white ring-erro' : 'text-tinta ring-linha hover:bg-fundo-cinza'"
+                          @click="alternarVisivel(lote)">
+                    {{ !lote.visivel ? 'Ativar venda' : confirmandoPausa === lote.id ? 'Clique de novo para pausar' : 'Pausar venda' }}
+                  </button>
                 </td>
 
                 <td class="px-3 py-3">
@@ -771,11 +797,6 @@ useHead({ title: 'Ingressos' })
                     <button type="button" class="p-1 text-tinta-fraca hover:text-acao"
                             title="Novo tipo de ingresso" @click="abrirTipo(lote.id)">
                       <IconeMenu nome="mais" :tamanho="16" />
-                    </button>
-                    <button type="button" class="p-1 text-tinta-fraca hover:text-acao"
-                            :title="lote.visivel ? 'Ocultar da página de venda' : 'Mostrar na página de venda'"
-                            @click="alternarVisivel(lote)">
-                      <IconeMenu :nome="lote.visivel ? 'check' : 'fechar'" :tamanho="16" />
                     </button>
                     <button type="button" class="p-1 text-tinta-fraca hover:text-acao"
                             title="Editar lote" @click="abrirLote(setor.id, lote)">
