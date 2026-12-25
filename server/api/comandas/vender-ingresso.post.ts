@@ -19,6 +19,7 @@
 import { q, q1 } from '../../utils/db'
 import { cpfValido } from '../../utils/documento'
 import { montarQr } from '../../utils/ingresso'
+import { codigoDeDevolucao } from '../../utils/codigo-devolucao'
 import { autorDaRequisicao, registrarAuditoria } from '../../utils/auditoria'
 import { configDaComanda, exigirFuncao, recusa, telefoneLimpo, texto } from '../../utils/comandas'
 import { venderNoBalcao } from '../admin/evento/[id]/pdv/venda.post'
@@ -94,17 +95,25 @@ export default defineEventHandler(async (event) => {
     chave: b.chave ?? null,
   }, { acrescimoPresencialCents: (await configDaComanda(c.orgId)).acrescimoPresencialCents, documentoVistoNaHora: true })
 
-  const ingressos: any[] = (recibo.ingressos ?? []).map((t: any) => ({ ...t, qr: montarQr(t.codigo, ev!.id), entrou: false, pessoas: 1 }))
+  const ingressos: any[] = (recibo.ingressos ?? []).map((t: any) => ({ ...t, qr: montarQr(t.codigo, ev!.id), entrou: false, pessoas: 1, devolucao: codigoDeDevolucao(t.id), comboSeq: null, comboPessoas: null }))
+  // combo: N ingressos, UM código de devolução (o da pessoa 1) — ele devolve inteiro
+  for (const k of await q<{ id: string; combo_seq: number; combo_size: number }>(
+    `SELECT id, combo_seq, combo_size FROM tickets WHERE order_id = $1 AND combo_group IS NOT NULL`, [recibo.pedidoId])) {
+    const t = ingressos.find((x) => x.id === k.id)
+    if (t) { t.comboSeq = Number(k.combo_seq); t.comboPessoas = Number(k.combo_size) }
+  }
   if (b.entrarAgora === true) {
     const gate = texto(`Maquininha ${c.aparelho ?? ''}`.trim(), 40) ?? 'Maquininha'
     // toque duplo devolve a MESMA venda: o que já entrou na 1ª vez não é lido de novo
     const estado = new Map((await q<{ id: string; usado: boolean; passaporte: boolean }>(
       `SELECT t.id, t.status = 'usado' AS usado, COALESCE(s.sessions_covered, 1) > 1 AS passaporte
          FROM tickets t JOIN sectors s ON s.id = t.sector_id WHERE t.order_id = $1`, [recibo.pedidoId])).map((x) => [x.id, x]))
-    for (const t of ingressos) {
+    // 4 por vez: o banco fica longe do servidor (124 ms por consulta) e um por um dava 1,5 s por
+    // ingresso; uma venda grande estourava o tempo de espera da maquininha
+    const darEntrada = async (t: any) => {
       // passaporte de vários dias entra hoje e AINDA precisa do QR pros outros dias
       t.voltaOutroDia = !!estado.get(t.id)?.passaporte
-      if (estado.get(t.id)?.usado) { t.entrou = true; continue }
+      if (estado.get(t.id)?.usado) { t.entrou = true; return }
       try {
         const r: any = await validarNaPorta({ qr: t.qr, eventId: ev!.id, gate }, { sessao: { usuarioId: c.usuarioId, orgId: c.orgId } })
         t.entrou = r?.ok === true || r?.resultado === 'ja_usado'
@@ -114,6 +123,8 @@ export default defineEventHandler(async (event) => {
         console.error('[vender-ingresso] entrada na venda falhou', (e as any)?.message ?? e)
       }
     }
+    const fila = [...ingressos]
+    await Promise.all(Array.from({ length: 4 }, async () => { while (fila.length) await darEntrada(fila.shift()) }))
   }
 
   // com telefone: o link do ingresso no WhatsApp, a mesma fila do pagamento online. Se todos já

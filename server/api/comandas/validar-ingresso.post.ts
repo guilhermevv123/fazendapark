@@ -5,7 +5,12 @@
  * ingresso pela MESMA decisão da catraca (`validarNaPorta`): mesma trava contra entrar duas
  * vezes, mesmo livro de entradas, mesmo log. O evento sai do próprio ingresso.
  *
- * Resposta curta, pra tela grande e simples: `{ ok, titulo, detalhe }`.
+ * Resposta curta, pra tela grande e simples: `{ ok, titulo, detalhe }`. Liberado leva também `papel`
+ * (25/12/2026, dono: "quando ler o QR, imprime um papelzinho de entrada liberada; se foi combo, meia…").
+ *
+ * QR do COMBO INTEIRO: `validarNaPorta` libera a primeira parte e avisa `comboInteiro`; as outras que
+ * faltam entram aqui, na mesma leitura (na catraca é a tela que faz isso). Até 25/12/2026 a maquininha
+ * liberava só 1 pessoa do combo.
  */
 import { exigirFuncao, texto } from '../../utils/comandas'
 import { lerQr } from '../../utils/ingresso'
@@ -26,14 +31,32 @@ export default defineEventHandler(async (event) => {
   const eventId = t?.event_id ?? (qr.ok ? qr.eventId : null)
   if (!eventId) return { ok: false, titulo: 'Não encontrado', detalhe: 'Este ingresso não é do parque. Confira o código.' }
 
-  const r: any = await validarNaPorta(
-    { qr: lido, eventId, gate: texto(`Maquininha ${c.aparelho ?? ''}`.trim(), 40) ?? 'Maquininha' },
-    { sessao: { usuarioId: c.usuarioId, orgId: c.orgId } },
-  )
+  const gate = texto(`Maquininha ${c.aparelho ?? ''}`.trim(), 40) ?? 'Maquininha'
+  const passar = (parteDoCombo?: number): Promise<any> => validarNaPorta(
+    { qr: lido, eventId, gate, ...(parteDoCombo ? { parteDoCombo } : {}) },
+    { sessao: { usuarioId: c.usuarioId, orgId: c.orgId } })
+  const r: any = await passar()
   const titular = r?.ingresso?.titular ?? r?.titular ?? null
   if (r?.ok) {
-    const pessoas = Number(r.pessoas ?? 1)
-    return { ok: true, titulo: 'Liberado', detalhe: [titular, pessoas > 1 ? `${pessoas} pessoas` : null].filter(Boolean).join(' · ') || null }
+    let pessoas = Number(r.pessoas ?? 1)
+    if (r.comboInteiro) {
+      const fila: number[] = (r.combo?.partes ?? []).filter((p: any) => p.status === 'valido').map((p: any) => Number(p.seq))
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (fila.length) {
+          try { const x = await passar(fila.shift()); if (x?.ok) pessoas += Number(x.pessoas ?? 1) } catch (e) {
+            console.error('[validar-ingresso] parte do combo falhou', (e as any)?.message ?? e)
+          }
+        }
+      }))
+    }
+    return {
+      ok: true, titulo: 'Liberado',
+      detalhe: [titular, pessoas > 1 ? `${pessoas} pessoas` : null].filter(Boolean).join(' · ') || null,
+      papel: {
+        pessoas, titular, tipo: r.ingresso?.tipo ?? null, lote: r.ingresso?.lote ?? null,
+        combo: r.combo ? { inteiro: !!r.comboInteiro, seq: r.combo.seq, tamanho: r.combo.tamanho } : null,
+      },
+    }
   }
   const titulos: Record<string, string> = {
     ja_usado: 'Já usado', cancelado: 'Cancelado', invalido: 'Inválido', evento_errado: 'Outro evento', fora_da_sessao: 'Fora do horário',

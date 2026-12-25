@@ -66,6 +66,8 @@ export interface Via {
    * total — só o nome do parque, o título, as linhas de texto, o QR grande e o código.
    */
   compacto?: boolean
+  /** papel curto: texto à esquerda e, na mesma linha, em destaque à direita (o código de devolução) */
+  colunas?: { esq: string; dir: string }[]
   /** ainda menor (25/12/2026, dono: "faz esse papel menor"): logo pequena e letras apertadas */
   mini?: boolean
 }
@@ -197,6 +199,7 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
     + v.linhas.reduce((s, l) => s + linhasDe(l.nome) * 28 + 70, 0)
     + (v.extras?.length ?? 0) * 40
     + (v.qrs?.length ?? 0) * 460
+    + (v.colunas ?? []).reduce((s, k) => s + linhasDe(k.esq) * 28 + 10, 0)
     + (linhasDe(v.cliente) + linhasDe(v.titulo) + linhasDe(v.rodape)) * 34)
   const ctx = rascunho.getContext('2d')!
   ctx.fillStyle = '#fff'
@@ -262,6 +265,11 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
     centro(String(v.titulo).toUpperCase(), 24, 800)
     centro(agora(v.quando), 18, 500)
     for (const l of v.linhas) centro(l.nome, 22, 700)
+    if (v.colunas?.length) {
+      y += 6; tracejada(); y += 8
+      for (const k of v.colunas) { esqDir(k.esq, k.dir, 22, 600, 800); y += 2 }
+      y += 4; tracejada(); y += 6
+    }
     if (v.cliente) centro(String(v.cliente), 20, 500)
     for (const x of v.qrs ?? []) {
       const q = modulosDoQr(x.texto)
@@ -505,10 +513,24 @@ const naoImplementado = (msg: string) => /not implemented|não implementado|UNIM
 export async function imprimirVia(v: Via): Promise<void> {
   if (impressoraOcupada.value) return // já tem uma via saindo: dois toques no botão não imprimem duas
   impressoraOcupada.value = true
-  try { await imprimirViaAgora(v) } finally { impressoraOcupada.value = false }
+  try { await filaDaEntrada; await imprimirViaAgora(v) } finally { impressoraOcupada.value = false }
 }
 
-async function imprimirViaAgora(v: Via): Promise<void> {
+/**
+ * Papel da leitura do QR (25/12/2026): sai por trás, SEM o "Imprimindo…" tomando a tela, senão a
+ * próxima pessoa da fila esperava o papel da anterior. Um de cada vez, na ordem das leituras.
+ */
+let filaDaEntrada: Promise<void> = Promise.resolve()
+export function imprimirPorTras(v: Via): Promise<void> {
+  const vez = filaDaEntrada.then(async () => {
+    while (impressoraOcupada.value) await esperar(200)
+    await imprimirViaAgora(v, true)
+  })
+  filaDaEntrada = vez.catch(() => {})
+  return vez
+}
+
+async function imprimirViaAgora(v: Via, porTras = false): Promise<void> {
   // os erros levam `statusMessage`: o mensagemDoErro das telas mostra o motivo real, não o genérico
   const falha = (msg: string) => Object.assign(new Error(msg), { statusMessage: msg })
   let p: any = null
@@ -527,6 +549,7 @@ async function imprimirViaAgora(v: Via): Promise<void> {
       try { localStorage.setItem('impressora:erro', `${new Date().toISOString()} ${msg}`) } catch { /* sem armazenamento */ }
     }
   }
+  if (porTras) throw falha('O papel não saiu. Confira a impressora.') // nunca abre janela por cima da câmera
   impressoraOcupada.value = false // a janela do Android toma a tela: o "Imprimindo…" sai da frente
   try {
     await p.imprimir({ html: htmlDaVia(v), titulo: `${v.titulo}${v.conta ? ` - conta ${v.conta}` : ''}` })

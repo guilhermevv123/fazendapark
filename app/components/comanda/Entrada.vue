@@ -15,15 +15,20 @@
  *   (25/12/2026, dono: "a moça está vendendo e lendo o QR; faz o papel menor e sem o QR") e sai UM
  *   papel pequeno por venda. Só o ingresso que não vale agora (outro dia) sai com o QR dele.
  *   Entregar o cartão é outra etapa, fora daqui (dono, 20/12/2026).
+ * - **Devolver ingresso** (25/12/2026, dono): cada ingresso vendido aqui sai no papel com um código de
+ *   6 números; digita o código (ou toca na lista de hoje), escolhe o motivo e confirma. Devolve UM
+ *   ingresso (combo inteiro) e desfaz a entrada dele. Só caixa e gerente.
+ *
+ * Validar ingresso (QR) também imprime um papelzinho "Entrada liberada" com o tipo (25/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
-import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
+import { chamar, estado, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 import { reais } from '~/composables/formato'
-import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
+import { imprimirPorTras, imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
-type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue' | 'comprar' | 'comprador' | 'vendido'
+type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue' | 'comprar' | 'comprador' | 'vendido' | 'devolver' | 'devolverConfirma' | 'devolvido'
 const tela = ref<Tela>('escolher')
 subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const erro = ref('')
@@ -45,10 +50,11 @@ async function validar(lido?: string) {
   try {
     const r = await chamar<any>('/api/comandas/validar-ingresso', { method: 'POST', body: lido ? { qr: valor } : { codigo: valor } })
     resultado.value = { ...r, chave: Date.now() }
-    if (r.ok) liberadosAgora.value++
+    if (r.ok) liberadosAgora.value += Number(r.papel?.pessoas ?? 1)
     veredito.value = { chave: Date.now(), titulo: r.titulo, detalhe: r.detalhe ?? '', classe: r.ok ? 'bg-ok text-white' : 'bg-erro text-white' }
     bip(r.ok ? 'ok' : 'erro')
     codigo.value = ''
+    if (r.ok && r.papel) papelDaEntrada(r.papel)
   } catch (e) {
     bip('erro')
     // sem resposta: NÃO libera (auditoria 25/12/2026) — vermelho grande, ler de novo
@@ -56,6 +62,21 @@ async function validar(lido?: string) {
   } finally {
     enviando.value = false
   }
+}
+
+/** "Meia-entrada (idoso 65+ ou PCD)" → "Meia-entrada": no papel a regra não precisa sair */
+const tipoCurto = (t: string | null | undefined) => String(t ?? '').replace(/\s*\([^)]*\)/g, '').trim()
+/** papelzinho da leitura: quantas pessoas, de que tipo, se é combo. Sai por trás; a fila não espera */
+const erroDoPapel = ref('')
+function papelDaEntrada(p: { pessoas: number; titular: string | null; tipo: string | null; lote: string | null; combo: { inteiro: boolean; seq: number; tamanho: number } | null }) {
+  if (!mostrarImprimir()) return
+  const linhas = p.combo?.inteiro ? [`Combo de ${p.combo.tamanho} pessoas`]
+    : [tipoCurto(p.tipo) || 'Inteira', ...(p.combo ? [`Pessoa ${p.combo.seq} de ${p.combo.tamanho} do combo`] : [])]
+  imprimirPorTras({
+    compacto: true, mini: true,
+    titulo: p.pessoas > 1 ? `${p.pessoas} entradas liberadas` : 'Entrada liberada',
+    linhas: linhas.map((nome) => ({ qtd: 1, nome, valorCents: 0 })), totalCents: 0, cliente: p.titular,
+  }).then(() => { erroDoPapel.value = '' }, (e) => { erroDoPapel.value = `A entrada valeu, mas o papel não saiu. ${mensagemDoErro(e)}` })
 }
 
 /* ---------------------------------------------------------------- entregar cartão */
@@ -153,6 +174,7 @@ function voltarUmPasso(e: Event) {
   erro.value = ''
   if (tela.value === 'encostar') tela.value = 'dados'
   else if (tela.value === 'comprador') tela.value = 'comprar'
+  else if (tela.value === 'devolverConfirma') tela.value = 'devolver'
   else inicio()
 }
 onMounted(() => window.addEventListener('comanda:voltar', voltarUmPasso))
@@ -338,6 +360,13 @@ function linhaDoIngresso(v: any, t: any): { nome: string; valorCents: number | n
   const tipo = t.tipo && t.tipo !== t.lote ? t.tipo : (p?.nome ?? 'Inteira')
   return { nome: `${t.lote ?? 'Ingresso'} · ${tipo}`, valorCents: p ? p.precoCents : null }
 }
+/** uma linha por ingresso (combo é um só): "Inteira R$ 40,00" e o código de devolução */
+function codigosDaVenda(v: any): { esq: string; dir: string }[] {
+  return (v.ingressos ?? []).filter((t: any) => t.devolucao && (t.comboSeq ?? 1) === 1).map((t: any) => {
+    const l = (v.precos ?? []).find((x: any) => x.grupo === t.lote && (x.tipo == null || x.tipo === t.tipo))
+    return { esq: `${tipoCurto(t.tipo) || 'Inteira'} ${l?.precoCents ? reais(l.precoCents) : 'grátis'}`, dir: String(t.devolucao) }
+  })
+}
 /** a venda já deu a entrada: quem entrou, e o que ainda precisa do QR (ingresso de outro dia) */
 const pessoasQueEntraram = (v: any): number => (v?.ingressos ?? []).filter((t: any) => t.entrou).reduce((s: number, t: any) => s + (Number(t.pessoas) || 1), 0)
 const semEntrada = (v: any): any[] => (v?.ingressos ?? []).filter((t: any) => t.qr && (!t.entrou || t.voltaOutroDia))
@@ -357,11 +386,11 @@ async function imprimirIngressos() {
       compacto: true,
       mini: true,
       titulo: entraram ? `${entraram} ${entraram === 1 ? 'entrada liberada' : 'entradas liberadas'}` : 'Comprovante de compra',
-      linhas: [
-        ...(v.linhas ?? []).map((x: any) => ({ ...x, nome: `${x.qtd}× ${x.tipo ?? x.nome} · ${x.valorCents ? reais(x.valorCents) : 'grátis'}` })),
-        ...(v.totalCents ? [{ qtd: 1, nome: `TOTAL ${reais(v.totalCents)}`, valorCents: v.totalCents }] : []),
-      ],
+      linhas: [{ qtd: 1, nome: v.totalCents ? `TOTAL ${reais(v.totalCents)}` : 'Grátis', valorCents: v.totalCents }],
+      // um código de 6 números por ingresso: é com ele que se devolve (Abrir conta → Devolver ingresso)
+      colunas: codigosDaVenda(v),
       totalCents: v.totalCents,
+      rodape: 'Código para devolução',
     })
     // só o que NÃO entrou agora (ingresso de outro dia) sai com o QR, um papel por pessoa
     for (let i = 0; i < ingressos.length; i++) {
@@ -384,6 +413,67 @@ async function imprimirIngressos() {
     imprimindo.value = false
     progressoDaImpressao.value = ''
   }
+}
+
+/* ---------------------------------------------------------------- devolver ingresso */
+interface IngressoVendido { id: string; codigo: string; tipo: string; lote: string; pessoas: number; valorCents: number; em: string; forma: string; ponto: string; devolvido: boolean; caixaAberto: boolean }
+/** devolver mexe no dinheiro: só caixa e gerente (o servidor confere de novo) */
+const podeDevolver = computed(() => ['caixa', 'gerente'].includes(estado.value?.eu.nivel ?? ''))
+const codigoDevolver = ref('')
+const vendidosHoje = ref<IngressoVendido[]>([])
+const aDevolver = ref<IngressoVendido | null>(null)
+const motivo = ref('')
+const MOTIVOS = ['Vendeu errado', 'Cliente desistiu', 'Pagamento não passou']
+const devolvido = ref<{ valorCents: number; pessoas: number; aviso: string } | null>(null)
+const nomeDaForma = (f: string) => FORMAS.find((x) => x[0] === f)?.[1] ?? f
+const horaDe = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' })
+async function buscarVendidos(codigo = '') {
+  carregando.value = true
+  erro.value = ''
+  try {
+    vendidosHoje.value = (await chamar<any>('/api/comandas/ingressos-vendidos', { query: codigo ? { codigo } : {}, timeout: 15_000 })).ingressos
+  } catch (e) { erro.value = mensagemDoErro(e) } finally { carregando.value = false }
+}
+function abrirDevolucao() {
+  codigoDevolver.value = ''
+  vendidosHoje.value = []
+  aDevolver.value = null
+  devolvido.value = null
+  tela.value = 'devolver'
+  buscarVendidos()
+}
+/** 6 números digitados: busca sozinho; achou um só, já abre a confirmação */
+async function digitarCodigoDevolver(e: Event) {
+  codigoDevolver.value = escreverNoCampo(e, (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 6))
+  if (codigoDevolver.value.length !== 6) return
+  const pedido = codigoDevolver.value
+  await buscarVendidos(pedido)
+  if (tela.value !== 'devolver' || codigoDevolver.value !== pedido || erro.value) return
+  if (!vendidosHoje.value.length) { bip('erro'); erro.value = 'Código não encontrado nas vendas de hoje. Confira os 6 números.' }
+  else if (vendidosHoje.value.length === 1) escolherIngresso(vendidosHoje.value[0]!)
+}
+function verTodos() { codigoDevolver.value = ''; buscarVendidos() }
+function escolherIngresso(v: IngressoVendido) {
+  erro.value = ''
+  if (v.devolvido) { bip('erro'); erro.value = `O ingresso ${v.codigo} já foi devolvido.`; return }
+  if (!v.caixaAberto) { erro.value = 'O caixa desta venda já foi fechado. Quem devolve agora é o financeiro, no painel.'; return }
+  aDevolver.value = v
+  motivo.value = ''
+  tela.value = 'devolverConfirma'
+}
+async function devolverIngresso() {
+  const v = aDevolver.value
+  if (!v || !motivo.value || enviando.value) return
+  enviando.value = true
+  erro.value = ''
+  try {
+    devolvido.value = await chamar<any>('/api/comandas/devolver-ingresso', { method: 'POST', body: { ingressoId: v.id, motivo: motivo.value }, timeout: 25_000 })
+    bip('ok')
+    tela.value = 'devolvido'
+  } catch (e) {
+    bip('erro')
+    erro.value = mensagemDoErro(e)
+  } finally { enviando.value = false }
 }
 
 function proximoCartao() {
@@ -433,6 +523,57 @@ function proximoCartao() {
           <span class="block text-sm text-ink-600">Escolhe, recebe e já libera a entrada</span>
         </span>
       </button>
+      <button v-if="podeDevolver" type="button" data-acao="devolver-ingresso" class="btn-secundario min-h-[56px] w-full text-lg" @click="abrirDevolucao">Devolver ingresso</button>
+    </section>
+
+    <!-- DEVOLVER INGRESSO: o código do papel (ou a lista de hoje) -->
+    <section v-else-if="tela === 'devolver'" class="space-y-3" data-parte="devolver">
+      <h1 class="titulo text-2xl font-bold">Devolver ingresso</h1>
+      <label class="card block p-4"><span class="rotulo">Código do papel (6 números)</span>
+        <input :value="codigoDevolver" class="campo text-center text-3xl font-bold tracking-widest" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" data-campo="codigo-devolver" @input="digitarCodigoDevolver"></label>
+      <div class="flex items-baseline justify-between gap-3 pt-1">
+        <p class="rotulo">{{ codigoDevolver.length === 6 ? 'Encontrado' : 'Ou toque no ingresso vendido hoje' }}</p>
+        <button v-if="codigoDevolver.length === 6" type="button" class="text-sm font-semibold text-acao underline" @click="verTodos">Ver todos</button>
+      </div>
+      <p v-if="carregando" class="card p-6 text-center text-ink-600">Procurando…</p>
+      <p v-else-if="!vendidosHoje.length && !erro" class="card p-6 text-center text-ink-700">Nenhum ingresso vendido nas maquininhas hoje.</p>
+      <template v-else>
+        <button v-for="v in vendidosHoje" :key="v.id" type="button" class="card flex w-full items-center justify-between gap-3 p-4 text-left active:bg-acao-claro" :class="v.devolvido ? 'opacity-60' : ''" :data-ingresso="v.codigo" @click="escolherIngresso(v)">
+          <span class="min-w-0">
+            <span class="block break-words text-lg font-bold leading-snug text-ink-900">{{ tipoCurto(v.tipo) }}</span>
+            <span class="block text-sm text-ink-600">{{ horaDe(v.em) }} · {{ nomeDaForma(v.forma) }} · cód. {{ v.codigo }}</span>
+            <span v-if="v.devolvido" class="block text-sm font-bold text-erro">Devolvido</span>
+          </span>
+          <span class="titulo shrink-0 whitespace-nowrap text-xl font-bold">{{ v.valorCents ? reais(v.valorCents) : 'Grátis' }}</span>
+        </button>
+      </template>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" @click="inicio">Voltar</button>
+    </section>
+
+    <!-- DEVOLVER INGRESSO: motivo e confirmar -->
+    <section v-else-if="tela === 'devolverConfirma' && aDevolver" class="space-y-3" data-parte="devolver-confirma">
+      <div class="card p-4 text-center">
+        <p class="titulo text-xl font-bold">Devolver este ingresso?</p>
+        <p class="titulo mt-1 text-4xl font-bold text-erro">{{ aDevolver.valorCents ? reais(aDevolver.valorCents) : 'Grátis' }}</p>
+        <p class="mt-1 font-semibold text-ink-900">{{ tipoCurto(aDevolver.tipo) }}<span v-if="aDevolver.pessoas > 1 && !/combo/i.test(aDevolver.tipo)"> · combo de {{ aDevolver.pessoas }} pessoas</span></p>
+        <p class="text-sm text-ink-600">{{ horaDe(aDevolver.em) }} · {{ nomeDaForma(aDevolver.forma) }} · cód. {{ aDevolver.codigo }}</p>
+        <p class="mt-1 text-sm text-ink-600">A entrada {{ aDevolver.pessoas > 1 ? 'das ' + aDevolver.pessoas + ' pessoas ' : '' }}deixa de valer.</p>
+      </div>
+      <div class="card space-y-2 p-4">
+        <p class="rotulo">Motivo</p>
+        <button v-for="m in MOTIVOS" :key="m" type="button" class="min-h-[48px] w-full text-lg" :class="motivo === m ? 'btn-primario' : 'btn-secundario'" :data-motivo="m" @click="motivo = m">{{ m }}</button>
+      </div>
+      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="confirmar-devolucao" :disabled="!motivo || enviando" @click="devolverIngresso">{{ enviando ? 'Devolvendo…' : !motivo ? 'Escolha o motivo' : aDevolver.valorCents ? `Devolver ${reais(aDevolver.valorCents)}` : 'Cancelar ingresso' }}</button>
+      <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="enviando" @click="erro = ''; tela = 'devolver'">Voltar</button>
+    </section>
+
+    <!-- DEVOLVER INGRESSO: feito, com o que fazer com o dinheiro -->
+    <section v-else-if="tela === 'devolvido' && devolvido" class="space-y-4" data-parte="devolvido">
+      <div class="card p-6 text-center">
+        <p class="titulo text-2xl font-bold">Ingresso cancelado</p>
+        <p class="faixa-aviso mt-4 text-lg font-bold" data-parte="como-devolver">{{ devolvido.aviso }}</p>
+      </div>
+      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" @click="inicio">Concluir</button>
     </section>
 
     <!-- COMPRAR INGRESSO: escolher -->
@@ -567,6 +708,7 @@ function proximoCartao() {
         <p class="mt-1 text-sm opacity-90">{{ resultado.ok ? 'Pode ler o próximo' : 'Não deixe entrar. Chame o gerente se precisar.' }}</p>
       </div>
       <div v-else class="rounded-card border-2 border-dashed border-linha p-4 text-center text-ink-600">Aponte a câmera para o QR do ingresso</div>
+      <p v-if="erroDoPapel" class="faixa-aviso text-sm" data-parte="erro-do-papel">{{ erroDoPapel }}</p>
       <LeitorCamera :pausada="enviando" :veredito="veredito" @ler="validar" />
       <div class="flex gap-2">
         <input v-model="codigo" class="campo min-w-0 flex-1 text-lg" placeholder="Ou digite o código" autocapitalize="characters" @keydown.enter.prevent="validar()">
