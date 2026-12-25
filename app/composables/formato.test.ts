@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   centavosDigitados, centavosParaTexto, dataHoraSegundo, deCampoDataHora,
   diaDaSemana, diaLocal, diaLocalMais, paraCampoDataHora,
-  paraCentavos, paraData, primeiroDiaDoMes, reais,
-} from './formato'
+  paraCentavos, paraData, primeiroDiaDoMes, reais, digitosDoCelular } from './formato'
 
 /**
  * As duas travas que este arquivo segura, e por que elas existem.
@@ -584,5 +583,18 @@ describe('as cinco telas passam pelo formatador único', () => {
       expect(codigoDe(t).replace(/\s/g, '').length, `${t} sem comentário`)
         .toBeGreaterThan(leia(t).replace(/\s/g, '').length / 3)
     }
+  })
+})
+
+describe('celular preenchido sozinho com +55 (25/12/2026)', () => {
+  it.each([
+    ['+55 73 99966-9321', '73999669321'], ['5573999669321', '73999669321'], ['073999669321', '73999669321'],
+    ['+55 (0) 73 99966-9321', '73999669321'], ['(73) 99966-9321', '73999669321'], ['7332811234', '7332811234'],
+    ['(55) 99123-4567', '55991234567'], ['+55 55 99123-4567', '55991234567'], ['', ''], [null, ''],
+  ])('%s → %s', (v, d) => expect(digitosDoCelular(v)).toBe(d))
+  it('digitando um algarismo de cada vez, com o 55 na frente', () => {
+    let campo = ''
+    for (const t of '5573999669321') campo = digitosDoCelular(campo + t)
+    expect(campo).toBe('73999669321')
   })
 })

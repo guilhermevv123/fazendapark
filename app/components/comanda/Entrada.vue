@@ -25,7 +25,7 @@ import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
 import { chamar, estado, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
-import { reais } from '~/composables/formato'
+import { digitosDoCelular, reais } from '~/composables/formato'
 import { imprimirPorTras, imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue' | 'comprar' | 'comprador' | 'vendido' | 'devolver' | 'devolverConfirma' | 'devolvido'
@@ -131,7 +131,7 @@ const cpfErrado = computed(() => cpf.value.replace(/\D/g, '').length === 11 && !
 const dataErrada = computed(() => nascimento.value.length === 10 && idadePela(nascimento.value) === null)
 const idade = computed(() => idadePela(nascimento.value))
 function digitarFone(e: Event) {
-  const d = (e.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 11)
+  const d = digitosDoCelular((e.target as HTMLInputElement).value)
   telefone.value = escreverNoCampo(e, d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length > 10 ? 7 : 6)}${d.length > 6 ? '-' + d.slice(d.length > 10 ? 7 : 6) : ''}` : d)
 }
 const falta = computed(() => {

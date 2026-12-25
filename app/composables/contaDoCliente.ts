@@ -5,6 +5,8 @@
  * de entrar abre de qualquer tela, e o checkout espera a conta pra seguir. Quem decide se a pessoa
  * está dentro é o servidor (`/api/conta/eu`) — o cookie é `httpOnly` e esta tela nunca o lê.
  */
+import { digitosDoCelular } from '~/composables/formato'
+
 
 export interface ContaNaTela {
   nome: string
@@ -117,7 +119,7 @@ export function mascaraCpf(v: string) {
     .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
 }
 export function mascaraTel(v: string) {
-  const d = String(v ?? '').replace(/\D/g, '').slice(0, 11)
+  const d = digitosDoCelular(v)
   if (d.length <= 10) return d.replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{4})(\d)/, '$1-$2')
   return d.replace(/(\d{2})(\d)/, '($1) $2').replace(/(\d{5})(\d)/, '$1-$2')
 }
