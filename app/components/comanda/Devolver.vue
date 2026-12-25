@@ -162,6 +162,7 @@ async function devolverTudo() {
   }
 }
 function proximo() {
+  chaves.clear() // cliente novo: nenhuma devolução repetida a reconhecer
   dados.value = null
   escolhido.value = null
   ultima.value = null

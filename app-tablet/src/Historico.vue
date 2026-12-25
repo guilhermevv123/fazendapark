@@ -271,7 +271,7 @@ function detalhe(i: Item) {
       <!-- busca: nome, nº da conta ou pulseira -->
       <div class="relative" data-parte="busca">
         <svg viewBox="0 0 24 24" class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-500" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-        <input v-model="busca" type="search" class="campo min-h-[48px] w-full pl-11 pr-11" placeholder="Buscar nome, nº da conta ou pulseira" aria-label="Buscar no histórico">
+        <input v-model="busca" type="search" class="campo min-h-[48px] w-full pl-11 pr-11" placeholder="Buscar nome ou nº da conta" aria-label="Buscar no histórico">
         <button v-if="busca" type="button" class="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-ink-600 active:bg-ink-100" aria-label="Limpar busca" @click="busca = ''">✕</button>
       </div>
       <div v-if="resumoDaBusca" class="card p-4" data-parte="resumo-busca">

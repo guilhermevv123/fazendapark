@@ -135,8 +135,10 @@ export default defineEventHandler(async (event) => {
     // a pulseira: cadastrada, livre e não bloqueada. Pulseira nova no caixa/gerente é cadastrada na hora.
     let pu = (await cl.query(`SELECT * FROM comanda_pulseiras WHERE org_id = $1 AND uid = $2 FOR UPDATE`, [c.orgId, uid])).rows[0]
     if (!pu) {
-      pu = (await cl.query(`INSERT INTO comanda_pulseiras (org_id, uid, criado_por) VALUES ($1,$2,$3) RETURNING *`,
-        [c.orgId, uid, c.usuarioId])).rows[0]
+      // duas maquininhas com a mesma pulseira nova ao mesmo tempo: a 2ª dava erro 500 (auditoria 24/12)
+      pu = (await cl.query(`INSERT INTO comanda_pulseiras (org_id, uid, criado_por) VALUES ($1,$2,$3)
+                             ON CONFLICT (org_id, uid) DO NOTHING RETURNING *`, [c.orgId, uid, c.usuarioId])).rows[0]
+        ?? (await cl.query(`SELECT * FROM comanda_pulseiras WHERE org_id = $1 AND uid = $2 FOR UPDATE`, [c.orgId, uid])).rows[0]
       await registrar(cl, c, { acao: 'pulseira_cadastrada', descricao: `Pulseira ${uid} cadastrada na abertura de conta` })
     }
     if (pu.descartada) recusa('Esta pulseira foi descartada. Use outra.', 'descartada')

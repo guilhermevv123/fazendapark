@@ -20,7 +20,7 @@ const TITULO: Record<string, string> = {
   devolver: 'Devolução', trocar_pulseira: 'Pulseira trocada', pulseira_cadastrada: 'Pulseira cadastrada', anular_pagamento: 'Pagamento anulado',
   limite: 'Limite alterado', reabrir: 'Conta reaberta', perdoar: 'Conta perdoada', trocar_item: 'Item trocado',
   corrigir_quantidade: 'Quantidade corrigida', desconto_item: 'Desconto no item', desconto_conta: 'Desconto na conta',
-  nao_paga: 'Saiu sem pagar', encerrar_dia: 'Dia encerrado', forma_pagamento: 'Forma de pagamento trocada',
+  nao_paga: 'Saiu sem pagar', pedido_apos_fechar: 'Pedido depois de fechar', encerrar_dia: 'Dia encerrado', forma_pagamento: 'Forma de pagamento trocada',
 }
 
 export default defineEventHandler(async (event) => {
@@ -77,7 +77,7 @@ export default defineEventHandler(async (event) => {
       `SELECT h.quando, ${dia('h.quando')} AS dia, h.acao, h.descricao, h.quem_nome, co.numero, co.nome AS cliente
          FROM comanda_historico h LEFT JOIN comandas co ON co.id = h.comanda_id
         WHERE h.org_id = $1 AND h.aparelho = $2 AND ${noPeriodo('h.quando')}
-          AND h.acao <> 'pagamento'
+          AND h.acao NOT IN ('pagamento', 'pedido') -- o pedido já vem dos lançamentos (sem isto aparecia 2×, como "Registro", 24/12/2026)
         ORDER BY h.quando DESC LIMIT 3000`, par),
   ])
 

@@ -95,6 +95,9 @@ const SITUACAO_RUIM: Record<string, string> = {
 const CARTAO_SEM_DONO = 'Este cartão ainda não está registrado em nenhuma pessoa. Nada foi lançado. Registre primeiro: Abrir conta → Entregar cartão.'
 
 async function aoLer(uid: string) {
+  // Balança no peso (auditoria 24/12/2026): cartão encostado ANTES de digitar o peso ficava guardado
+  // escondido atrás do teclado e o prato ia pra esse cartão depois, sem novo toque (podia ser de outra pessoa)
+  if (soBalanca.value && pesando.value) { bip('erro'); erro.value = 'Digite o peso primeiro. Depois encoste o cartão.'; return }
   // no cardápio com itens escolhidos, encostar a pulseira já vale como "Continuar"
   const comPedido = tela.value === 'ler' || (tela.value === 'cardapio' && carrinho.value.length > 0)
   /*
@@ -515,6 +518,17 @@ watch(() => [tela.value, umSoProduto.value, !!pesando.value, perguntaBebida.valu
   ([t, um, pesa, pergunta, bebida, pratos]) => {
     if (t === 'cardapio' && um && !pesa && !pergunta && !bebida && !pratos) abrirPeso(itensPorPeso.value[0]!)
   }, { immediate: true, flush: 'post' })
+/**
+ * "‹ Voltar" do peso (auditoria 24/12/2026): com um produto só, o peso É a Balança — fechar só o
+ * reabria na hora e o atendente ficava preso. Aí ele faz o mesmo que o Voltar do topo (vai ao Menu).
+ */
+function voltarDoPeso() {
+  if (umSoProduto.value && !pratosDaBalanca.value.length && noAppDoTablet.value) {
+    window.dispatchEvent(new Event('voltarAndroid'))
+    return
+  }
+  fecharPeso()
+}
 function fecharPeso() {
   pesando.value = null
   if (soBalanca.value && pratosDaBalanca.value.length && !comBebida.value) perguntaBebida.value = true
@@ -619,6 +633,7 @@ function voltarUmPasso(e: Event) {
   if (direto.value && t === 'cardapio' && !lida.value) return
   e.preventDefault()
   if (t === 'ler' && carrinho.value.length) voltarDaLeitura()
+  else if (t === 'confirmar' && soBalanca.value && pratosDaBalanca.value.length) voltarDaLeitura() // não perde os pratos pesados (auditoria 24/12)
   else if (t === 'ler' || t === 'confirmar') tela.value = carrinho.value.length ? 'cardapio' : (lida.value ? 'menu' : 'inicio')
   else if (t === 'conta' || t === 'fechar') tela.value = 'menu'
   else if (t === 'semCartao') tela.value = 'ler'
@@ -1497,7 +1512,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
     <div v-if="pesando" class="fixed inset-0 z-50 flex justify-center bg-black/50 sm:items-center sm:p-4" data-parte="peso" @click.self="fecharPeso">
       <div class="flex h-full w-full flex-col bg-ink-50 sm:h-auto sm:max-w-sm sm:overflow-hidden sm:rounded-card">
         <header class="flex items-center gap-2 border-b border-linha bg-white px-3 py-2">
-          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="fecharPeso">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
+          <button type="button" class="btn-secundario min-h-[44px] shrink-0 px-3" data-acao="peso-voltar" @click="voltarDoPeso">‹ {{ soBalanca ? 'Voltar' : 'Cancelar' }}</button>
           <FotoDoItem :item="pesando" :categoria="catDoItem(pesando.categoriaId ?? '')" :tamanho="30" class="h-12 w-12 shrink-0 rounded-card bg-ink-50" />
           <div class="min-w-0 flex-1">
             <p class="line-clamp-2 break-words font-bold leading-tight">{{ pesando.nome }}</p>

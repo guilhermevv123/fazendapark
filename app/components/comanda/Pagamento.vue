@@ -302,6 +302,8 @@ function voltar() {
 function voltarDoTopo(e: Event) {
   e.preventDefault()
   e.stopImmediatePropagation()
+  // registrando o pagamento: sair agora perdia a resposta e um 2º recebimento entrava em dobro (auditoria 24/12)
+  if (enviando.value) return
   voltar()
 }
 onMounted(() => window.addEventListener('comanda:voltar', voltarDoTopo, { capture: true }))

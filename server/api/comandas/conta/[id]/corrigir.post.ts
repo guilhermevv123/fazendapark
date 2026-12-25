@@ -157,6 +157,8 @@ export default defineEventHandler(async (event) => {
         const linha = await item(b.itemId)
         const novo = (await cl.query(`SELECT * FROM comanda_itens WHERE org_id = $1 AND id = $2`, [c.orgId, String(b.novoItemId ?? '')])).rows[0]
         if (!novo) recusa('Escolha o item certo do cardápio.', 'novo_item')
+        // produto no peso não entra por troca (cobrava o quilo inteiro, sem peso) — auditoria 24/12/2026
+        if (novo.por_peso) recusa('Produto vendido ao quilo não entra por troca. Desfaça o item e pese na Balança.', 'por_peso')
         const qtd = Number.isInteger(Number(b.quantidade)) && Number(b.quantidade) > 0 ? Number(b.quantidade) : linha.quantidade
         const g = await autorizarItem(linha)
         await cancelar(linha, `trocado por ${novo.nome}. ${motivo}`)
@@ -291,6 +293,9 @@ export default defineEventHandler(async (event) => {
         const g = await exigirGerente(c, b.pin)
         const novo = Math.trunc(Number(b.limiteCents))
         if (!Number.isInteger(novo) || novo < 0) recusa('Limite inválido.', 'limite')
+        // mesma regra do Ajustar limite: nunca abaixo do que já foi gasto (auditoria 24/12/2026)
+        const gasto = Number((await cl.query(`SELECT ${SQL_TOTAL} AS t FROM comandas c WHERE c.id = $1`, [id])).rows[0]?.t ?? 0)
+        if (novo > 0 && novo < gasto) recusa(`O limite não pode ficar abaixo do que já foi gasto (${reaisTexto(gasto)}).`, 'abaixo_do_gasto')
         await cl.query(`UPDATE comandas SET limite_cents = $2 WHERE id = $1`, [id, novo])
         await registrar(cl, c, { comandaId: id, acao: 'limite',
           descricao: `Limite ${reaisTexto(conta.limite_cents)} → ${novo ? reaisTexto(novo) : 'sem limite'}${nomeG(g)}` })
