@@ -63,7 +63,7 @@ export default defineEventHandler(async (event) => {
 
   // todas as contas abertas no dia, com o que falta, quando fechou e a última pulseira
   const contasDoDia = (await q<any>(
-    `SELECT c.id, c.numero, c.nome, c.responsavel_nome, c.responsavel_telefone, c.situacao, c.fechada_em, c.aberta_em,
+    `SELECT c.id, c.numero, c.nome, c.responsavel_nome, c.responsavel_telefone, c.responsavel_documento, c.situacao, c.fechada_em, c.aberta_em,
             ${SQL_TOTAL} AS total, ${SQL_PAGO} AS pago,
             (SELECT MAX(l.feito_em) FROM comanda_lancamentos l WHERE l.comanda_id = c.id) AS ultimo_pedido_em,
             (SELECT p.uid FROM comanda_vinculos v JOIN comanda_pulseiras p ON p.id = v.pulseira_id
@@ -74,7 +74,7 @@ export default defineEventHandler(async (event) => {
       WHERE c.org_id = $1 AND c.aberta_em BETWEEN $2 AND $3 AND c.situacao <> 'juntada'
       ORDER BY c.numero`, [...par, fechamentoEm.toISOString()]))
     .map((r) => ({ id: r.id, numero: Number(r.numero), nome: r.nome, responsavelNome: r.responsavel_nome,
-      responsavelTelefone: r.responsavel_telefone, situacao: r.situacao, abertaEm: r.aberta_em, fechadaEm: r.fechada_em,
+      responsavelTelefone: r.responsavel_telefone, responsavelDocumento: r.responsavel_documento, situacao: r.situacao, abertaEm: r.aberta_em, fechadaEm: r.fechada_em,
       ultimoPedidoEm: r.ultimo_pedido_em, pulseira: r.pulseira, totalCents: Number(r.total),
       faltaCents: Math.max(Number(r.total) - Number(r.pago), 0), pagoDepoisCents: Number(r.pago_depois) }))
   const devendo = contasDoDia.filter((x) => x.faltaCents > 0 && ['aberta', 'nao_paga', 'cobrada'].includes(x.situacao))

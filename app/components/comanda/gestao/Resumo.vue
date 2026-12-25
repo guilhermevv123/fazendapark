@@ -44,6 +44,9 @@ async function liberar(ignorarTablets = false) {
   } catch (e) { erro.value = mensagemDoErro(e) }
   finally { liberando.value = false }
 }
+/* dados de quem saiu sem pagar, pra cobrar depois (24/12/2026) */
+const cpf = (v: string) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length === 11 ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}` : v }
+const zap = (tel?: string | null) => { let d = String(tel ?? '').replace(/\D/g, ''); if (d.length < 10) return null; if (!d.startsWith('55')) d = '55' + d; return `https://wa.me/${d}` }
 const abertasSemPagar = computed(() => (d.value?.naoPagas ?? []).filter((n: any) => n.situacao === 'aberta').length)
 </script>
 
@@ -145,12 +148,18 @@ const abertasSemPagar = computed(() => (d.value?.naoPagas ?? []).filter((n: any)
             <tbody class="divide-y divide-linha">
               <tr v-for="n in d.naoPagas" :key="n.id">
                 <td class="px-5 py-2.5 font-semibold">{{ n.nome }}<span class="block text-xs font-normal text-ink-600">nº {{ n.numero }}</span></td>
-                <td>{{ n.responsavelNome }}<span class="block text-xs text-ink-600">{{ n.responsavelTelefone ?? 'sem telefone' }}</span></td>
+                <td>{{ n.responsavelNome }}
+                  <span class="block text-xs text-ink-600">{{ n.responsavelTelefone ?? 'sem telefone' }}</span>
+                  <span v-if="n.responsavelDocumento" class="block text-xs text-ink-600">CPF {{ cpf(n.responsavelDocumento) }}</span>
+                </td>
                 <td class="tabular-nums">{{ n.pulseira ?? '—' }}</td>
                 <td>{{ hora(n.ultimoPedidoEm) }}</td>
                 <td><span :class="n.situacao === 'cobrada' ? 'selo-alerta' : 'selo-erro'">{{ { aberta: 'não fechou', nao_paga: 'não paga', cobrada: 'cobrada' }[n.situacao as string] }}</span></td>
                 <td class="text-right font-bold tabular-nums text-erro">{{ reais(n.faltaCents) }}</td>
-                <td class="px-5 text-right"><NuxtLink :to="`/admin/comandas/conta/${n.id}`" class="btn-secundario px-3 py-1.5 text-xs">Ver e cobrar</NuxtLink></td>
+                <td class="whitespace-nowrap px-5 text-right">
+                  <a v-if="zap(n.responsavelTelefone)" :href="zap(n.responsavelTelefone)!" target="_blank" rel="noopener" class="btn-secundario mr-2 px-3 py-1.5 text-xs">WhatsApp</a>
+                  <NuxtLink :to="`/admin/comandas/conta/${n.id}`" class="btn-secundario px-3 py-1.5 text-xs">Ver e cobrar</NuxtLink>
+                </td>
               </tr>
             </tbody>
           </table>
