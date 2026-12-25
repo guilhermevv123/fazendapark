@@ -137,10 +137,36 @@ export function diaDoCorteOnline(dias: unknown, inicioDoEvento: Date | string | 
 }
 
 /**
+ * Os dias que valem pra VENDA PELO SITE: os marcados no tipo; sem marca, os que o NOME cita (o do tipo,
+ * senão o do lote): "ENTRADA INDIVIDUAL SEXTA-FEIRA" é a sexta do evento. É a mesma leitura pelo nome
+ * que a venda presencial já faz (`ingresso-do-dia.ts`). Só decide a vitrine: não grava nada e não muda
+ * a portaria. (25/12/2026: a 17ª edição foi cadastrada sem dia marcado e a sexta seguia no site na
+ * própria sexta.) Evento longo, com várias sextas: contam as que ainda não chegaram. null = sem dia.
+ */
+export function diasParaVendaOnline(marcados: unknown, nomes: (string | null | undefined)[],
+  ev: { starts_at?: Date | string | null; ends_at?: Date | string | null; timezone?: string | null } | null | undefined,
+  agora: Date = new Date()): string[] | null {
+  const limpos = limparDiasDeUso(marcados)
+  if (limpos) return limpos
+  const doEvento = diasDoEvento(ev?.starts_at, ev?.ends_at, ev?.timezone)
+  for (const nome of nomes) {
+    const dias = sugerirDiasDeUsoPeloNome(nome, doEvento)
+    if (!dias.length) continue
+    if (new Set(dias.map(diaDaSemana)).size > 1) return dias
+    const hoje = diaDeUsoDe(agora, ev?.timezone)
+    const futuros = dias.filter((d) => d > hoje)
+    return futuros.length ? futuros : dias
+  }
+  return null
+}
+
+/**
  * O site ainda vende este tipo agora?
  *
- * (20/11/2026, dono) "todas as pessoas que forem comprar têm que conseguir": o tipo com dia marcado
- * vende ATÉ o fim do próprio dia (o dia do corte inclusive). Tipo SEM dia marcado não tem corte por
+ * (25/12/2026, dono) "no site deve aparecer tudo completo, só não pode aparecer o dia de hoje": o tipo
+ * com dia vende até a VÉSPERA e sai do site à meia-noite que começa o dia; no dia é só na hora, na
+ * portaria (volta a regra de 09/10; de 20/11 a 25/12 vendia até o fim do próprio dia). Quem não marca
+ * dia passa por `diasParaVendaOnline` antes, que lê o nome. Tipo SEM dia nenhum não tem corte por
  * dia: quem fecha é o prazo de venda do evento (encerra vendas / porta). Antes, à meia-noite do 1º
  * dia, o evento de 3 dias (20 a 22/11) com tipos sem dia saiu INTEIRO do site, sábado e domingo juntos.
  * `inicioDoEvento` fica na assinatura pelos chamadores; `diaDoCorteOnline` segue servindo à frase.
@@ -149,7 +175,7 @@ export function vendeOnlineAgora(dias: unknown, _inicioDoEvento: Date | string |
   fuso?: string | null, agora: Date = new Date()): boolean {
   const marcados = limparDiasDeUso(dias)
   if (!marcados) return true
-  return diaDeUsoDe(agora, fuso) <= marcados[0]!
+  return diaDeUsoDe(agora, fuso) < marcados[0]!
 }
 
 /** "Ingresso de sexta 09/10 agora só na portaria" — a frase do site e do checkout. */

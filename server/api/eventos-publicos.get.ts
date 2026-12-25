@@ -56,7 +56,7 @@
  */
 import { comCacheDaVitrine } from '../utils/cache-da-vitrine'
 import { q } from '../utils/db'
-import { vendeOnlineAgora } from '../utils/dias-de-uso'
+import { diasParaVendaOnline, vendeOnlineAgora } from '../utils/dias-de-uso'
 import type { ModoTaxa } from '../utils/dinheiro'
 import {
   LOTE_DA_VITRINE, menorTotalCents, restaDasVariacoes, restamPorTipo, situacoesDoSetor,
@@ -139,7 +139,7 @@ async function listarEventosPublicos() {
 
   const tipos = await q<any>(
     `SELECT s.event_id, tt.id, tt.lot_id, tt.kind, tt.quantity, tt.sold, tt.discount_bps, tt.price_cents,
-            tt.valid_dates::text[] AS dias
+            tt.name, l.name AS lote, tt.valid_dates::text[] AS dias
        FROM ticket_types tt
        JOIN lots l ON l.id = tt.lot_id AND ${LOTE_DA_VITRINE}
        JOIN sectors s ON s.id = l.sector_id
@@ -160,14 +160,15 @@ async function listarEventosPublicos() {
   // da página do evento (`vendeOnlineAgora`). Lote cujas variações saíram todas sai junto; lote sem
   // variação segue o 1º dia do evento.
   const doEvento = new Map(abertos.map((e) => [e.id, e]))
-  const vende = (dias: unknown, eventId: string) => {
+  const vende = (marcados: unknown, nomes: (string | null)[], eventId: string) => {
     const e = doEvento.get(eventId)
+    const dias = diasParaVendaOnline(marcados, nomes, e, agora)
     return vendeOnlineAgora(dias, e?.starts_at, e?.timezone, agora)
   }
   const lotesComTipo = new Set(tipos.map((t) => t.lot_id))
-  const tiposVivos = tipos.filter((t) => vende(t.dias, t.event_id))
+  const tiposVivos = tipos.filter((t) => vende(t.dias, [t.name, t.lote], t.event_id))
   const lotesComTipoVivo = new Set(tiposVivos.map((t) => t.lot_id))
-  const lotesVivos = lotes.filter((l) => lotesComTipo.has(l.id) ? lotesComTipoVivo.has(l.id) : vende(null, l.event_id))
+  const lotesVivos = lotes.filter((l) => lotesComTipo.has(l.id) ? lotesComTipoVivo.has(l.id) : vende(null, [l.name], l.event_id))
   const fechouTudo = new Set(abertos.filter((e) => lotes.some((l) => l.event_id === e.id)
     && !lotesVivos.some((l) => l.event_id === e.id)).map((e) => e.id))
 

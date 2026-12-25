@@ -36,7 +36,7 @@ import { conferirCotaDeMeia, CotaDeMeiaEsgotada } from './meia-entrada'
 import { gerarCodigo } from './ingresso'
 import { faceDoTipo, precificar, type ModoTaxa } from './dinheiro'
 import { LOTE_DA_VITRINE, portaDeVenda } from '../api/e/[slug].get'
-import { diaDeUsoDe, limparDiasDeUso, vendeOnlineAgora } from './dias-de-uso'
+import { diaDeUsoDe, diasParaVendaOnline, limparDiasDeUso, vendeOnlineAgora } from './dias-de-uso'
 
 /** O ingresso como o reagendamento precisa ver. */
 /**
@@ -251,7 +251,7 @@ async function linhasDeOpcoes(i: IngressoParaReagendar, filtro = '', extra: unkn
   // A porta do EVENTO (status, fim, prazo de venda) é a mesma função da vitrine e do checkout.
   // prazo da venda online (09/10): dia que já começou não é destino pelo site.
   // Mais caro também entra (dono, 24/10): aparece com a diferença, e só troca pagando ela.
-  return rows.filter((r) => portaDeVenda(r).aberta && vendeOnlineAgora(r.dias, r.starts_at, r.timezone))
+  return rows.filter((r) => portaDeVenda(r).aberta && vendeOnlineAgora(diasParaVendaOnline(r.dias, [r.tipo, r.lote], r), r.starts_at, r.timezone))
 }
 
 /** Os dias/ingressos pra onde este ingresso pode ir. */

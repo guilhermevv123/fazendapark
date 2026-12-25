@@ -4,8 +4,8 @@
  * "Se o primeiro ingresso é sexta-feira, quinta-feira tem que acabar ... se o próximo evento começa
  * quarta, só pode comprar até terça, quando der meia-noite ... depois é na portaria, presencial."
  * O que este arquivo prova:
- *  1. o tipo de ONTEM e o de HOJE saem da página do evento; o de AMANHÃ continua; tipo SEM dia segue
- *     o 1º dia do evento (que já começou: sai também); a página diz quais dias são "só na portaria";
+ *  1. o tipo de ONTEM e o de HOJE saem da página do evento; o de AMANHÃ continua; tipo SEM dia nenhum
+ *     segue à venda (dono, 20/11); a página diz quais dias são "só na portaria";
  *  2. o checkout recusa o tipo de hoje com a frase do dia (mesmo montando a compra na mão) e vende o
  *     de amanhã;
  *  3. a home anuncia o "a partir de" só com o que ainda vende; evento com todos os dias começados
@@ -109,12 +109,12 @@ describe('prazo da venda online por dia (09/10)', () => {
     seForaDoArPula(ctx, sonda)
     const r = await getJson(`/api/e/${SLUG}`)
     const nomes = r.setores.flatMap((s: any) => s.lotes.flatMap((l: any) => l.variacoes.map((v: any) => v.nome)))
-    expect(nomes).toEqual(['ZZ ENTRADA AMANHA'])
+    expect(nomes).toEqual(['ZZ ENTRADA AMANHA', 'ZZ ENTRADA QUALQUER DIA'])
     expect(r.setores[0].lotes.map((l: any) => l.id), 'lote sem variação viva sobrou (viraria venda sem tipo)')
-      .toEqual([LOTE])
+      .toEqual([LOTE, LOTE_LIVRE])
     expect(r.evento.soNaPortaria).toContain(rotuloDoDiaDeUso(HOJE))
     expect(r.evento.soNaPortaria).toContain(rotuloDoDiaDeUso(ONTEM))
-    expect(r.evento.aPartirDeCents).toBe(3000)
+    expect(r.evento.aPartirDeCents).toBe(500)
   })
 
   it('o checkout recusa o dia que já começou (montado na mão) e vende o de amanhã', async (ctx) => {
@@ -125,7 +125,7 @@ describe('prazo da venda online por dia (09/10)', () => {
     expect(hoje.recado).toContain(rotuloDoDiaDeUso(HOJE))
     expect(hoje.recado).toContain('portaria')
     const livre = await comprar(T_LIVRE, LOTE_LIVRE)
-    expect(livre.status, 'tipo sem dia num evento que já começou vendeu').toBe(409)
+    expect(livre.status, livre.recado).toBe(200)
     const amanha = await comprar(T_AMANHA)
     expect(amanha.status, amanha.recado).toBe(200)
   })
@@ -134,7 +134,7 @@ describe('prazo da venda online por dia (09/10)', () => {
     seForaDoArPula(ctx, sonda)
     const r = await getJson('/api/eventos-publicos')
     const meu = r.eventos.find((e: any) => e.slug === SLUG)
-    expect(meu).toMatchObject({ aPartirDeCents: 3000 })
+    expect(meu).toMatchObject({ aPartirDeCents: 500 })
     const fim = r.eventos.find((e: any) => e.slug === SLUG_FIM)
     expect(fim?.situacao).toBe('encerrado')
     const pagina = await getJson(`/api/e/${SLUG_FIM}`)

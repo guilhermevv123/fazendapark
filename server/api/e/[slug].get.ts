@@ -34,7 +34,7 @@ import { faceDoTipo, precificar, type ModoTaxa } from '../../utils/dinheiro'
 import { cotaDeMeias } from '../../utils/meia-entrada'
 import { pagamentoOnline } from '../../utils/asaas'
 import { TETO_POR_COMPRA } from '../../utils/limite-de-compra'
-import { diaDeUsoDe, diaDoCorteOnline, fraseDosDiasDeUso, vendeOnlineAgora } from '../../utils/dias-de-uso'
+import { diaDeUsoDe, diaDoCorteOnline, diasParaVendaOnline, fraseDosDiasDeUso, vendeOnlineAgora } from '../../utils/dias-de-uso'
 
 /** Abaixo disto a vitrine avisa "últimas unidades" — faixa, nunca o número. */
 export const LIMIAR_ULTIMAS = 10
@@ -713,11 +713,14 @@ async function montarVitrine(slug: string) {
   // todos os tipos, inclusive os que saíram: a venda deles conta na cota do lote.
   const fusoDoEvento = ev.timezone || 'America/Bahia'
   const diasEncerrados = new Set<string>()
+  // sem dia marcado, vale o dia que o nome diz ("COMBO SÁBADO")
+  const nomeDoLote = new Map(todasAsLinhas.map((l: any) => [l.lote_id, l.lote]))
   // Só com a porta do EVENTO aberta: evento fechado (terminou, prazo vencido) segue mostrando os
   // lotes como "fechado", com a frase da porta — é ela que explica o não.
   const tipos = todosOsTipos.filter((t: any) => {
-    if (!abertas || vendeOnlineAgora(t.dias, ev.starts_at, fusoDoEvento, agora)) return true
-    const d = diaDoCorteOnline(t.dias, ev.starts_at, fusoDoEvento)
+    const dias = diasParaVendaOnline(t.dias, [t.name, nomeDoLote.get(t.lot_id)], ev, agora)
+    if (!abertas || vendeOnlineAgora(dias, ev.starts_at, fusoDoEvento, agora)) return true
+    const d = diaDoCorteOnline(dias, ev.starts_at, fusoDoEvento)
     if (d) diasEncerrados.add(d)
     return false
   })
@@ -727,8 +730,9 @@ async function montarVitrine(slug: string) {
   const lotesComTipoVivo = new Set(tipos.map((t: any) => t.lot_id))
   const linhas = todasAsLinhas.filter((l: any) => {
     if (lotesComTipo.has(l.lote_id)) return lotesComTipoVivo.has(l.lote_id)
-    if (!abertas || vendeOnlineAgora(null, ev.starts_at, fusoDoEvento, agora)) return true
-    const d = diaDoCorteOnline(null, ev.starts_at, fusoDoEvento)
+    const dias = diasParaVendaOnline(null, [l.lote], ev, agora)
+    if (!abertas || vendeOnlineAgora(dias, ev.starts_at, fusoDoEvento, agora)) return true
+    const d = diaDoCorteOnline(dias, ev.starts_at, fusoDoEvento)
     if (d) diasEncerrados.add(d)
     return false
   })

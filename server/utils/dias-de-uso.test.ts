@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  conferirDiasDeUso, diaDeUsoDe, diasDoEvento, fraseDosDiasDeUso, limparDiasDeUso, mensagemForaDoDiaDeUso,
+  conferirDiasDeUso, diaDeUsoDe, diasDoEvento, diasParaVendaOnline, vendeOnlineAgora, fraseDosDiasDeUso, limparDiasDeUso, mensagemForaDoDiaDeUso,
   rotuloDoDiaDeUso, sugerirDiasDeUsoPeloNome, valeNoDiaDeUso,
 } from './dias-de-uso'
 
@@ -66,5 +66,36 @@ describe('o painel', () => {
     const r = conferirDiasDeUso(['2026-10-15'], EVENTO)
     expect(r.ok).toBe(false)
     if (!r.ok) expect(r.erro).toContain('quinta 15/10 não é dia deste evento')
+  })
+})
+
+describe('o dia de hoje não vende pelo site (dono, 25/12/2026)', () => {
+  // a 17ª edição: sex 25/12 09:00 a dom 27/12 17:00, cadastrada sem dia marcado
+  const EV = { starts_at: '2026-12-25T12:00:00Z', ends_at: '2026-12-27T20:00:00Z', timezone: 'America/Bahia' }
+  const LOTES = ['ENTRADA INDIVIDUAL SEXTA-FEIRA', 'ENTRADA INDIVIDUAL SÁBADO', 'ENTRADA INDIVIDUAL DOMINGO',
+    'COMBO SEXTA-FEIRA- COMBO 10 PESSOAS', 'COMBO SÁBADO- COMBO 10 PESSOAS', 'COMBO DOMINGO- COMBO 10 PESSOAS']
+  const noSite = (quando: string, ev = EV) => {
+    const agora = new Date(quando)
+    return LOTES.filter((n) => vendeOnlineAgora(diasParaVendaOnline(null, [null, n], ev, agora), ev.starts_at, ev.timezone, agora))
+  }
+  it('quinta 23:59 vende tudo; à meia-noite sai a sexta, e só ela', () => {
+    expect(noSite('2026-12-25T02:59:00Z')).toEqual(LOTES)
+    expect(noSite('2026-12-25T03:00:00Z')).toEqual(LOTES.filter((n) => !n.includes('SEXTA')))
+    expect(noSite('2026-12-26T02:59:00Z')).toEqual(LOTES.filter((n) => !n.includes('SEXTA')))
+  })
+  it('à meia-noite de sexta pra sábado fica só o domingo', () => {
+    expect(noSite('2026-12-26T03:00:00Z')).toEqual(LOTES.filter((n) => n.includes('DOMINGO')))
+  })
+  it('dia marcado no cadastro manda no nome; nome do tipo manda no do lote; sem dia nenhum segue vendendo', () => {
+    const agora = new Date('2026-12-25T15:00:00Z')
+    expect(diasParaVendaOnline(['2026-12-27'], ['SEXTA'], EV, agora)).toEqual(['2026-12-27'])
+    expect(diasParaVendaOnline(null, ['Inteira sábado', 'LOTE SEXTA'], EV, agora)).toEqual(['2026-12-26'])
+    expect(diasParaVendaOnline(null, ['Inteira', '1º lote'], EV, agora)).toBeNull()
+    expect(vendeOnlineAgora(null, EV.starts_at, EV.timezone, agora)).toBe(true)
+  })
+  it('evento de duas semanas: na 1ª sexta, o ingresso de sexta segue à venda pela sexta que vem', () => {
+    const longo = { ...EV, ends_at: '2027-01-03T20:00:00Z' }
+    expect(noSite('2026-12-25T15:00:00Z', longo)).toEqual(LOTES)
+    expect(noSite('2027-01-01T15:00:00Z', longo).some((n) => n.includes('SEXTA'))).toBe(false)
   })
 })

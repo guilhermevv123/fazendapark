@@ -60,7 +60,7 @@ import { pixPeloMercadoPago } from '../utils/mercadopago-conta'
 import { gerarPixDoPedido, type PixDoPedido } from '../utils/mercadopago'
 import { compradorDaConta, contaDaSessaoDoCliente } from '../utils/conta-do-cliente'
 import { TETO_POR_COMPRA } from '../utils/limite-de-compra'
-import { diaDoCorteOnline, recadoDaVendaOnlineEncerrada, vendeOnlineAgora } from '../utils/dias-de-uso'
+import { diaDoCorteOnline, diasParaVendaOnline, recadoDaVendaOnlineEncerrada, vendeOnlineAgora } from '../utils/dias-de-uso'
 import { OrigemDoPedido } from '../utils/origem'
 import { prepararTrocaComDiferenca, RecusaDoReagendamento } from '../utils/reagendamento'
 
@@ -372,7 +372,8 @@ export default defineEventHandler(async (event) => {
   // meia-noite que começa esse dia — a MESMA régua da vitrine (`vendeOnlineAgora`). Quem montou a
   // compra antes da virada e pagou depois leva o não aqui, antes de qualquer reserva ou cobrança.
   for (const it of dados.itens) {
-    const dias = it.ticketTypeId ? porTipo.get(it.ticketTypeId)?.dias : null
+    const tipo = it.ticketTypeId ? porTipo.get(it.ticketTypeId) : null
+    const dias = diasParaVendaOnline(tipo?.dias, [tipo?.name, porLote.get(it.lotId)?.name], ev)
     if (!vendeOnlineAgora(dias, ev.starts_at, ev.timezone)) {
       throw createError({ statusCode: 409,
         statusMessage: recadoDaVendaOnlineEncerrada(diaDoCorteOnline(dias, ev.starts_at, ev.timezone)),
