@@ -105,9 +105,47 @@ const resumo = computed(() => {
 })
 const passa = (i: Item) => filtro.value === 'tudo'
   || (filtro.value === 'conta' ? i.tipo === 'conta' || i.tipo === 'outro' : i.tipo === filtro.value)
-/** a lista separada por dia (o mais novo primeiro), só com o que passa no filtro */
+
+/*
+ * BUSCA (24/12/2026, dono: "pesquisar o nome da pessoa e já aparecer tudo dela"): pelo nome, nº da
+ * conta ou pulseira. Achou a pessoa → aparece TUDO das contas dela no período (pedidos, recebidos,
+ * abertura, devolução), com um resumo em cima.
+ */
+const busca = ref('')
+const semAcento = (s: string) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const todosOsItens = computed(() => dias.value.flatMap((d) => d.itens))
+/** os nº de conta de quem bate com a busca (null = sem busca) */
+const contasAchadas = computed<Set<number> | null>(() => {
+  const q = semAcento(busca.value.trim())
+  if (!q) return null
+  const num = q.replace(/\D/g, '')
+  const achou = new Set<number>()
+  for (const i of todosOsItens.value) {
+    if (i.conta == null) continue
+    if (semAcento(i.cliente ?? '').includes(q) || (num && (String(i.conta) === num || (num.length >= 4 && (i.detalhe ?? '').includes(num))))) achou.add(i.conta)
+  }
+  return achou
+})
+const daBusca = (i: Item) => !contasAchadas.value || (i.conta != null && contasAchadas.value.has(i.conta))
+/** o resumo de quem foi achado: nome, contas, quanto pediu e quanto pagou no período */
+const resumoDaBusca = computed(() => {
+  const c = contasAchadas.value
+  if (!c || !c.size) return null
+  const deles = todosOsItens.value.filter((i) => i.conta != null && c.has(i.conta))
+  const nomes = [...new Set(deles.map((i) => i.cliente).filter(Boolean))] as string[]
+  const pedidos = deles.filter((i) => i.tipo === 'pedido' && !i.riscado)
+  const pagos = deles.filter((i) => i.tipo === 'pagamento' && !i.riscado)
+  return {
+    nomes: nomes.slice(0, 3).join(', ') + (nomes.length > 3 ? '…' : ''),
+    contas: [...c].sort((a, b) => a - b).map((n) => `nº ${n}`).join(', '),
+    pedidos: pedidos.length,
+    pedidosCents: pedidos.reduce((s, i) => s + (i.valorCents ?? 0), 0),
+    pagoCents: pagos.reduce((s, i) => s + (i.valorCents ?? 0), 0),
+  }
+})
+/** a lista separada por dia (o mais novo primeiro), só com o que passa no filtro e na busca */
 const grupos = computed(() => dias.value
-  .map((d) => ({ dia: d.dia, itens: d.itens.filter(passa) }))
+  .map((d) => ({ dia: d.dia, itens: d.itens.filter((i) => passa(i) && daBusca(i)) }))
   .filter((g) => g.itens.length))
 const FILTROS = [{ id: 'tudo', nome: 'Tudo' }, { id: 'pedido', nome: 'Pedidos' }, { id: 'pagamento', nome: 'Recebidos' }, { id: 'conta', nome: 'Contas' }] as const
 
@@ -230,13 +268,31 @@ function detalhe(i: Item) {
         </div>
       </div>
 
+      <!-- busca: nome, nº da conta ou pulseira -->
+      <div class="relative" data-parte="busca">
+        <svg viewBox="0 0 24 24" class="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-ink-500" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <input v-model="busca" type="search" class="campo min-h-[48px] w-full pl-11 pr-11" placeholder="Buscar nome, nº da conta ou pulseira" aria-label="Buscar no histórico">
+        <button v-if="busca" type="button" class="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-ink-600 active:bg-ink-100" aria-label="Limpar busca" @click="busca = ''">✕</button>
+      </div>
+      <div v-if="resumoDaBusca" class="card p-4" data-parte="resumo-busca">
+        <p class="font-bold text-ink-900">{{ resumoDaBusca.nomes || 'Cliente' }}</p>
+        <p class="text-sm text-ink-600">Conta {{ resumoDaBusca.contas }} · {{ textoDoPeriodo }}</p>
+        <div class="mt-2 grid grid-cols-2 gap-2 text-center">
+          <div class="rounded-card bg-ink-50 py-2"><p class="text-xs text-ink-600">Pediu</p><p class="font-bold tabular-nums">{{ reais(resumoDaBusca.pedidosCents) }}</p><p class="text-xs text-ink-500">{{ resumoDaBusca.pedidos }} {{ resumoDaBusca.pedidos === 1 ? 'pedido' : 'pedidos' }}</p></div>
+          <div class="rounded-card bg-ok-claro py-2"><p class="text-xs text-ink-600">Pagou aqui</p><p class="font-bold tabular-nums text-ok">{{ reais(resumoDaBusca.pagoCents) }}</p></div>
+        </div>
+      </div>
+
       <!-- filtro -->
       <div class="grid grid-cols-4 rounded-card border border-linha bg-white p-1" data-parte="filtro">
         <button v-for="f in FILTROS" :key="f.id" type="button" class="min-h-[38px] rounded-card text-sm font-semibold transition"
                 :class="filtro === f.id ? 'bg-acao text-white' : 'text-ink-700'" @click="filtro = f.id">{{ f.nome }}</button>
       </div>
 
-      <p v-if="!grupos.length" class="card p-6 text-center text-ink-600">Nada deste tipo {{ textoDoPeriodo }}.</p>
+      <p v-if="!grupos.length" class="card p-6 text-center text-ink-600">
+        <template v-if="busca">Ninguém com "{{ busca }}" {{ textoDoPeriodo }}.<template v-if="periodo === 'hoje' || periodo === 'ontem'"> Tente em 7 ou 30 dias.</template></template>
+        <template v-else>Nada deste tipo {{ textoDoPeriodo }}.</template>
+      </p>
 
       <!-- a lista, separada por dia -->
       <div v-for="g in grupos" :key="g.dia" data-parte="lista">
