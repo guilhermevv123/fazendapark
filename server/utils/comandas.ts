@@ -530,10 +530,19 @@ export async function gravarPedido(
       const uid = p.uid ? uidLimpo(p.uid) : null
       if (p.comandaId) {
         const r = (await cl.query(
-          `SELECT id, (situacao = 'juntada' AND juntada_em IS NOT NULL) AS juntada
-             FROM comandas WHERE org_id = $1 AND id = $2`, [c.orgId, p.comandaId])).rows[0]
+          `SELECT id, (situacao = 'juntada' AND juntada_em IS NOT NULL) AS juntada,
+                  (SELECT max(v.fim_em) FROM comanda_pulseiras pu JOIN comanda_vinculos v ON v.pulseira_id = pu.id
+                    WHERE pu.org_id = $1 AND pu.uid = $3 AND pu.bloqueada AND v.fim_motivo = 'perdida') AS perdido_em
+             FROM comandas WHERE org_id = $1 AND id = $2`, [c.orgId, p.comandaId, uid])).rows[0]
         comandaId = r?.id ?? null
         juntada = !!r?.juntada
+        // cartão dado como perdido (segunda via, 25/12/2026): o aparelho ainda tinha a conta guardada na
+        // cópia dele. Com internet, recusa. Sem internet o produto já saiu: entra para o gerente conferir,
+        // a não ser que o pedido seja de ANTES da perda (aí é do próprio dono da conta).
+        if (r?.perdido_em && !dizSemInternet) {
+          return falha('bloqueada', 'Este cartão foi dado como PERDIDO e está bloqueado. Recolha o cartão e chame o caixa.')
+        }
+        if (r?.perdido_em && feitoEm > new Date(r.perdido_em)) paraConferir.push('cartão dado como perdido')
       }
       if (!comandaId && uid) {
         const r = (await cl.query(

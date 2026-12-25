@@ -59,6 +59,8 @@ const ROTAS_DA_MAQUININHA: [string, RegExp][] = [
   ['POST', /^\/api\/comandas\/pix$/],
   ['GET', /^\/api\/comandas\/pix\/[^/]+$/],
   ['POST', /^\/api\/comandas\/pix\/[^/]+\/cancelar$/],
+  // 25/12/2026: "Segunda via" do menu (SegundaVia.vue): acha a conta pelo CPF. A troca é o `corrigir`.
+  ['POST', /^\/api\/comandas\/segunda-via$/],
   // 20/12/2026: "Ajustar limite" do menu (AjustarLimite.vue). Toda maquininha liberada.
   ['POST', /^\/api\/comandas\/limite$/],
 ]

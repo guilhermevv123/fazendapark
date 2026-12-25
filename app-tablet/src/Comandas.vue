@@ -22,6 +22,7 @@ import OndasMarca from '~/components/OndasMarca.vue'
 import Historico from './Historico.vue'
 import AjustarLimite from './AjustarLimite.vue'
 import LerCartao from './LerCartao.vue'
+import SegundaVia from './SegundaVia.vue'
 import Ajustes from './Ajustes.vue'
 import { nfc } from './nfc'
 import { apkNovo, apkSeAtualiza, conferirAgora, erroApk, instalandoApk, instalarApkNovo, ligarAtualizacao, versaoDasTelas, versaoDoApk } from './atualizacao'
@@ -229,6 +230,8 @@ const OPCOES: Record<string, Opcao> = {
   limite: { id: 'limite', nome: 'Ajustar limite', resumo: 'Aumentar ou diminuir o limite do cartão', icone: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
   // Ler cartão (20/12/2026, dono): só consulta — quanto gastou, limite e o que foi lançado
   ler: { id: 'ler', nome: 'Ler cartão', resumo: 'Ver quanto o cliente já gastou', icone: 'M6 8.3a6 6 0 010 7.4M9.5 6a10 10 0 010 12M13 3.8a14 14 0 010 16.4' },
+  // Segunda via (25/12/2026, dono): perdeu o cartão → acha pelo CPF e passa a conta para um cartão novo
+  segundavia: { id: 'segundavia', nome: 'Segunda via', resumo: 'Perdeu o cartão? Passe para um novo', icone: 'M3 6h13v9H3zM3 9.5h13M8 18h13V9' },
   historico: { id: 'historico', nome: 'Histórico', resumo: 'O que esta maquininha fez', icone: 'M12 8v4l3 2M3 12a9 9 0 109-9 9 9 0 00-7 3.3M3 4v4h4' },
   // Ajustes (21/12/2026, dono): engrenagem ao lado do Histórico — local, impressora, pulseira, internet, atualizar
   ajustes: { id: 'ajustes', nome: 'Ajustes', resumo: 'Impressora, pulseira e internet', icone: 'M12.22 2h-.44a2 2 0 00-2 2v.18a2 2 0 01-1 1.73l-.43.25a2 2 0 01-2 0l-.15-.08a2 2 0 00-2.73.73l-.22.38a2 2 0 00.73 2.73l.15.1a2 2 0 011 1.72v.51a2 2 0 01-1 1.74l-.15.09a2 2 0 00-.73 2.73l.22.38a2 2 0 002.73.73l.15-.08a2 2 0 012 0l.43.25a2 2 0 011 1.73V20a2 2 0 002 2h.44a2 2 0 002-2v-.18a2 2 0 011-1.73l.43-.25a2 2 0 012 0l.15.08a2 2 0 002.73-.73l.22-.39a2 2 0 00-.73-2.73l-.15-.08a2 2 0 01-1-1.74v-.5a2 2 0 011-1.74l.15-.09a2 2 0 00.73-2.73l-.22-.38a2 2 0 00-2.73-.73l-.15.08a2 2 0 01-2 0l-.43-.25a2 2 0 01-1-1.73V4a2 2 0 00-2-2zM15 12a3 3 0 11-6 0 3 3 0 016 0z' },
@@ -239,7 +242,7 @@ const opcoes = computed<Opcao[]>(() => {
     // devolver (19/12/2026): só caixa e gerente — o atendente não tira item da conta
     // ordem do menu (21/12/2026, dono), em 2 colunas: Abrir conta | Receber, Lançar pedido | Balança,
     // Ler cartão | Devolver item, Contas de hoje | Ajustar limite, Histórico | Ajustes
-    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'devolver', 'hoje', 'limite', 'historico', 'ajustes']
+    : nivelId.value === 'caixa' || nivelId.value === 'gerente' ? ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'devolver', 'hoje', 'limite', 'segundavia', 'historico', 'ajustes']
     : ['abrir', 'pagar', 'pedido', 'balanca', 'ler', 'hoje', 'limite', 'historico', 'ajustes']
   // a Balança só aparece se houver produto vendido ao quilo cadastrado
   const temPeso = (estado.value?.itens ?? []).some((i: any) => i.porPeso)
@@ -486,6 +489,7 @@ watch(() => nfc.ultima.value, (u) => {
           <Historico v-else-if="aba === 'historico'" />
           <AjustarLimite v-else-if="aba === 'limite'" />
           <LerCartao v-else-if="aba === 'ler'" />
+          <SegundaVia v-else-if="aba === 'segundavia'" />
           <Ajustes v-else-if="aba === 'ajustes'" :quem="quem" :nivel="nivelId" :local="localAtual" @trocar-local="abrirLocais" />
         </ComandaSituacao>
         <!-- os locais de venda (abre ao tocar no cartão do Menu ou em Ajustes → Trocar local) -->

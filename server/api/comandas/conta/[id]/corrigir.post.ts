@@ -338,9 +338,14 @@ export default defineEventHandler(async (event) => {
           pu = (await cl.query(`INSERT INTO comanda_pulseiras (org_id, uid, criado_por) VALUES ($1,$2,$3) RETURNING *`, [c.orgId, uid, c.usuarioId])).rows[0]
         }
         if (pu.bloqueada || pu.descartada) recusa('A pulseira nova está bloqueada. Use outra.', 'bloqueada')
-        if ((await cl.query(`SELECT 1 FROM comanda_vinculos WHERE pulseira_id = $1 AND fim_em IS NULL`, [pu.id])).rows[0]) {
-          recusa('A pulseira nova já está em outra conta.', 'em_uso')
-        }
+        const usando = (await cl.query(
+          `SELECT v.comanda_id, v.inicio_em > now() - interval '5 minutes' AND EXISTS (
+                    SELECT 1 FROM comanda_vinculos a WHERE a.comanda_id = v.comanda_id AND a.fim_em = v.inicio_em) AS agora
+             FROM comanda_vinculos v WHERE v.pulseira_id = $1 AND v.fim_em IS NULL`, [pu.id])).rows[0]
+        // a troca já tinha sido feita e só a resposta se perdeu (toque repetido, internet fraca): está certo
+        if (usando?.comanda_id === id && usando.agora) break
+        if (usando?.comanda_id === id) recusa('Este é o cartão que a conta já usa. Encoste um cartão novo.', 'mesmo_cartao')
+        if (usando) recusa('A pulseira nova já está em outra conta.', 'em_uso')
         const velhas = (await cl.query(
           `SELECT v.pulseira_id, pu.uid FROM comanda_vinculos v JOIN comanda_pulseiras pu ON pu.id = v.pulseira_id
             WHERE v.comanda_id = $1 AND v.fim_em IS NULL`, [id])).rows
