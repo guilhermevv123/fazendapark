@@ -32,11 +32,14 @@ const POR_NOME: [string, string][] = [
   ['calabresa', 'calabresa'], ['frango', 'frango-passarinho'], ['isca', 'isca-de-peixe'], ['peixe', 'isca-de-peixe'],
   ['espet*', 'espetinho'], ['churrasco', 'espetinho'],
   ['prato kids', 'prato-kids'], ['prato infantil', 'prato-kids'], ['kids', 'prato-kids'], ['prato', 'prato-feito'], ['pf', 'prato-feito'],
-  ['refeicao', 'prato-feito'], ['acai', 'acai'], ['picole', 'picole'], ['sorvete', 'sorvete'], ['casquinha', 'sorvete'],
+  ['refeicao', 'prato-feito'],
+  // Balança (24/12/2026, fotos enviadas pelo dono): petisco antes de comida/quilo
+  ['petisco', 'petiscos'], ['comida', 'prato-feito'], ['quilo', 'prato-feito'], ['self service', 'prato-feito'],
+  ['acai', 'acai'], ['picole', 'picole'], ['sorvete', 'sorvete'], ['casquinha', 'sorvete'],
   ['toalha', 'toalha'], ['boia', 'boia'], ['protetor', 'protetor-solar'], ['oculos', 'oculos-natacao'], ['armario', 'armario'],
 ]
 /** os arquivos que existem em `public/comandas/fotos` (sem foto boa, o nome fica de fora e vale o ícone) */
-const COM_FOTO = new Set<string>(/* FOTOS-PRONTAS */['acai', 'agua-com-gas', 'agua-de-coco', 'agua-mineral', 'aipim-frito', 'armario', 'batata-frita', 'boia', 'cachaca', 'cachorro-quente', 'caipirinha', 'caipiroska', 'calabresa', 'carne-do-sol', 'cerveja-balde', 'cerveja-copo', 'cerveja-lata', 'cerveja-long-neck', 'coxinha', 'energetico', 'espetinho', 'frango-passarinho', 'hamburguer', 'isca-de-peixe', 'misto-quente', 'oculos-natacao', 'pao-de-queijo', 'pastel', 'picole', 'prato-kids', 'protetor-solar', 'refrigerante-lata', 'sorvete', 'suco', 'toalha', 'whisky'])
+const COM_FOTO = new Set<string>(/* FOTOS-PRONTAS */['acai', 'agua-com-gas', 'agua-de-coco', 'agua-mineral', 'aipim-frito', 'armario', 'batata-frita', 'boia', 'cachaca', 'cachorro-quente', 'caipirinha', 'caipiroska', 'calabresa', 'carne-do-sol', 'cerveja-balde', 'cerveja-copo', 'cerveja-lata', 'cerveja-long-neck', 'coxinha', 'energetico', 'espetinho', 'frango-passarinho', 'hamburguer', 'isca-de-peixe', 'misto-quente', 'oculos-natacao', 'pao-de-queijo', 'pastel', 'petiscos', 'picole', 'prato-feito', 'prato-kids', 'protetor-solar', 'refrigerante-lata', 'sorvete', 'suco', 'toalha', 'whisky'])
 
 const limpo = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 

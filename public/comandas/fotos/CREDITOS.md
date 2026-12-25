@@ -38,7 +38,9 @@ o dono usa o painel (Comandas → Gestão → Produtos → Enviar foto).
 | prato-kids.webp | baron valium | CC BY-SA 2.0 | https://commons.wikimedia.org/wiki/File:Okosama_Lunch_at_Fruitpark_Fujiya_Hotel.jpg |
 | protetor-solar.webp | Sanju katara1992 | CC0 | https://commons.wikimedia.org/wiki/File:Sunscreen_Help.jpg |
 | refrigerante-lata.webp | Brassluff | CC0 | https://commons.wikimedia.org/wiki/File:Can_of_Regal%27s_Cola_Flavor_in_a_Front_View.jpg |
-| sorvete.webp | Missvain | CC0 | https://commons.wikimedia.org/wiki/File:Dark_chocolate_chip_ice_cream_cone_-_August_2025_-_Sarah_Stierch.jpg |
 | suco.webp | Agency of the United States Department of Agriculture Edited Version by: Arad | Public domain | https://commons.wikimedia.org/wiki/File:Orange_juice_1_edit1.jpg |
 | toalha.webp | User:Mattes | Public domain | https://commons.wikimedia.org/wiki/File:Zusammengelegte_Handt%C3%BCcher.jpg |
 | whisky.webp | Dktue | CC0 | https://commons.wikimedia.org/wiki/File:Whiskey_(Lagavulin_16)_im_Centrale_in_T%C3%BCbingen.jpg |
+| sorvete.webp | Enviada pelo dono do parque (24/12/2026) | — | — |
+| prato-feito.webp | Enviada pelo dono do parque (24/12/2026) | — | — |
+| petiscos.webp | Enviada pelo dono do parque (24/12/2026) | — | — |

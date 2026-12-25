@@ -992,12 +992,13 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       <!-- produtos com FOTO, 2 por linha, toque grande -->
       <div v-if="itensPorPeso.length" class="grid grid-cols-2 gap-3">
         <button v-for="i in itensPorPeso" :key="i.id" type="button" data-acao="pesar"
-                class="flex flex-col overflow-hidden rounded-card border border-linha bg-white text-left shadow-sm transition-transform active:scale-[0.96] active:border-acao"
+                class="flex flex-col overflow-hidden rounded-card border border-linha bg-white text-center shadow-sm transition-transform active:scale-[0.96] active:border-acao"
                 @click="abrirPeso(i)">
-          <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="64" class="h-28 w-full bg-gradient-to-b from-ink-50 to-white" />
-          <span class="flex flex-1 flex-col gap-1 p-2.5">
+          <!-- foto grande e tudo centralizado (24/12/2026, dono: "coloca fotos, centralizada, tudo certo") -->
+          <FotoDoItem :item="i" :categoria="catDoItem(i.categoriaId)" :tamanho="64" class="h-32 w-full bg-gradient-to-b from-ink-50 to-white" />
+          <span class="flex flex-1 flex-col items-center gap-1 p-2.5">
             <span class="break-words font-bold leading-tight text-ink-900 line-clamp-2">{{ i.nome }}</span>
-            <span class="mt-auto flex items-baseline gap-1">
+            <span class="mt-auto flex items-baseline justify-center gap-1">
               <span class="titulo text-lg font-bold text-acao tabular-nums">{{ reais(i.precoCents) }}</span>
               <span class="text-xs font-semibold text-ink-600">o kg</span>
             </span>
