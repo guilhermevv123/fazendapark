@@ -3,14 +3,17 @@
  * Devolver (19/12/2026, pedido do dono) — o cliente devolve o que sobrou fechado antes de pagar
  * (comprou 10 cervejas, sobrou 1). Encosta a pulseira → aparece o que foi lançado, somado por
  * produto → toca no item, escolhe quantas voltam → confirma → o valor sai da conta.
- * Só caixa e gerente (o servidor confere). Comida no peso e cortesia não aparecem.
+ * Só caixa e gerente (o servidor confere). Cortesia não aparece. Produto a quilo (25/12/2026, dono):
+ * cada porção pesada é uma linha e volta inteira.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
-type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
+type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number
+  /** só no produto a quilo: qual porção, e a que horas foi pesada */
+  itemId?: string; pesadoEm?: string }
 type Tela = 'ler' | 'lista' | 'quantos' | 'tudo' | 'feito'
 const tela = ref<Tela>('ler')
 subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
@@ -23,11 +26,16 @@ const quantos = ref(1)
 const enviando = ref(false)
 const ultima = ref<{ nome: string; quantidade: number; valorCents: number } | null>(null)
 
+const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 'America/Bahia', hour: '2-digit', minute: '2-digit' })
 const conta = computed(() => dados.value?.conta)
 const linhas = computed<Linha[]>(() => {
   const m = new Map<string, Linha>()
   for (const i of dados.value?.itens ?? []) {
-    if (i.cancelado || i.pesoGramas != null || !(i.precoCents > 0)) continue
+    if (i.cancelado || !(i.precoCents > 0)) continue
+    if (i.pesoGramas != null) {
+      m.set(i.id, { chave: i.id, produtoId: i.produtoId ?? null, nome: i.nome, precoCents: i.precoCents, quantidade: i.quantidade, totalCents: i.subtotalCents, itemId: i.id, pesadoEm: i.feitoEm })
+      continue
+    }
     const chave = `${i.produtoId ?? i.nome}|${i.precoCents}`
     const l = m.get(chave) ?? { chave, produtoId: i.produtoId ?? null, nome: i.nome, precoCents: i.precoCents, quantidade: 0, totalCents: 0 }
     l.quantidade += i.quantidade
@@ -71,7 +79,7 @@ useLeitorDePulseira(aoLer, computed(() => tela.value !== 'quantos' && tela.value
 function escolher(l: Linha) {
   if (conta.value?.situacao !== 'aberta') return
   escolhido.value = l
-  quantos.value = 1
+  quantos.value = l.itemId ? l.quantidade : 1
   erro.value = ''
   tela.value = 'quantos'
 }
@@ -79,7 +87,7 @@ function mudar(d: number) {
   const max = escolhido.value?.quantidade ?? 1
   quantos.value = Math.min(max, Math.max(1, quantos.value + d))
 }
-const valorDaDevolucao = computed(() => (escolhido.value?.precoCents ?? 0) * quantos.value)
+const valorDaDevolucao = computed(() => escolhido.value?.itemId ? escolhido.value.totalCents : (escolhido.value?.precoCents ?? 0) * quantos.value)
 
 /*
  * CHAVE DE REPETIÇÃO (24/12/2026, auditoria "nada duplicado"): a internet cai, a resposta se
@@ -88,8 +96,8 @@ const valorDaDevolucao = computed(() => (escolhido.value?.precoCents ?? 0) * qua
  * e não devolve de novo. Depois que deu certo, a chave sai: uma devolução nova ganha outra.
  */
 const chaves = new Map<string, string>()
-function chaveDe(l: { produtoId?: string | null; nome: string; precoCents: number }, qtd: number) {
-  const a = `${conta.value?.id}|${l.produtoId ?? ''}|${l.nome}|${l.precoCents}|${qtd}`
+function chaveDe(l: { produtoId?: string | null; nome: string; precoCents: number; itemId?: string }, qtd: number) {
+  const a = `${conta.value?.id}|${l.produtoId ?? ''}|${l.nome}|${l.precoCents}|${qtd}|${l.itemId ?? ''}`
   if (!chaves.has(a)) chaves.set(a, 'dev:' + novoIdLocal())
   return { a, chave: chaves.get(a)! }
 }
@@ -103,7 +111,7 @@ async function confirmar() {
     const k = chaveDe(l, quantos.value)
     const r = await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
       method: 'POST',
-      body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: quantos.value, chave: k.chave },
+      body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: quantos.value, chave: k.chave, itemId: l.itemId },
     })
     chaves.delete(k.a)
     ultima.value = { nome: l.nome, quantidade: quantos.value, valorCents: valorDaDevolucao.value }
@@ -140,11 +148,11 @@ async function devolverTudo() {
       const k = chaveDe(l, l.quantidade)
       await chamar<any>(`/api/comandas/conta/${conta.value.id}/corrigir`, {
         method: 'POST',
-        body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: l.quantidade, chave: k.chave },
+        body: { acao: 'devolver', produtoId: l.produtoId, nome: l.nome, precoCents: l.precoCents, quantidade: l.quantidade, chave: k.chave, itemId: l.itemId },
       })
       chaves.delete(k.a)
       feitos += l.quantidade
-      valor += l.precoCents * l.quantidade
+      valor += l.itemId ? l.totalCents : l.precoCents * l.quantidade
     }
     ultima.value = { nome: 'itens', quantidade: feitos, valorCents: valor }
     await carregar(conta.value.id)
@@ -220,15 +228,16 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
           <li v-for="l in linhas" :key="l.chave">
             <button type="button" class="card block min-h-[64px] w-full px-4 py-3 text-left transition active:scale-[0.99] active:bg-acao-claro"
                     data-acao="escolher-item" @click="escolher(l)">
-              <span class="block text-lg font-semibold leading-tight text-ink-900">{{ l.quantidade }}× {{ l.nome }}</span>
+              <span class="block text-lg font-semibold leading-tight text-ink-900"><template v-if="!l.itemId">{{ l.quantidade }}× </template>{{ l.nome }}</span>
               <span class="mt-1 flex items-baseline justify-between gap-3">
-                <span class="min-w-0 text-sm text-ink-600"><span class="tabular-nums">{{ reais(l.precoCents) }}</span> cada</span>
+                <span v-if="l.itemId" class="min-w-0 text-sm text-ink-600">pesado às {{ hora(l.pesadoEm!) }}</span>
+                <span v-else class="min-w-0 text-sm text-ink-600"><span class="tabular-nums">{{ reais(l.precoCents) }}</span> cada</span>
                 <span class="titulo font-semibold tabular-nums">{{ reais(l.totalCents) }}</span>
               </span>
             </button>
           </li>
         </ul>
-        <p v-if="!linhas.length" class="card p-5 text-center text-ink-600">Nada nesta conta pode ser devolvido. Comida no peso e cortesia não entram.</p>
+        <p v-if="!linhas.length" class="card p-5 text-center text-ink-600">Nada nesta conta pode ser devolvido. Cortesia não entra.</p>
       </template>
       <button type="button" class="btn-secundario min-h-[56px] w-full" @click="proximo">Outra pulseira</button>
     </section>
@@ -236,15 +245,16 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
     <!-- QUANTOS -->
     <section v-else-if="tela === 'quantos' && escolhido" class="space-y-4">
       <div class="card p-5 text-center">
-        <p class="truncate text-sm font-semibold text-ink-600">{{ conta?.nome }} · lançou {{ escolhido.quantidade }}</p>
+        <p class="truncate text-sm font-semibold text-ink-600">{{ conta?.nome }}<template v-if="!escolhido.itemId"> · lançou {{ escolhido.quantidade }}</template></p>
         <p class="titulo mt-1 text-2xl font-bold">{{ escolhido.nome }}</p>
-        <p class="mt-4 text-ink-700">Quantos voltam?</p>
-        <div class="mt-2 flex items-center justify-center gap-5">
+        <p v-if="escolhido.itemId" class="mt-3 text-ink-700">Pesado às {{ hora(escolhido.pesadoEm!) }}. Volta a porção inteira.</p>
+        <p v-if="!escolhido.itemId" class="mt-4 text-ink-700">Quantos voltam?</p>
+        <div v-if="!escolhido.itemId" class="mt-2 flex items-center justify-center gap-5">
           <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos <= 1" aria-label="Menos um" @click="mudar(-1)">−</button>
           <span class="titulo w-20 text-center text-5xl font-bold tabular-nums" data-parte="quantidade">{{ quantos }}</span>
           <button type="button" class="btn-secundario h-16 w-16 text-3xl font-bold" :disabled="quantos >= escolhido.quantidade" aria-label="Mais um" @click="mudar(1)">+</button>
         </div>
-        <button v-if="escolhido.quantidade > 1" type="button" class="btn-secundario mt-3 min-h-[48px] px-5 font-bold" data-acao="quantos-todos"
+        <button v-if="!escolhido.itemId && escolhido.quantidade > 1" type="button" class="btn-secundario mt-3 min-h-[48px] px-5 font-bold" data-acao="quantos-todos"
                 :disabled="quantos === escolhido.quantidade" @click="quantos = escolhido.quantidade">Todos ({{ escolhido.quantidade }})</button>
         <p class="mt-4 text-lg">Sai da conta:</p>
         <p class="titulo text-2xl font-bold text-acao tabular-nums">− {{ reais(valorDaDevolucao) }}</p>
@@ -264,14 +274,14 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
         <p class="titulo mt-1 text-2xl font-bold">Devolver tudo?</p>
         <ul class="mt-3 divide-y divide-linha">
           <li v-for="l in linhas" :key="l.chave" class="flex items-baseline justify-between gap-3 py-2">
-            <span class="min-w-0 font-semibold">{{ l.quantidade }}× {{ l.nome }}</span>
+            <span class="min-w-0 font-semibold"><template v-if="!l.itemId">{{ l.quantidade }}× </template>{{ l.nome }}</span>
             <span class="shrink-0 tabular-nums">{{ reais(l.totalCents) }}</span>
           </li>
         </ul>
         <p class="mt-3 flex items-baseline justify-between border-t border-linha pt-3 text-lg">
           <span>Sai da conta</span><b class="titulo text-2xl text-acao tabular-nums">− {{ reais(totalDeTudo) }}</b>
         </p>
-        <p class="mt-1 text-xs text-ink-600">Comida no peso e cortesia não entram.</p>
+        <p class="mt-1 text-xs text-ink-600">Confira: a comida a quilo entra também. Cortesia não entra.</p>
       </div>
       <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
         <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="tela = 'lista'">Voltar</button>
@@ -287,7 +297,7 @@ onBeforeUnmount(() => window.removeEventListener('comanda:voltar', voltarUmPasso
         <div class="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-success-100 text-ok">
           <svg viewBox="0 0 24 24" class="h-10 w-10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M20 6L9 17l-5-5" /></svg>
         </div>
-        <p class="titulo mt-3 text-2xl font-bold">{{ ultima.nome === 'itens' ? `Tudo devolvido (${ultima.quantidade} itens)` : `${ultima.quantidade}× ${ultima.nome} devolvido` }}</p>
+        <p class="titulo mt-3 text-2xl font-bold">{{ ultima.nome === 'itens' ? `Tudo devolvido (${ultima.quantidade} itens)` : `${/kg\)$/.test(ultima.nome) ? '' : `${ultima.quantidade}× `}${ultima.nome} devolvido` }}</p>
         <p class="mt-1 text-lg tabular-nums">− {{ reais(ultima.valorCents) }}</p>
         <p class="mt-3 text-ink-700">Novo total da conta</p>
         <p class="titulo font-bold text-acao tabular-nums" :class="reais(conta?.faltaCents ?? 0).length > 13 ? 'text-2xl' : 'text-4xl'">{{ reais(conta?.faltaCents ?? 0) }}</p>

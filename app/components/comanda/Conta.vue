@@ -64,6 +64,11 @@ function naConta(i: any) {
     .reduce((s: number, x: any) => s + x.quantidade, 0)
 }
 function abrirDevolucao(i: any) {
+  if (i.pesoGramas != null) { // a quilo: volta a porção inteira
+    abrirCorrecao({ acao: 'devolver', titulo: `Devolver ${i.nome}`, campos: [], extra: { itemId: i.id },
+      texto: `A porção inteira volta e ${reais(i.subtotalCents)} saem da conta.` })
+    return
+  }
   const total = naConta(i)
   abrirCorrecao({ acao: 'devolver', titulo: `Devolver ${i.nome}`, campos: ['quantidade'],
     extra: { produtoId: i.produtoId ?? null, nome: i.nome, precoCents: i.precoCents },
@@ -251,7 +256,7 @@ defineExpose({ carregar })
             <div v-if="!i.cancelado && aberta" class="flex w-full flex-wrap justify-end gap-1.5 sm:w-auto">
               <button v-if="i.desfazSozinho && !pode.corrigir" type="button" class="btn-secundario text-sm" @click="desfazer(i.lancamentoId)">Desfazer</button>
               <template v-if="pode.corrigir">
-                <button v-if="i.pesoGramas == null && i.precoCents > 0" type="button" class="btn-secundario text-sm" data-acao="devolver" @click="abrirDevolucao(i)">Devolver</button>
+                <button v-if="i.precoCents > 0" type="button" class="btn-secundario text-sm" data-acao="devolver" @click="abrirDevolucao(i)">Devolver</button>
                 <button type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'cancelar_item', titulo: `Cancelar ${i.nome}`, campos: ['motivo'], extra: { itemId: i.id } })">Cancelar</button>
                 <button type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'quantidade', titulo: `Quantidade de ${i.nome}`, campos: ['quantidade', 'motivo'], extra: { itemId: i.id } }, { quantidade: i.quantidade })">Qtd.</button>
                 <button v-if="itensDoCardapio?.length" type="button" class="btn-secundario text-sm" @click="abrirCorrecao({ acao: 'trocar_item', titulo: `Trocar ${i.nome} por outro`, campos: ['novoItemId', 'quantidade', 'motivo'], extra: { itemId: i.id } }, { quantidade: i.quantidade, novoItemId: '' })">Trocar</button>

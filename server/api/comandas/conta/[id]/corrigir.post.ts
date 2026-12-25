@@ -96,8 +96,9 @@ export default defineEventHandler(async (event) => {
         /*
          * 19/12/2026 (pedido do dono): o cliente devolve o que sobrou fechado (comprou 10
          * cervejas, devolve 1). Só no caixa/gerente e com a conta aberta. A quantidade sai dos
-         * pedidos mais recentes daquele produto, pelo preço que foi cobrado em cada um. Comida
-         * no peso e cortesia (R$ 0) não entram. Nunca devolve mais do que foi lançado.
+         * pedidos mais recentes daquele produto, pelo preço que foi cobrado em cada um.
+         * Cortesia (R$ 0) não entra. Nunca devolve mais do que foi lançado.
+         * 25/12/2026 (dono): produto A QUILO também volta, a porção pesada inteira (`itemId` diz qual).
          */
         precisaCaixa()
         // repetição da MESMA devolução (resposta perdida e toque de novo, 24/12/2026): a conta está
@@ -108,12 +109,14 @@ export default defineEventHandler(async (event) => {
           `SELECT 1 FROM comanda_historico WHERE comanda_id = $1 AND acao = 'devolver' AND detalhes->>'chave' = $2 LIMIT 1`,
           [id, chave])).rows[0]) break
         if (!aberta) recusa('Esta conta já foi fechada. Devolução depois de pago é acertada no caixa, por fora.', 'conta_fechada')
-        const qtd = Math.trunc(Number(b.quantidade))
+        const porcao = b.itemId ? await item(b.itemId) : null
+        if (porcao && porcao.peso_gramas == null) recusa('Escolha o item na lista de novo.', 'item')
+        const qtd = porcao ? porcao.quantidade : Math.trunc(Number(b.quantidade))
         if (!Number.isInteger(qtd) || qtd < 1 || qtd > 999) recusa('Escolha quantas unidades voltam.', 'quantidade')
         const preco = Math.trunc(Number(b.precoCents))
         const produtoId = b.produtoId ? String(b.produtoId) : null
         const nomeProduto = String(b.nome ?? '')
-        const linhas = (await cl.query(
+        const linhas = porcao ? [porcao] : (await cl.query(
           `SELECT i.* FROM comanda_lancamento_itens i JOIN comanda_lancamentos l ON l.id = i.lancamento_id
             WHERE i.comanda_id = $1 AND NOT i.cancelado AND i.peso_gramas IS NULL AND i.preco_cents > 0 AND i.preco_cents = $2
               AND (CASE WHEN $3::uuid IS NULL THEN i.item_id IS NULL AND i.nome = $4 ELSE i.item_id = $3::uuid END)
@@ -150,7 +153,7 @@ export default defineEventHandler(async (event) => {
         }
         await registrar(cl, c, { comandaId: id, acao: 'devolver',
           descricao: `Devolução: ${qtd}× ${linhas[0].nome} (−${reaisTexto(devolvidoCents)})`,
-          detalhes: { produtoId, nome: linhas[0].nome, quantidade: qtd, precoCents: preco, devolvidoCents, chave } })
+          detalhes: { produtoId, nome: linhas[0].nome, quantidade: qtd, precoCents: porcao ? Number(porcao.preco_cents) : preco, devolvidoCents, chave, ...(porcao ? { itemId: porcao.id } : {}) } })
         break
       }
       case 'trocar_item': {
