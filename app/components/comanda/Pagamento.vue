@@ -19,6 +19,7 @@
  * relê o que falta.
  */
 import { chamar, ehFaltaDeRede, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
+import { subirAoMudar } from '~/composables/topo'
 import { reais } from '~/composables/formato'
 
 interface ContaAPagar { id: string; numero: number; nome: string; faltaCents: number }
@@ -67,6 +68,7 @@ const jeito = ref<Jeito>('junto')
 const escolhendo = ref(false)
 /** 'valor' = digitando quanto esta pessoa paga (ou marcando itens); 'forma' = escolhendo como pagou */
 const etapa = ref<'valor' | 'forma'>('forma')
+subirAoMudar(etapa) // cada passo começa do topo (24/12/2026)
 const dividindo = computed(() => jeito.value !== 'junto')
 
 const pessoas = ref(2)

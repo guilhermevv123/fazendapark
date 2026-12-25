@@ -10,6 +10,7 @@
  * As telas são as mesmas do site (`~/components/comanda/*`), com `noAppDoTablet` ligado.
  */
 import { aparelho, chamar, conferirLocalAutomatico, sincronizar, ehFaltaDeRede, esquecerLocalAutomatico, estado, estadoGuardado, faixaLarga, guardarSegredoDaMaquininha, mensagemDoErro, noAppDoTablet, online, pendentes, segredoDaMaquininha } from '~/composables/comandaOffline'
+import { irAoTopo } from '~/composables/topo'
 import ComandaSituacao from '~/components/comanda/Situacao.vue'
 import ComandaAtender from '~/components/comanda/Atender.vue'
 import ComandaPagar from '~/components/comanda/Pagar.vue'
@@ -240,7 +241,7 @@ const opcoes = computed<Opcao[]>(() => {
 })
 const aba = computed(() => opcoes.value.find((o) => o.id === route.query.aba)?.id ?? 'menu')
 // cada tela abre no topo (21/12/2026): sem isto a tela nova herdava a rolagem do Menu
-watch(aba, () => { window.scrollTo(0, 0) })
+watch(aba, irAoTopo, { flush: 'post' }) // depois de desenhar a tela nova (24/12/2026: antes subia cedo demais)
 /** o modo da tela de atender: abrir conta, só pedido (balcão) ou tudo (atendente pra cima) */
 const modoAtender = computed(() => aba.value === 'abrir' ? 'abrir' : nivelId.value === 'balcao' ? 'pedido' : 'tudo')
 const tituloDaAba = computed(() => OPCOES[aba.value]?.nome ?? '')

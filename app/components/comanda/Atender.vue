@@ -13,6 +13,7 @@
  * Depois de confirmar, o atendente tem alguns minutos pra desfazer (o prazo vem do gerente).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { subirAoMudar } from '~/composables/topo'
 import {
   chamar, conferirLocalAutomatico, contaDaPulseiraGuardada, desfazerDaFila, ehFaltaDeRede, enfileirar, falhouARede, estado, faixaLarga, marcarLocalAutomatico, mensagemDoErro, semRedeNenhuma, noAppDoTablet, novoIdLocal, online, sincronizar,
   type ContaGuardada,
@@ -46,6 +47,7 @@ const direto = computed(() => noAppDoTablet.value && !soAbre.value)
 
 type Tela = 'inicio' | 'menu' | 'cardapio' | 'ler' | 'confirmar' | 'feito' | 'cancelado' | 'conta' | 'abrir' | 'fechar' | 'pago' | 'semCartao' | 'vendido'
 const tela = ref<Tela>('inicio')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 watch(tela, (t) => {
   faixaLarga.value = t === 'cardapio'
   // o aviso "abra a conta (botão abaixo)" ficava velho em cima da tela de abrir conta (14/12/2026)

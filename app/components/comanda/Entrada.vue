@@ -15,6 +15,7 @@
  *   o cartão é outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
 import { reais } from '~/composables/formato'
@@ -22,6 +23,7 @@ import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 type Tela = 'escolher' | 'validar' | 'dados' | 'encostar' | 'entregue' | 'comprar' | 'comprador' | 'vendido'
 const tela = ref<Tela>('escolher')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const erro = ref('')
 const enviando = ref(false)
 

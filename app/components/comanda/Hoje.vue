@@ -9,6 +9,7 @@
  * (as contas que ESTE aparelho abriu hoje, abertas ou já pagas).
  */
 import { chamar, estado, mensagemDoErro, noAppDoTablet, sincronizar } from '~/composables/comandaOffline'
+import { subirAoMudar } from '~/composables/topo'
 import { bip } from '~/composables/comandaLeitor'
 import { reais } from '~/composables/formato'
 import ComandaConta from '~/components/comanda/Conta.vue'
@@ -46,6 +47,7 @@ const hora = (d: string) => new Date(d).toLocaleTimeString('pt-BR', { timeZone: 
 const contaId = ref<string | null>(null)
 const contaRef = ref<any>(null)
 const aPagar = ref<any[] | null>(null)
+subirAoMudar([contaId, aPagar]) // cada passo começa do topo (24/12/2026)
 const pago = ref('')
 function fechar(conta: any) {
   aPagar.value = [{ id: conta.id, numero: conta.numero, nome: conta.nome, faltaCents: conta.faltaCents }]

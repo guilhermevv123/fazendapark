@@ -5,6 +5,7 @@
  * Usa `GET /api/comandas/pulseira/<uid>` e `GET /api/comandas/conta/<id>` (já liberados pra maquininha).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
@@ -14,6 +15,7 @@ interface Dados {
   itens: Item[]
 }
 const tela = ref<'ler' | 'ver'>('ler')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const dados = ref<Dados | null>(null)
 const uid = ref('')
 const erro = ref('')

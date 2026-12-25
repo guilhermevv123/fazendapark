@@ -6,12 +6,14 @@
  * Só caixa e gerente (o servidor confere). Comida no peso e cortesia não aparecem.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro, noAppDoTablet, novoIdLocal } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 type Linha = { chave: string; produtoId: string | null; nome: string; precoCents: number; quantidade: number; totalCents: number }
 type Tela = 'ler' | 'lista' | 'quantos' | 'tudo' | 'feito'
 const tela = ref<Tela>('ler')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const erro = ref('')
 const aviso = ref('')
 const uid = ref('')

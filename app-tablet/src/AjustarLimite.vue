@@ -6,12 +6,14 @@
  * Servidor: `POST /api/comandas/limite` (não deixa ficar abaixo do que já foi gasto).
  */
 import CampoMoeda from '~/components/CampoMoeda.vue'
+import { subirAoMudar } from '~/composables/topo'
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { chamar, mensagemDoErro } from '~/composables/comandaOffline'
 import { reais } from '~/composables/formato'
 
 interface Conta { id: string; numero: number; nome: string; limiteCents: number; totalCents: number; faltaCents: number; situacao: string }
 const tela = ref<'ler' | 'ajustar' | 'feito'>('ler')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const conta = ref<Conta | null>(null)
 const uid = ref('')
 const novo = ref(0)

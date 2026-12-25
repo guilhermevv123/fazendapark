@@ -5,6 +5,7 @@
  * maquininha → a conta fecha e a pulseira fica livre pra outro cliente.
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
+import { subirAoMudar } from '~/composables/topo'
 import { chamar, mensagemDoErro, noAppDoTablet, sincronizar } from '~/composables/comandaOffline'
 import { dataHora, reais } from '~/composables/formato'
 import ComandaPagamento from '~/components/comanda/Pagamento.vue'
@@ -12,6 +13,7 @@ import { imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
 type Tela = 'ler' | 'resumo' | 'pagar' | 'pago'
 const tela = ref<Tela>('ler')
+subirAoMudar(tela) // cada passo começa do topo (24/12/2026)
 const erro = ref('')
 const aviso = ref('')
 const dados = ref<any>(null)
