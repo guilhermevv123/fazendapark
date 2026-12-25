@@ -14,6 +14,7 @@ import { q, q1 } from '../../../../../utils/db'
 import { faceDoTipo, precificar, type ModoTaxa } from '../../../../../utils/dinheiro'
 import { SQL_FIM_DO_DIA_DO_LOTE } from '../../../../../utils/caixa'
 import { estoqueSemLimite } from '../../../../../utils/estoque-sem-limite'
+import { porQueNaoVendeHoje } from '../../../../../utils/ingresso-do-dia'
 
 export default defineEventHandler(async (event) => catalogoDoBalcao(getRouterParam(event, 'id')!))
 
@@ -120,6 +121,9 @@ function porQueNao(l: any, agora: Date, fimDoDia: Date | null, fuso?: string | n
     return 'Não está liberado para venda na bilheteria'
   }
   if (!l.visible) return 'Lote desativado'
+  // regra do presencial (dono, 24/12/2026): só o ingresso do dia, nunca combo — balcão e maquininha
+  const foraDoDia = porQueNaoVendeHoje(l.name, agora)
+  if (foraDoDia) return foraDoDia
   // Dia que já passou vem antes de "encerrou" e de "esgotado": é o motivo que
   // explica, e o único que nenhuma configuração de lote resolve.
   if (fimDoDia && fimDoDia.getTime() <= agora.getTime()) {

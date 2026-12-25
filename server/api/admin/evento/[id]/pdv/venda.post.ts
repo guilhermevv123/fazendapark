@@ -27,6 +27,7 @@ import { aplicarCupom, CupomRecusado, resgatarCupom } from '../../../../../utils
 import { gerarCodigo } from '../../../../../utils/ingresso'
 import { emitirNaTransacao } from '../../../../../utils/emissao'
 import { SQL_FIM_DO_DIA_DO_LOTE, SQL_TRAVA_TURNO_ABERTO } from '../../../../../utils/caixa'
+import { porQueNaoVendeHoje } from '../../../../../utils/ingresso-do-dia'
 import { cpfValido } from '../../../../../utils/documento'
 import {
   conferirCotaDeMeia, CotaDeMeiaEsgotada, documentoExigido, MOTIVOS, MOTIVOS_EM_TEXTO, motivoValido,
@@ -183,6 +184,9 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
     if (l.event_id !== ev.id) {
       throw createError({ statusCode: 400, statusMessage: 'Lote não pertence a este evento' })
     }
+    // regra do presencial (dono, 24/12/2026): só o ingresso do dia, nunca combo
+    const foraDoDia = porQueNaoVendeHoje(l.name)
+    if (foraDoDia) throw createError({ statusCode: 422, statusMessage: `${l.name}: ${foraDoDia}` })
   }
 
   // Ingresso de dia que já passou não se vende. O estoque não sabe de data
