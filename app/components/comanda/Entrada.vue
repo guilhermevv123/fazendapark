@@ -10,9 +10,10 @@
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
  * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, pega CPF, nascimento,
  *   WhatsApp e nome, recebe (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel
- *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai impresso só um comprovante simples
- *   (quantos ingressos, de qual tipo, total), SEM QR; o link do ingresso vai pro WhatsApp. Entregar
- *   o cartão é outra etapa, fora daqui (dono, 20/12/2026).
+ *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai o comprovante e, depois, UM PAPEL COM
+ *   QR PARA CADA INGRESSO (24/12/2026, dono: imprimir todos os ingressos da venda presencial; a
+ *   portaria lê o papel). O link do ingresso vai pro WhatsApp também (reserva). Entregar o cartão é
+ *   outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
@@ -305,7 +306,10 @@ async function vender() {
         comprador: { nome: nome.value.trim(), documento: cpf.value, telefone: telefone.value },
       },
     })
-    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, valorCents: o.precoCents * carrinho.value[o.chave]! })) }
+    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, valorCents: o.precoCents * carrinho.value[o.chave]! })),
+      // o preço de cada opção, pra pôr o valor no papel de cada ingresso
+      precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })),
+      cliente: nome.value.trim() }
     bip('ok')
     tela.value = 'vendido'
     imprimirIngressos()
@@ -319,24 +323,52 @@ async function vender() {
 
 /** quantos ingressos saíram nesta venda */
 const qtdVendida = (v: any): number => v?.ingressos?.length || (v?.linhas ?? []).reduce((s: number, l: any) => s + (l.qtd ?? 0), 0)
+/** o papel de cada ingresso: o tipo (Inteira, Meia…) e o valor dele */
+function linhaDoIngresso(v: any, t: any): { nome: string; valorCents: number | null } {
+  const p = (v.precos ?? []).find((x: any) => x.grupo === t.lote && (x.tipo == null || x.tipo === t.tipo))
+  const tipo = t.tipo && t.tipo !== t.lote ? t.tipo : (p?.nome ?? 'Inteira')
+  return { nome: `${t.lote ?? 'Ingresso'} · ${tipo}`, valorCents: p ? p.precoCents : null }
+}
+/** "Imprimindo 2 de 5…" */
+const progressoDaImpressao = ref('')
 async function imprimirIngressos() {
   const v = venda.value
   if (!v || imprimindo.value || !mostrarImprimir()) return
   imprimindo.value = true
+  const ingressos: any[] = (v.ingressos ?? []).filter((x: any) => x?.qr)
+  const total = 1 + ingressos.length
+  const evento = catalogo.value?.evento?.nome ?? ''
   try {
+    progressoDaImpressao.value = total > 1 ? `Imprimindo 1 de ${total}…` : 'Imprimindo…'
     await imprimirVia({
-      // comprovante simples, sem QR (dono, 20/12/2026): o ingresso de verdade vai pelo WhatsApp
+      // 1º o comprovante da compra (quantos, de qual tipo, total, troco)
       titulo: 'Compra de ingresso',
-      cliente: nome.value.trim(),
+      cliente: v.cliente ?? nome.value.trim(),
       linhas: v.linhas,
       extras: v.trocoCents ? [{ rotulo: 'Troco', valorCents: v.trocoCents }] : [],
       totalCents: v.totalCents,
-      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${catalogo.value?.evento ? ` · ${catalogo.value.evento.nome}` : ''}`,
+      rodape: `${qtdVendida(v)} ${qtdVendida(v) === 1 ? 'ingresso' : 'ingressos'}${evento ? ` · ${evento}` : ''}`,
     })
+    // depois, UM PAPEL POR INGRESSO, cada um com o seu QR (vale 1 pessoa na portaria)
+    for (let i = 0; i < ingressos.length; i++) {
+      const t = ingressos[i]
+      const l = linhaDoIngresso(v, t)
+      progressoDaImpressao.value = `Imprimindo ${i + 2} de ${total}…`
+      await imprimirVia({
+        titulo: ingressos.length > 1 ? `Ingresso ${i + 1} de ${ingressos.length}` : 'Ingresso',
+        cliente: v.cliente ?? nome.value.trim(),
+        linhas: [{ qtd: 1, nome: l.nome, valorCents: l.valorCents ?? 0 }],
+        totalRotulo: 'Valor',
+        totalCents: l.valorCents ?? 0,
+        qrs: [{ texto: t.qr, legenda: t.codigo ?? '' }],
+        rodape: `Apresente este QR na entrada · vale 1 pessoa${evento ? ` · ${evento}` : ''}`,
+      })
+    }
   } catch (e) {
-    erro.value = mensagemDoErro(e)
+    erro.value = `${mensagemDoErro(e)} Toque em "Imprimir de novo".`
   } finally {
     imprimindo.value = false
+    progressoDaImpressao.value = ''
   }
 }
 
@@ -384,7 +416,7 @@ function proximoCartao() {
         </span>
         <span>
           <span class="block text-xl font-bold text-ink-900">Comprar ingresso</span>
-          <span class="block text-sm text-ink-600">Vende, imprime o comprovante e manda o ingresso no WhatsApp</span>
+          <span class="block text-sm text-ink-600">Vende, imprime o QR de cada ingresso e manda no WhatsApp</span>
         </span>
       </button>
     </section>
@@ -513,8 +545,8 @@ function proximoCartao() {
         <p v-if="venda.trocoCents" class="text-xl font-bold text-ok">Troco: {{ reais(venda.trocoCents) }}</p>
         <p class="mt-1 text-sm text-ink-600">O link do ingresso vai para o WhatsApp {{ telefone }}.</p>
       </div>
-      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="concluir-compra" @click="inicio">Concluir</button>
-      <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? 'Imprimindo…' : 'Imprimir de novo' }}</button>
+      <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="concluir-compra" :disabled="imprimindo" @click="inicio">{{ imprimindo ? 'Espere imprimir…' : 'Concluir' }}</button>
+      <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? (progressoDaImpressao || 'Imprimindo…') : 'Imprimir de novo' }}</button>
     </section>
 
     <!-- VALIDAR INGRESSO -->

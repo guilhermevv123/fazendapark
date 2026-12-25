@@ -49,6 +49,8 @@ async function testarImpressora() {
       linhas: [{ qtd: 1, nome: 'Linha de teste', valorCents: 0 }],
       totalRotulo: 'Total',
       totalCents: 0,
+      // QR de exemplo (24/12/2026): confere se o QR do ingresso sai legível no papel
+      qrs: [{ texto: 'TESTE-CONQUISTA-PARK', legenda: 'QR de teste (não é ingresso)' }],
     })
     resultadoImpressora.value = { ok: true, texto: 'Imprimiu. Confira se a via saiu inteira.' }
   } catch (e) {
