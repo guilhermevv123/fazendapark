@@ -309,7 +309,27 @@ function letraDoValor(cents: number, normal: string, dezMil: string, milhao: str
 function tamanhoDoPreco(cents: number) {
   return cents >= 10000000 ? 'text-[10px]' : cents >= 100000 ? 'text-xs' : 'text-sm'
 }
-const itensPorPeso = computed(() => (estado.value?.itens ?? []).filter((i) => i.porPeso))
+/*
+ * Balança SÓ com os produtos DO PONTO DE VENDA (24/12/2026, dono: "se for pesar outro produto, deve
+ * ser outro produto daquele ponto de venda"): a Sorveteria pesa sorvete, o Restaurante pesa comida,
+ * Sobremesas/Petiscos pesa petisco. O cadastro não liga produto a local (as categorias não separam),
+ * então a ligação é pelo nome: o local e o produto têm de cair no mesmo grupo de palavras. Local que
+ * não cai em grupo nenhum (Recepção, Bar…) continua vendo todos.
+ */
+const GRUPOS_DA_BALANCA: string[][] = [
+  ['sorvet', 'gelat', 'acai'],
+  ['petisc', 'sobremes', 'doce'],
+  ['restaurante', 'almoc', 'comida', 'quilo', 'self', 'refeic', 'prato'],
+]
+const semAcentoBalanca = (s: string) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const gruposDe = (nome: string) => { const n = semAcentoBalanca(nome); return GRUPOS_DA_BALANCA.map((g, k) => (g.some((p) => n.includes(p)) ? k : -1)).filter((k) => k >= 0) }
+const todosPorPeso = computed(() => (estado.value?.itens ?? []).filter((i) => i.porPeso))
+const itensPorPeso = computed(() => {
+  const doLocal = gruposDe(pontoAtual.value?.nome ?? '')
+  if (!doLocal.length) return todosPorPeso.value
+  const deste = todosPorPeso.value.filter((i) => gruposDe(i.nome).some((k) => doLocal.includes(k)))
+  return deste.length ? deste : todosPorPeso.value
+})
 /** os produtos separados por categoria, na ordem do cardápio (em "Tudo" cada uma ganha um título) */
 const gruposVisiveis = computed(() => categoriasDoLocal.value
   .map((c) => ({ ...c, icone: iconeDaCategoria(c), itens: itensVisiveis.value.filter((i) => i.categoriaId === c.id) }))
@@ -479,6 +499,12 @@ function tirarPrato(chave: string) {
   if (!pratosDaBalanca.value.length) perguntaBebida.value = false
 }
 /** fechar o teclado do peso: na Balança com pratos já pesados, volta à janela deles */
+/* um produto só neste ponto de venda: a Balança já abre no peso dele (sem lista pra escolher) */
+const umSoProduto = computed(() => soBalanca.value && itensPorPeso.value.length === 1)
+watch(() => [tela.value, umSoProduto.value, !!pesando.value, perguntaBebida.value, comBebida.value, pratosDaBalanca.value.length] as const,
+  ([t, um, pesa, pergunta, bebida, pratos]) => {
+    if (t === 'cardapio' && um && !pesa && !pergunta && !bebida && !pratos) abrirPeso(itensPorPeso.value[0]!)
+  }, { immediate: true, flush: 'post' })
 function fecharPeso() {
   pesando.value = null
   if (soBalanca.value && pratosDaBalanca.value.length && !comBebida.value) perguntaBebida.value = true
@@ -570,6 +596,8 @@ function voltarInicio() {
  */
 function voltarUmPasso(e: Event) {
   if (enviando.value) { e.preventDefault(); return }
+  // um produto só e nenhum prato pesado: o peso É a tela da Balança, o Voltar vai ao Menu
+  if (pesando.value && umSoProduto.value && !pratosDaBalanca.value.length) { pesando.value = null; return }
   if (pesando.value) { e.preventDefault(); fecharPeso(); return }
   if (perguntaBebida.value) { e.preventDefault(); perguntaBebida.value = false; return }
   if (comBebida.value && tela.value === 'cardapio') { e.preventDefault(); voltarDaBebida(); return }
