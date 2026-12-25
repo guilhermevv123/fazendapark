@@ -249,7 +249,14 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   }
 
   if (v.compacto) {
-    centro('CONQUISTA PARK', 22, 800)
+    // a logo volta no papel curto (dono, 25/12/2026: 'cadê a logotipo'); no tamanho original, nítida
+    const logoC = await carregarImagem(LOGO_VIA)
+    if (logoC) {
+      const w = Math.min(logoC.width, LARGURA - MARGEM * 2)
+      const h = Math.round(logoC.height * (w / logoC.width))
+      ctx.drawImage(logoC, (LARGURA - w) / 2, y, w, h)
+      y += h + 6
+    } else centro('CONQUISTA PARK', 22, 800)
     centro(String(v.titulo).toUpperCase(), 24, 800)
     centro(agora(v.quando), 18, 500)
     for (const l of v.linhas) centro(l.nome, 22, 700)
