@@ -10,7 +10,7 @@
  * - o CAIXA troca/move/junta, troca pulseira, marca menor, edita o nome;
  * - o GERENTE (ou o PIN dele digitado no tablet) faz o resto: cancelar fora do prazo,
  *   desconto, reabrir, anular pagamento, mudar limite, perdoar;
- * - TIRAR a venda inteira (teste/erro): gerente, e só no painel (nunca na maquininha).
+ * - TIRAR a venda inteira (teste/erro) ou DEVOLVER TUDO (cortesia, não cobrar): gerente, e só no painel (nunca na maquininha).
  */
 import type { PoolClient } from 'pg'
 import {
@@ -285,32 +285,44 @@ export default defineEventHandler(async (event) => {
           descricao: `Anulou o pagamento de ${reaisTexto(p.valor_cents)} (${p.forma}) — motivo: ${motivo}${nomeG(g)}` })
         break
       }
+      case 'devolver_tudo':
       case 'tirar_venda': {
         /*
          * 25/12/2026 (pedido do dono): venda de TESTE (ou lançada errada) sai da conta de uma vez:
          * itens cancelados, pagamentos anulados e a conta continua fechada, em R$ 0. Nada é apagado.
          * Só no painel: as maquininhas todas são "gerente", e ali qualquer um receberia em dinheiro
          * e tiraria a venda.
+         *
+         * `devolver_tudo` (25/12/2026, dono: "a comanda era de um amigo, ele não paga nada"): o mesmo,
+         * para a conta ABERTA com o cartão em uso: zera, fecha e libera o cartão.
          */
+        const tudo = acao === 'devolver_tudo'
         precisaMotivo()
-        if (c.maquininhaId || c.linkId) recusa('Tirar uma venda só é feito no painel, pelo gerente.', 'so_painel')
+        if (c.maquininhaId || c.linkId) recusa(tudo ? 'Devolver a conta inteira só é feito no painel, pelo gerente.' : 'Tirar uma venda só é feito no painel, pelo gerente.', 'so_painel')
         const g = await exigirGerente(c, b.pin)
-        if (!['aberta', 'paga', 'paga_depois'].includes(conta.situacao)) recusa('Esta conta não pode ser tirada.', 'situacao')
-        if ((await cl.query(`SELECT 1 FROM comanda_vinculos WHERE comanda_id = $1 AND fim_em IS NULL LIMIT 1`, [id])).rows[0]) {
+        if (tudo) {
+          if (!aberta) recusa('Esta conta já foi fechada.', 'conta_fechada')
+          // dinheiro que já entrou não volta sozinho: anula-se o pagamento antes, à vista de quem decide
+          const jaPago = Number((await cl.query(`SELECT ${SQL_PAGO} AS p FROM comandas c WHERE c.id = $1`, [id])).rows[0].p)
+          if (jaPago > 0) recusa(`Esta conta já tem ${reaisTexto(jaPago)} pago. Anule o pagamento antes de devolver tudo.`, 'tem_pagamento')
+        } else if (!['aberta', 'paga', 'paga_depois'].includes(conta.situacao)) recusa('Esta conta não pode ser tirada.', 'situacao')
+        if (!tudo && (await cl.query(`SELECT 1 FROM comanda_vinculos WHERE comanda_id = $1 AND fim_em IS NULL LIMIT 1`, [id])).rows[0]) {
           recusa('O cartão desta conta ainda está em uso. Cancele os itens um por um, ou feche a conta antes.', 'cartao_em_uso')
         }
         const itens = (await cl.query(
           `UPDATE comanda_lancamento_itens SET cancelado = true, cancelado_em = now(), cancelado_por = $2, cancelado_motivo = $3
-            WHERE comanda_id = $1 AND NOT cancelado RETURNING nome, quantidade`, [id, c.usuarioId, motivo])).rows
+            WHERE comanda_id = $1 AND NOT cancelado RETURNING nome, quantidade, preco_cents * quantidade - desconto_cents AS valor`, [id, c.usuarioId, motivo])).rows
         const pagos = (await cl.query(
           `UPDATE comanda_pagamentos SET anulado = true, anulado_em = now(), anulado_por = $2, anulado_motivo = $3
             WHERE comanda_id = $1 AND NOT anulado RETURNING forma, valor_cents`, [id, c.usuarioId, motivo])).rows
-        if (!itens.length && !pagos.length) recusa('Esta venda já foi tirada.', 'ja_tirada')
+        if (!itens.length && !pagos.length) recusa(tudo ? 'Esta conta não tem nada lançado. É só fechar.' : 'Esta venda já foi tirada.', 'ja_tirada')
         await cl.query(
           `UPDATE comandas SET situacao = 'paga', desconto_cents = 0, fechada_em = COALESCE(fechada_em, now()), fechada_por = COALESCE(fechada_por, $2) WHERE id = $1`,
           [id, c.usuarioId])
-        await registrar(cl, c, { comandaId: id, acao: 'tirar_venda',
-          descricao: `Venda tirada da conta: ${itens.map((i: any) => `${i.quantidade}× ${i.nome}`).join(', ') || 'sem itens'}`
+        if (tudo) await soltarPulseiras(cl, c, id, 'paga') // a catraca deixa sair, como numa conta paga
+        const devolvido = Math.max(itens.reduce((s: number, i: any) => s + Number(i.valor), 0) - Number(conta.desconto_cents ?? 0), 0)
+        await registrar(cl, c, { comandaId: id, acao,
+          descricao: `${tudo ? `Conta devolvida inteira, nada cobrado (−${reaisTexto(devolvido)}), cartão liberado` : 'Venda tirada da conta'}: ${itens.map((i: any) => `${i.quantidade}× ${i.nome}`).join(', ') || 'sem itens'}`
             + `${pagos.length ? ` · ${pagos.map((p: any) => `${p.forma} ${reaisTexto(Number(p.valor_cents))}`).join(' + ')} anulado` : ''} — motivo: ${motivo}${nomeG(g)}` })
         break
       }

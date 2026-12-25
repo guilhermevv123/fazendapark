@@ -35,6 +35,9 @@ const naGestao = () => !noAppDoTablet.value && typeof window !== 'undefined' && 
 const podeTirar = computed(() => naGestao() && ['aberta', 'paga', 'paga_depois'].includes(conta.value?.situacao)
   && !(dados.value?.pulseiras ?? []).some((p: any) => !p.fimEm)
   && ((dados.value?.itens ?? []).some((i: any) => !i.cancelado) || (dados.value?.pagamentos ?? []).some((p: any) => !p.anulado)))
+/** conta aberta que não será cobrada (cortesia): zera, fecha e libera o cartão — também só na gestão */
+const podeDevolverTudo = computed(() => naGestao() && aberta.value && conta.value?.pagoCents === 0
+  && (dados.value?.itens ?? []).some((i: any) => !i.cancelado))
 const SITUACAO: Record<string, [string, string]> = {
   aberta: ['Aberta', 'selo-ok'], paga: ['Paga', 'selo-neutro'], paga_depois: ['Paga depois', 'selo-neutro'],
   nao_paga: ['NÃO PAGA', 'selo-erro'], cobrada: ['Cobrada', 'selo-alerta'], perdoada: ['Perdoada', 'selo-neutro'], juntada: ['Juntada', 'selo-neutro'],
@@ -208,7 +211,8 @@ defineExpose({ carregar })
           <button v-if="aberta" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'desconto_conta', titulo: 'Desconto na conta', campos: ['descontoCents', 'motivo'] }, { descontoCents: conta.descontoCents })">Desconto</button>
           <button v-if="!aberta && conta.situacao !== 'juntada'" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'reabrir', titulo: 'Reabrir conta', campos: ['motivo'] })">Reabrir</button>
           <!-- 25/12/2026 (dono): venda de teste sai dos totais de uma vez. Só no painel (o servidor também recusa a maquininha) -->
-          <button v-if="podeTirar" type="button" data-acao="tirar-venda" class="btn-secundario text-erro" @click="abrirCorrecao({ acao: 'tirar_venda', titulo: 'Tirar esta venda da conta', campos: ['motivo'], texto: `Use para teste ou venda lançada errada. Os itens e o pagamento (${reais(conta.pagoCents)}) saem dos totais do dia; a venda continua no histórico, como cancelada. Se alguém pagou de verdade, o dinheiro não volta sozinho.` }, { motivo: 'Teste' })">Tirar esta venda (teste ou erro)</button>
+          <button v-if="podeDevolverTudo" type="button" data-acao="devolver-tudo" class="btn-secundario text-erro" @click="abrirCorrecao({ acao: 'devolver_tudo', titulo: 'Devolver tudo e não cobrar', campos: ['motivo'], texto: `Os ${reais(conta.totalCents)} saem dos totais do dia, a conta fecha em R$ 0,00 e o cartão fica livre. Continua no histórico, como cancelada.` }, { motivo: 'Cortesia' })">Devolver tudo (não cobrar)</button>
+          <button v-else-if="podeTirar" type="button" data-acao="tirar-venda" class="btn-secundario text-erro" @click="abrirCorrecao({ acao: 'tirar_venda', titulo: 'Tirar esta venda da conta', campos: ['motivo'], texto: `Use para teste ou venda lançada errada. Os itens e o pagamento (${reais(conta.pagoCents)}) saem dos totais do dia; a venda continua no histórico, como cancelada. Se alguém pagou de verdade, o dinheiro não volta sozinho.` }, { motivo: 'Teste' })">Tirar esta venda (teste ou erro)</button>
           <button v-if="['nao_paga','cobrada'].includes(conta.situacao)" type="button" class="btn-secundario" @click="abrirCorrecao({ acao: 'perdoar', titulo: 'Perdoar a dívida', campos: ['motivo'], texto: 'O parque assume o valor. Fica registrado.' })">Perdoar</button>
           <button v-if="['nao_paga','cobrada'].includes(conta.situacao)" type="button" data-acao="cobrar" class="btn-primario" @click="prepararCobranca(false)">Cobrar no WhatsApp</button>
         </template>
