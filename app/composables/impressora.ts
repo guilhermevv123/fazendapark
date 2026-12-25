@@ -251,6 +251,7 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
   if (v.compacto) {
     centro('CONQUISTA PARK', 22, 800)
     centro(String(v.titulo).toUpperCase(), 24, 800)
+    centro(agora(v.quando), 18, 500)
     for (const l of v.linhas) centro(l.nome, 22, 700)
     if (v.cliente) centro(String(v.cliente), 20, 500)
     for (const x of v.qrs ?? []) {
@@ -258,9 +259,9 @@ export async function desenharVia(v: Via): Promise<HTMLCanvasElement> {
       const px = Math.max(3, Math.min(8, Math.floor((util - 32) / q.size)))
       const lado = q.size * px
       const x0 = Math.round((LARGURA - lado) / 2)
-      y += 12
+      y += 32 // margem branca de 4 módulos: a câmera lê do papel sem errar (auditoria 25/12)
       for (let l = 0; l < q.size; l++) for (let c = 0; c < q.size; c++) if (q.preto(l, c)) ctx.fillRect(x0 + c * px, y + l * px, px, px)
-      y += lado + 10
+      y += lado + 32
       centro(x.legenda, 22, 800)
     }
     if (v.rodape) centro(v.rodape, 18, 500)

@@ -40,6 +40,7 @@ async function validar(lido?: string) {
   if (!valor || enviando.value) return
   enviando.value = true
   erro.value = ''
+  resultado.value = null // o verde da pessoa anterior sai da tela já na leitura nova
   try {
     const r = await chamar<any>('/api/comandas/validar-ingresso', { method: 'POST', body: lido ? { qr: valor } : { codigo: valor } })
     resultado.value = { ...r, chave: Date.now() }
@@ -49,7 +50,8 @@ async function validar(lido?: string) {
     codigo.value = ''
   } catch (e) {
     bip('erro')
-    erro.value = mensagemDoErro(e)
+    // sem resposta: NÃO libera (auditoria 25/12/2026) — vermelho grande, ler de novo
+    resultado.value = { ok: false, titulo: 'Não confirmou', detalhe: `${mensagemDoErro(e)} Leia o QR de novo.`, chave: Date.now() }
   } finally {
     enviando.value = false
   }
@@ -208,6 +210,8 @@ const carregando = ref(false)
 const forma = ref<'dinheiro' | 'pix' | 'debito' | 'credito' | ''>('')
 const recebido = ref('')
 const chaveDaVenda = ref('')
+/** meia na hora: só idoso e PCD (dono, 25/11/2026 e 25/12/2026) */
+const motivosDaMeia = computed(() => (catalogo.value?.motivos ?? []).filter((m: any) => m.id === 'idoso' || m.id === 'pcd'))
 const venda = ref<any>(null)
 const FORMAS = [['dinheiro', 'Dinheiro'], ['pix', 'Pix'], ['debito', 'Débito'], ['credito', 'Crédito']] as const
 const imprimindo = ref(false)
@@ -463,7 +467,7 @@ function proximoCartao() {
             </div>
             <select v-if="o.meia && carrinho[o.chave]" v-model="motivoDaMeia[o.chave]" class="campo">
               <option value="" disabled>Motivo da meia-entrada</option>
-              <option v-for="m in catalogo.motivos" :key="m.id" :value="m.id">{{ m.nome }}</option>
+              <option v-for="m in motivosDaMeia" :key="m.id" :value="m.id">{{ m.nome }}</option>
             </select>
           </div>
           </template>
