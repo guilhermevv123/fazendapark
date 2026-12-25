@@ -15,6 +15,7 @@ import ComandaAoVivo from '~/components/comanda/gestao/AoVivo.vue'
 import ComandaClientesAgora from '~/components/comanda/gestao/ClientesAgora.vue'
 import ComandaVendas from '~/components/comanda/gestao/Vendas.vue'
 import ComandaPedidos from '~/components/comanda/gestao/Pedidos.vue'
+import ComandaQuemPagou from '~/components/comanda/gestao/QuemPagou.vue'
 import ComandaResumo from '~/components/comanda/gestao/Resumo.vue'
 import ComandaContas from '~/components/comanda/gestao/Contas.vue'
 import ComandaPendencias from '~/components/comanda/gestao/Pendencias.vue'
@@ -44,7 +45,7 @@ const SECOES: Secao[] = [
   { id: 'contas', nome: 'Contas', nivel: 'caixa', resumo: 'Todas as contas dos clientes e os pedidos que chegaram depois da conta fechada.',
     partes: [{ id: 'todas', nome: 'Todas as contas', nivel: 'caixa' }, { id: 'pendencias', nome: 'Pedidos atrasados', nivel: 'gerente' }] },
   { id: 'relatorios', nome: 'Relatórios', nivel: 'gerente', resumo: 'Quanto vendeu, o quê, onde e quando, em qualquer período.',
-    partes: [{ id: 'vendas', nome: 'Vendas', nivel: 'gerente' }, { id: 'pedidos', nome: 'Todos os pedidos', nivel: 'gerente' }] },
+    partes: [{ id: 'vendas', nome: 'Vendas', nivel: 'gerente' }, { id: 'pagantes', nome: 'Quem pagou', nivel: 'gerente' }, { id: 'pedidos', nome: 'Todos os pedidos', nivel: 'gerente' }] },
   { id: 'produtos', nome: 'Produtos', nivel: 'gerente', resumo: 'O que vocês vendem. Tudo aqui aparece no Novo pedido dos tablets.' },
   { id: 'config', nome: 'Configurações', nivel: 'caixa', resumo: 'Locais de venda, pulseiras, equipe, regras e horário de fechamento.',
     partes: [{ id: 'locais', nome: 'Locais de venda', nivel: 'gerente' }, { id: 'pulseiras', nome: 'Pulseiras', nivel: 'caixa' }, { id: 'equipe', nome: 'Equipe e regras', nivel: 'gerente' }] },
@@ -127,6 +128,7 @@ const marca = (id: string) => id === 'contas' ? hoje.value?.pendencias || 0 : 0
       </template>
       <template v-else-if="secao.id === 'relatorios'">
         <ComandaVendas v-if="parte === 'vendas'" />
+        <ComandaQuemPagou v-else-if="parte === 'pagantes'" />
         <ComandaPedidos v-else />
       </template>
       <ComandaProdutos v-else-if="secao.id === 'produtos'" />
