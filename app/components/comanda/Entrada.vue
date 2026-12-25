@@ -8,11 +8,12 @@
  *   CPF com a data → encosta o cartão. A idade (menor de 18 = sem bebida) sai da data.
  *   Sem código no WhatsApp. O CPF liga a conta ao cadastro do cliente (ingressos, compras), mas
  *   isso só aparece no painel; aqui fica simples: "Cartão entregue".
- * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, pega CPF, nascimento,
- *   WhatsApp e nome, recebe (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel
+ * - **Comprar ingresso** (20/12/2026, pedido do dono): escolhe os ingressos, recebe
+ *   (dinheiro/Pix/débito/crédito) e vende pela regra do balcão do painel. SEM nome, CPF nem contato
+ *   (25/12/2026, dono: "pula isso, já vai fazer na hora de pegar o cartão")
  *   (`/api/comandas/vender-ingresso`, dinheiro na bilheteria). Sai o comprovante e, depois, UM PAPEL COM
  *   QR PARA CADA INGRESSO (24/12/2026, dono: imprimir todos os ingressos da venda presencial; a
- *   portaria lê o papel). O link do ingresso vai pro WhatsApp também (reserva). Entregar o cartão é
+ *   portaria lê o papel). Entregar o cartão é
  *   outra etapa, fora daqui (dono, 20/12/2026).
  */
 import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
@@ -283,7 +284,7 @@ const recebidoCents = computed(() => {
 })
 const troco = computed(() => (forma.value === 'dinheiro' && recebidoCents.value !== null ? recebidoCents.value - totalDaCompra.value : null))
 const faltaNaCompra = computed(() => {
-  const f = [...falta.value]
+  const f: string[] = []
   // só gratuito (R$ 0): não tem o que receber
   if (!forma.value && totalDaCompra.value > 0) f.push('forma de pagamento')
   if (troco.value !== null && troco.value < 0) f.push('valor recebido maior que o total')
@@ -310,13 +311,11 @@ async function vender() {
         forma: totalDaCompra.value > 0 ? forma.value : 'dinheiro',
         recebidoCents: totalDaCompra.value > 0 && forma.value === 'dinheiro' ? recebidoCents.value : null,
         chave: chaveDaVenda.value,
-        comprador: { nome: nome.value.trim(), documento: cpf.value, telefone: telefone.value },
       },
     })
     venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, valorCents: o.precoCents * carrinho.value[o.chave]! })),
       // o preço de cada opção, pra pôr o valor no papel de cada ingresso
-      precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })),
-      cliente: nome.value.trim() }
+      precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })) }
     bip('ok')
     tela.value = 'vendido'
     imprimirIngressos()
@@ -351,7 +350,6 @@ async function imprimirIngressos() {
     await imprimirVia({
       compacto: true,
       titulo: 'Comprovante de compra',
-      cliente: v.cliente ?? nome.value.trim(),
       linhas: [
         ...(v.linhas ?? []).map((x: any) => ({ ...x, nome: `${x.qtd}× ${x.nome} · ${x.valorCents ? reais(x.valorCents) : 'grátis'}` })),
         { qtd: 1, nome: `TOTAL ${reais(v.totalCents)}`, valorCents: v.totalCents },
@@ -369,7 +367,6 @@ async function imprimirIngressos() {
       await imprimirVia({
         compacto: true,
         titulo: ingressos.length > 1 ? `Ingresso ${i + 1} de ${ingressos.length}` : 'Ingresso',
-        cliente: v.cliente ?? nome.value.trim(),
         linhas: [{ qtd: 1, nome: l.valorCents ? `${l.nome} · ${reais(l.valorCents)}` : l.nome, valorCents: l.valorCents ?? 0 }],
         totalCents: l.valorCents ?? 0,
         qrs: [{ texto: t.qr, legenda: t.codigo ?? '' }],
@@ -428,7 +425,7 @@ function proximoCartao() {
         </span>
         <span>
           <span class="block text-xl font-bold text-ink-900">Comprar ingresso</span>
-          <span class="block text-sm text-ink-600">Vende, imprime o QR de cada ingresso e manda no WhatsApp</span>
+          <span class="block text-sm text-ink-600">Escolhe, recebe e imprime o QR de cada ingresso</span>
         </span>
       </button>
     </section>
@@ -473,7 +470,7 @@ function proximoCartao() {
           </template>
         </template>
       </template>
-      <!-- o carrinho: o que já foi escolhido, antes de ir pros dados do cliente -->
+      <!-- o carrinho: o que já foi escolhido, antes de ir pro pagamento -->
       <div v-if="escolhidos.length" class="card space-y-1 p-4" data-parte="carrinho">
         <p class="rotulo">Carrinho</p>
         <div v-for="o in escolhidos" :key="o.chave" class="flex items-baseline justify-between gap-3">
@@ -495,21 +492,9 @@ function proximoCartao() {
       <p v-if="meiaSemMotivo" class="text-center text-sm text-erro">Escolha o motivo da meia-entrada.</p>
     </section>
 
-    <!-- COMPRAR INGRESSO: cliente e pagamento -->
+    <!-- COMPRAR INGRESSO: pagamento (sem dados do cliente) -->
     <section v-else-if="tela === 'comprador'" class="space-y-4" data-parte="comprador">
-      <h1 class="titulo text-2xl font-bold">Dados do cliente</h1>
-      <div class="card space-y-3 p-5">
-        <label class="block"><span class="rotulo">CPF</span>
-          <input :value="cpf" class="campo text-lg" :class="cpfErrado ? 'border-erro' : ''" inputmode="numeric" maxlength="14" placeholder="000.000.000-00" data-campo="cpf" @input="digitarCpf"></label>
-        <p v-if="cpfErrado" class="text-sm font-bold text-erro">CPF inválido. Confira os números.</p>
-        <label class="block"><span class="rotulo">Data de nascimento</span>
-          <input :value="nascimento" class="campo text-lg" :class="dataErrada ? 'border-erro' : ''" inputmode="numeric" maxlength="10" placeholder="dd/mm/aaaa" data-campo="nascimento" @input="digitarNascimento"></label>
-        <p v-if="dataErrada" class="text-sm font-bold text-erro">Data inválida. Confira dia, mês e ano.</p>
-        <label class="block"><span class="rotulo">WhatsApp com DDD (recebe o ingresso)</span>
-          <input :value="telefone" class="campo text-lg" inputmode="tel" maxlength="15" placeholder="(77) 99999-0000" data-campo="telefone" @input="digitarFone"></label>
-        <label class="block"><span class="rotulo">Nome completo</span>
-          <input v-model="nome" class="campo text-lg" autocomplete="off" autocapitalize="words" data-campo="nome"></label>
-      </div>
+      <h1 class="titulo text-2xl font-bold">Pagamento</h1>
       <div class="card space-y-1 p-4" data-parte="carrinho-resumo">
         <div class="flex items-center justify-between gap-3">
           <p class="rotulo">Carrinho</p>
@@ -555,7 +540,7 @@ function proximoCartao() {
         <p class="titulo mt-3 text-2xl font-bold">{{ venda.ingressos?.length > 1 ? `${venda.ingressos.length} ingressos vendidos` : 'Ingresso vendido' }}</p>
         <p class="mt-1 text-lg">{{ reais(venda.totalCents) }}</p>
         <p v-if="venda.trocoCents" class="text-xl font-bold text-ok">Troco: {{ reais(venda.trocoCents) }}</p>
-        <p class="mt-1 text-sm text-ink-600">O link do ingresso vai para o WhatsApp {{ telefone }}.</p>
+        <p class="mt-1 text-base text-ink-700">{{ qtdVendida(venda) > 1 ? 'Entregue um papel com QR para cada pessoa.' : 'Entregue o papel com QR ao cliente.' }}</p>
       </div>
       <button type="button" class="btn-primario min-h-[64px] w-full text-lg" data-acao="concluir-compra" :disabled="imprimindo" @click="inicio">{{ imprimindo ? 'Espere imprimir…' : 'Concluir' }}</button>
       <button v-if="mostrarImprimir()" type="button" class="btn-secundario min-h-[56px] w-full" :disabled="imprimindo" @click="imprimirIngressos">{{ imprimindo ? (progressoDaImpressao || 'Imprimindo…') : 'Imprimir de novo' }}</button>

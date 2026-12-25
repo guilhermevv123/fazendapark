@@ -7,7 +7,9 @@
  * no mesmo commit, dinheiro no relatório da bilheteria. O que muda é só de onde vem o caixa:
  *   - cada maquininha vira um ponto de venda do evento ("Maquininha <nome>"), criado na 1ª venda;
  *   - o caixa desse ponto abre sozinho (fundo zero) e é fechado no painel, como os outros.
- * O CPF vai no ingresso (titular) e o telefone entra na fila do WhatsApp com o link do ingresso.
+ * SEM dados do cliente (25/12/2026, dono: "pula isso de nome, CPF; já vai fazer na hora de pegar o
+ * cartão"): o ingresso é o papel com QR. Maquininha com a tela antiga ainda manda o comprador: aí os
+ * dados são conferidos e usados como antes (titular no ingresso, link no WhatsApp).
  */
 import { q, q1 } from '../../utils/db'
 import { cpfValido } from '../../utils/documento'
@@ -30,12 +32,11 @@ export default defineEventHandler(async (event) => {
   // só a maquininha marcada no painel vende (065, dono: "lança apenas na maquininha 8")
   const b = ((await readBody<Corpo>(event)) ?? {}) as Corpo
 
-  const documento = String(b.comprador?.documento ?? '').replace(/\D/g, '')
-  if (!cpfValido(documento)) recusa('CPF inválido. Confira os números.', 'cpf')
-  const fone = telefoneLimpo(b.comprador?.telefone)
-  if (!fone) recusa('WhatsApp inválido. Digite com DDD.', 'telefone')
-  const nome = texto(b.comprador?.nome, 120)
-  if (!nome || nome.split(/\s+/).length < 2) recusa('Digite o nome completo.', 'nome')
+  const documento = String(b.comprador?.documento ?? '').replace(/\D/g, '') || null
+  if (documento && !cpfValido(documento)) recusa('CPF inválido. Confira os números.', 'cpf')
+  const fone = String(b.comprador?.telefone ?? '').trim() ? telefoneLimpo(b.comprador?.telefone) : null
+  if (b.comprador?.telefone && !fone) recusa('WhatsApp inválido. Digite com DDD.', 'telefone')
+  const nome = texto(b.comprador?.nome, 120) || null
 
   // o evento tem que ser desta organização (a venda do painel confia no porteiro de /api/admin)
   const ev = await q1<{ id: string; org_id: string }>(
@@ -82,15 +83,17 @@ export default defineEventHandler(async (event) => {
     itens: b.itens,
     forma: b.forma,
     recebidoCents: b.recebidoCents ?? null,
-    comprador: { nome, documento, telefone: fone },
+    comprador: nome || documento || fone ? { nome, documento, telefone: fone } : null,
     chave: b.chave ?? null,
-  }, { acrescimoPresencialCents: (await configDaComanda(c.orgId)).acrescimoPresencialCents })
+  }, { acrescimoPresencialCents: (await configDaComanda(c.orgId)).acrescimoPresencialCents, documentoVistoNaHora: true })
 
-  // o ingresso no WhatsApp: a mesma fila do pagamento online (o gatilho só acha telefone de cadastro)
-  await q(
-    `INSERT INTO whatsapp_sends (org_id, event_id, order_id, origin, to_phone, to_name)
-     VALUES ($1,$2,$3,'automatico',$4,$5)
-     ON CONFLICT DO NOTHING`, [c.orgId, ev!.id, recibo.pedidoId, `55${fone}`, nome])
+  // só quando veio telefone (tela antiga): o ingresso no WhatsApp, a mesma fila do pagamento online
+  if (fone) {
+    await q(
+      `INSERT INTO whatsapp_sends (org_id, event_id, order_id, origin, to_phone, to_name)
+       VALUES ($1,$2,$3,'automatico',$4,$5)
+       ON CONFLICT DO NOTHING`, [c.orgId, ev!.id, recibo.pedidoId, `55${fone}`, nome])
+  }
 
   return {
     ...recibo,

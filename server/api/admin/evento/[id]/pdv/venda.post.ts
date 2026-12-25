@@ -114,7 +114,11 @@ export default defineEventHandler(async (event) => {
  * `opcoes.acrescimoPresencialCents` (só a maquininha manda): o preço deixa de ser o do balcão e
  * passa a ser o do SITE + o acréscimo (`utils/preco-presencial`). Continua relido do banco.
  */
-export interface OpcoesDaVenda { acrescimoPresencialCents?: number | null }
+export interface OpcoesDaVenda {
+  acrescimoPresencialCents?: number | null
+  /** maquininha (25/12/2026): vende sem pedir CPF; quem atende confere o documento da meia na hora */
+  documentoVistoNaHora?: boolean
+}
 
 export async function venderNoBalcao(event: any, eventId: string, corpo: unknown, opcoes: OpcoesDaVenda = {}) {
   const sessao = (event.context as any).sessao
@@ -228,7 +232,7 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
       }
       // Meia-entrada sem documento na mão é meia-entrada que a portaria vai
       // ter que discutir com a pessoa no portão. O lugar de pedir é o guichê.
-      if (t.requires_document && !documento) {
+      if (t.requires_document && !documento && !opcoes.documentoVistoNaHora) {
         throw createError({
           statusCode: 422,
           statusMessage: `${t.name} exige o documento do beneficiário. Peça o documento antes de vender.`,
