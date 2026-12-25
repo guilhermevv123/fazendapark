@@ -820,9 +820,14 @@ function pago(r: { trocoCents: number }) {
 /*
  * 20/12/2026 (dono): "chegou uma criança, não quer passar pelo cartão: faz o pedido, já faz o
  * pagamento e já foi. Já registrou." Na tela de encostar a pulseira, "Venda avulsa" (nome de
- * 25/12/2026; ficou desligada de 21 a 25/12) leva direto ao pagamento. O servidor grava pedido + pagamento juntos, numa conta própria já paga
+ * 25/12/2026) leva direto ao pagamento. O servidor grava pedido + pagamento juntos, numa conta própria já paga
  * (`venda-sem-cartao.post.ts`). Precisa de internet: sem ela não há como confirmar o pagamento.
+ *
+ * DESLIGADA em 25/12/2026, à tarde (dono): "não terá mais venda avulsa: consumiu, passou no cartão
+ * e paga no final". Só o botão some; o servidor continua aceitando para não perder a venda já paga
+ * numa maquininha que ainda não trocou de tela. Para voltar: `true`.
  */
+const VENDA_AVULSA: boolean = false
 const vendaSemCartao = ref<{ idLocal: string; idadeOk: boolean } | null>(null)
 const temMais18 = computed(() => carrinho.value.some((i) => i.maior18))
 // computed (não um array escrito no template): a cada segundo a tela redesenha, e um array novo
@@ -831,7 +836,7 @@ const contaSemCartao = computed(() => vendaSemCartao.value
   ? [{ id: vendaSemCartao.value.idLocal, numero: 0, nome: 'Venda avulsa', faltaCents: totalCarrinho.value }] : [])
 const vendido = ref<{ numero: number; nome: string; totalCents: number; trocoCents: number; resumo: string; linhas: { qtd: number; nome: string; valorCents: number }[] } | null>(null)
 function irSemCartao() {
-  if (!carrinho.value.length) return
+  if (!VENDA_AVULSA || !carrinho.value.length) return
   if (!online.value) { bip('erro'); erro.value = 'Sem internet: a venda avulsa precisa de internet. Use o cartão do cliente.'; return }
   erro.value = ''
   vendaSemCartao.value = { idLocal: novoIdLocal(), idadeOk: !temMais18.value }
@@ -1254,7 +1259,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
         <p v-if="carregando || enviando" class="titulo animate-pulse text-xl font-bold text-acao">Pulseira lida · lançando…</p>
       </div>
       <!-- Venda avulsa (25/12/2026, dono): sem pulseira, recebe na hora (Pix, débito, crédito, dinheiro) -->
-      <button type="button" data-acao="venda-avulsa" class="btn-secundario flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 border-acao text-acao" :disabled="carregando || enviando" @click="irSemCartao">
+      <button v-if="VENDA_AVULSA" type="button" data-acao="venda-avulsa" class="btn-secundario flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 border-acao text-acao" :disabled="carregando || enviando" @click="irSemCartao">
         <span class="text-lg font-bold">Venda avulsa</span>
         <span class="text-xs font-normal text-ink-600">sem pulseira · recebe {{ reais(totalCarrinho) }} agora</span>
       </button>
