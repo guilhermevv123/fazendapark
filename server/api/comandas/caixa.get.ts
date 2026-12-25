@@ -27,7 +27,8 @@ export default defineEventHandler(async (event) => {
   const desde = ultimo?.ate ?? new Date(Date.now() - 24 * 3600_000).toISOString()
   const formas = await q<any>(
     `SELECT forma, COUNT(*) AS n, SUM(valor_cents) AS total FROM comanda_pagamentos
-      WHERE org_id = $1 AND feito_por = $2 AND NOT anulado AND feito_em > $3 GROUP BY forma`, [c.orgId, c.usuarioId, desde])
+      WHERE org_id = $1 AND feito_por = $2 AND NOT anulado AND feito_em > $3
+        AND (aparelho IS NULL OR aparelho NOT IN (SELECT m.aparelho FROM comanda_maquininhas m WHERE m.org_id = $1)) GROUP BY forma`, [c.orgId, c.usuarioId, desde])
   const por: Record<string, { n: number; total: number }> = {}
   for (const f of formas) por[f.forma] = { n: Number(f.n), total: Number(f.total) }
   return {

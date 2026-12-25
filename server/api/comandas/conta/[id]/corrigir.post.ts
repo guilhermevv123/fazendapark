@@ -225,7 +225,14 @@ export default defineEventHandler(async (event) => {
           await cl.query(`INSERT INTO comanda_vinculos (org_id, comanda_id, pulseira_id, inicio_por) VALUES ($1,$2,$3,$4)`,
             [c.orgId, destinoId, p.pulseira_id, c.usuarioId])
         }
-        await cl.query(`UPDATE comandas SET situacao = 'juntada', juntada_em = $2, fechada_em = now(), fechada_por = $3 WHERE id = $1`,
+        // o desconto da conta que sai vai junto (antes sumia e o cliente pagava a mais) — auditoria 24/12/2026
+        const descOrigem = Number(conta.desconto_cents ?? 0)
+        if (descOrigem > 0) {
+          await cl.query(`UPDATE comandas SET desconto_cents = desconto_cents + $2,
+                             desconto_motivo = left(concat_ws(' + ', desconto_motivo, $3::text), 300) WHERE id = $1`,
+            [destinoId, descOrigem, `da conta ${conta.numero}: ${conta.desconto_motivo ?? 'desconto'}`])
+        }
+        await cl.query(`UPDATE comandas SET situacao = 'juntada', juntada_em = $2, fechada_em = now(), fechada_por = $3, desconto_cents = 0 WHERE id = $1`,
           [id, destinoId, c.usuarioId])
         await registrar(cl, c, { comandaId: id, acao: 'juntar_saida', descricao: `Conta juntada na conta ${dest.numero} (${dest.nome}): tudo passou para lá.` })
         await registrar(cl, c, { comandaId: destinoId, acao: 'juntar_entrada',
