@@ -14,7 +14,7 @@
  * Repetir a mesma chamada (a internet caiu e a resposta se perdeu) nunca vende duas vezes: o
  * pedido é reconhecido pelo `idLocal` e o pagamento pela `chave`.
  */
-import { type PedidoDoTablet, exigirFuncao, recusa, resumoDaComanda } from '../../utils/comandas'
+import { type PedidoDoTablet, exigirFuncao, pixSoPeloQr, recusa, resumoDaComanda } from '../../utils/comandas'
 import { registrarVendaAvulsa } from '../../utils/venda-avulsa'
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito'] as const
@@ -40,6 +40,8 @@ export default defineEventHandler(async (event) => {
       recusa('O valor recebido em dinheiro não pode ser menor que o valor pago.', 'recebido')
     }
   }
+
+  pixSoPeloQr(c, pagamentos.map((x) => x.forma))
 
   const r = await registrarVendaAvulsa({ c, pedido: p, pagamentos, chave })
   return { ok: true, conta: await resumoDaComanda(c.orgId, r.comandaId), lancamentoId: r.lancamentoId }

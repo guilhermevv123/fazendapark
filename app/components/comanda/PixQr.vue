@@ -18,6 +18,9 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ pago: [conta: any]; manual: []; voltar: [] }>()
 
+/** anotar o Pix sem o QR é só da gestão (painel); a maquininha espera o Asaas confirmar */
+const naGestao = !noAppDoTablet.value && typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/')
+
 const id = ref('')
 const svg = ref('')
 const erro = ref('')
@@ -141,9 +144,10 @@ onBeforeUnmount(() => {
 
     <p v-if="semRede && fase === 'esperando'" class="faixa-aviso text-sm">Internet fraca. Se o cliente já pagou, aguarde: o pagamento entra sozinho.</p>
     <p v-if="erro" class="faixa-erro">{{ erro }}</p>
+    <p v-if="!naGestao && fase === 'falhou' && !id" class="text-center text-sm text-ink-700">Se não funcionar, receba no cartão ou no dinheiro, ou chame a gestão.</p>
 
     <button v-if="fase === 'vencido' || (fase === 'falhou' && !id)" type="button" data-acao="novo-qr" class="btn-primario min-h-[56px] w-full text-lg" @click="gerar">Gerar outro QR Code</button>
-    <button v-if="fase !== 'gerando' && !(fase === 'falhou' && id)" type="button" data-acao="pix-manual" class="btn-secundario min-h-[48px] w-full text-sm"
+    <button v-if="naGestao && fase !== 'gerando' && !(fase === 'falhou' && id)" type="button" data-acao="pix-manual" class="btn-secundario min-h-[48px] w-full text-sm"
             :disabled="fase === 'saindo'" @click="sair('manual')">Já recebi o Pix de outro jeito</button>
     <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[48px] w-full" :disabled="fase === 'saindo'" @click="sair('voltar')">Voltar</button>
   </div>

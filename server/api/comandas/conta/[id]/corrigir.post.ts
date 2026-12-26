@@ -14,7 +14,7 @@
  */
 import type { PoolClient } from 'pg'
 import {
-  configDaComanda, contaFinal, ctx, exigirGerente, nivelCobre, reaisTexto, recusa, registrar,
+  configDaComanda, contaFinal, ctx, exigirGerente, nivelCobre, pixSoPeloQr, reaisTexto, recusa, registrar,
   resumoDaComanda, soltarPulseiras, SQL_PAGO, SQL_TOTAL, SQL_TOTAL_ITENS, texto, uidLimpo, type ContextoDaComanda,
 } from '../../../../utils/comandas'
 import { tx } from '../../../../utils/db'
@@ -331,6 +331,7 @@ export default defineEventHandler(async (event) => {
         precisaCaixa(); precisaMotivo()
         const nova = String(b.forma ?? '')
         if (!['dinheiro', 'pix', 'debito', 'credito'].includes(nova)) recusa('Forma inválida.', 'forma')
+        pixSoPeloQr(c, [nova])
         const p = (await cl.query(`SELECT * FROM comanda_pagamentos WHERE id = $1 AND comanda_id = $2 AND NOT anulado`, [String(b.pagamentoId ?? ''), id])).rows[0]
         if (!p) recusa('Pagamento não encontrado.', 'pagamento')
         await cl.query(`UPDATE comanda_pagamentos SET forma = $2, recebido_cents = CASE WHEN $2 = 'dinheiro' THEN recebido_cents END WHERE id = $1`, [p.id, nova])

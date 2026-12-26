@@ -12,7 +12,7 @@
  * última fecha. `nota` (opcional, até 200 letras) diz no histórico qual parte foi
  * ("Divisão em partes iguais — parte 2 de 4").
  */
-import { exigirRecebimento, recusa, resumoDaComanda } from '../../../../utils/comandas'
+import { exigirRecebimento, pixSoPeloQr, recusa, resumoDaComanda } from '../../../../utils/comandas'
 import { registrarPagamentoDaConta } from '../../../../utils/pagar-conta'
 
 const FORMAS = ['dinheiro', 'pix', 'debito', 'credito'] as const
@@ -37,6 +37,7 @@ export default defineEventHandler(async (event) => {
       recusa('O valor recebido em dinheiro não pode ser menor que o valor pago.', 'recebido')
     }
   }
+  pixSoPeloQr(c, pagamentos.map((p) => p.forma))
   if (!pagamentos.length && !b.fechar) recusa('Nenhum pagamento informado.', 'sem_pagamento')
 
   await registrarPagamentoDaConta(c, id, { pagamentos, fechar: !!b.fechar, nota, chave })

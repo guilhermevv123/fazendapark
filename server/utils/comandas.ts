@@ -185,6 +185,16 @@ export function recusa(mensagem: string, codigo: string, extra: Record<string, u
   throw createError({ statusCode: 422, statusMessage: mensagem, data: { codigo, ...extra } })
 }
 
+/**
+ * Pix na maquininha só entra pelo QR Code, confirmado pelo Asaas (25/12/2026, dono: "deixa só na
+ * gestão"). Anotar à mão, só no painel.
+ */
+export function pixSoPeloQr(c: Pick<ContextoDaComanda, 'maquininhaId' | 'linkId'>, formas: string[]): void {
+  if ((c.maquininhaId || c.linkId) && formas.includes('pix')) {
+    recusa('Na maquininha, o Pix só entra pelo QR Code. Se o cliente pagou de outro jeito, chame a gestão.', 'pix_so_qr')
+  }
+}
+
 /* ------------------------------------------------------------------ PIN do gerente */
 
 /**
