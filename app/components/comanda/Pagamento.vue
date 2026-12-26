@@ -253,7 +253,6 @@ async function registrar(semQr = false) {
   const valor = valorDaVez.value
   const f = forma.value
   if (!f) { erro.value = 'Escolha como pagou.'; return }
-  if (f === 'pix' && props.pixComQr) { emit('pixQr'); return }
   if (!valor || valor <= 0) { erro.value = 'Não há valor a pagar.'; return }
   if (valor > total.value) { erro.value = `O valor passa do que falta (${reais(total.value)}).`; return }
   if (f === 'dinheiro' && querTroco.value === null) { erro.value = 'Responda se precisa de troco.'; return }
@@ -273,7 +272,7 @@ async function registrar(semQr = false) {
   // mesma chave enquanto esta parte não der certo: repetir depois de queda nunca cobra duas vezes
   if (!chaveDaParte.value) chaveDaParte.value = novoIdLocal()
   const chave = chaveDaParte.value
-  if (f === 'pix' && !props.pagarCom && !semQr) { abrirQr(valor, n, nota, nomesDosItens); return }
+  // 26/12/2026 (dono): Pix sem QR Code do Asaas — o parque tem outra maquininha pro Pix; aqui só registra
   enviando.value = true
   try {
     // o valor vai preenchendo as contas na ordem; a conta que zera fecha e solta a pulseira
@@ -378,7 +377,6 @@ const textoDoBotao = computed(() => {
   if (forma.value === 'dinheiro' && querTroco.value === null) return { acao: 'Precisa de troco?', valor: 'toque em Não ou Sim' }
   if (forma.value === 'dinheiro' && querTroco.value && !recebidoCents.value) return { acao: 'Quanto o cliente entregou?', valor: 'digite no teclado' }
   const valor = `${reais(valorDaVez.value)} no ${nomeDaForma(forma.value)}`
-  if (forma.value === 'pix' && (props.pixComQr || !props.pagarCom)) return { acao: 'Mostrar o QR Code', valor }
   if (fechaAgora.value) return { acao: props.pagarCom ? 'Confirmar pagamento' : 'Confirmar e fechar a conta', valor }
   return { acao: `Registrar pessoa ${pessoaDaVez.value}`, valor }
 })

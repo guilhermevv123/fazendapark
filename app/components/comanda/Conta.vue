@@ -359,8 +359,7 @@ defineExpose({ carregar })
         <label v-if="correcao.campos.includes('forma')" class="block">
           <span class="rotulo">Forma certa</span>
           <select v-model="form.forma" class="campo">
-            <!-- Pix na maquininha só pelo QR Code: trocar para Pix é da gestão -->
-            <template v-for="(n, k) in FORMA" :key="k"><option v-if="String(k) !== 'pix' || naGestao()" :value="k">{{ n }}</option></template>
+            <option v-for="(n, k) in FORMA" :key="k" :value="k">{{ n }}</option>
           </select>
         </label>
         <label class="block">

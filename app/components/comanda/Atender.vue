@@ -1304,7 +1304,7 @@ const grupoDe = (l: Leitura | null) => l?.conta && l.conta.nome !== l.conta.resp
       </div>
       <ComandaPixQr v-else-if="pixQr" :pedido="pixQr" :valor-cents="totalCarrinho"
                     @pago="pixCaiu" @manual="pixSemQr" @voltar="pixQr = null" />
-      <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto" pix-com-qr @pix-qr="pixQr = pedidoSemCartao()"
+      <ComandaPagamento v-else :contas="contaSemCartao" inicio="junto"
                         :pagar-com="pagarSemCartao" @pago="vendaPaga" @voltar="tela = 'ler'" />
     </section>
 

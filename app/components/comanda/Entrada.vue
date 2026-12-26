@@ -345,11 +345,7 @@ function vendaPronta(r: any) {
 
 async function vender() {
   if (faltaNaCompra.value.length || enviando.value || !catalogo.value?.evento) return
-  if (totalDaCompra.value > 0 && forma.value === 'pix') {
-    erro.value = ''
-    pixAberto.value = { ingresso: corpoDaVenda(), valorCents: totalDaCompra.value }
-    return
-  }
+  // 26/12/2026 (dono): Pix sem QR Code do Asaas — o parque tem outra maquininha pro Pix; aqui só registra
   enviando.value = true
   erro.value = ''
   try {
@@ -694,7 +690,7 @@ function proximoCartao() {
       <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
         <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">
-          <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : forma === 'pix' ? 'Mostrar o QR Code' : 'Vender' }}</span>
+          <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : 'Vender' }}</span>
           <span v-if="!enviando && totalDaCompra > 0" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
         </button>
       </div>
