@@ -1,6 +1,6 @@
 /** GET /api/comandas/pix/:id — o cliente já pagou? Pago, a venda já volta registrada. */
 import { ctx, exigirFuncao, resumoDaComanda } from '../../../../utils/comandas'
-import { acharPix, conferirPixUmaVez, funcaoDoPix } from '../../../../utils/pix-maquininha'
+import { acharPix, conferirPixUmaVez, funcaoDoPix, vendaDoPix } from '../../../../utils/pix-maquininha'
 
 export default defineEventHandler(async (event) => {
   const c = ctx(event)
@@ -11,5 +11,5 @@ export default defineEventHandler(async (event) => {
     console.warn('[pix maquininha] não consegui perguntar agora:', e?.message ?? e)
     return linha
   })
-  return { situacao: l.situacao, erro: l.erro, conta: l.comanda_id ? await resumoDaComanda(c.orgId, l.comanda_id) : null }
+  return { situacao: l.situacao, erro: l.erro, conta: l.comanda_id ? await resumoDaComanda(c.orgId, l.comanda_id) : null, venda: await vendaDoPix(l) }
 })

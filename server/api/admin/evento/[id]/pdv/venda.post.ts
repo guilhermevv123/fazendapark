@@ -118,6 +118,15 @@ export interface OpcoesDaVenda {
   acrescimoPresencialCents?: number | null
   /** maquininha (25/12/2026): vende sem pedir CPF; quem atende confere o documento da meia na hora */
   documentoVistoNaHora?: boolean
+  /** Pix com QR na maquininha: passa por TODAS as travas (até emitir) e desfaz; devolve só o total */
+  soConferir?: boolean
+  /** o valor que o cliente já pagou no QR: se o preço mudou no meio, a venda é recusada */
+  totalEsperadoCents?: number
+}
+
+/** desfaz a transação da conferência levando o total pra fora dela */
+class SoConferencia extends Error {
+  constructor(readonly totalCents: number) { super('só conferência') }
 }
 
 export async function venderNoBalcao(event: any, eventId: string, corpo: unknown, opcoes: OpcoesDaVenda = {}) {
@@ -355,6 +364,9 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
     // "Um por pessoa" também vê a venda de BALCÃO sem cadastro (o CPF vai no ingresso,
     // `holder_document`): a conta mora em `resgatarCupom`, a mesma do site desde 28/09.
     const total = aplicarCupom(linhas, Number(ev.fee_bps), modo, cupom)
+    if (opcoes.totalEsperadoCents != null && total.totalCents !== opcoes.totalEsperadoCents) {
+      throw createError({ statusCode: 409, statusMessage: 'o preço do ingresso mudou depois do QR Code', data: { tipo: 'valor_mudou' } })
+    }
 
     // ------------------------------------------------------------- o troco
     // Aqui dentro porque o total só existe com o cupom resgatado; recusar aqui desfaz tudo.
@@ -447,6 +459,8 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
       })
     }
 
+    if (opcoes.soConferir) throw new SoConferencia(total.totalCents)
+
     // O titular do ingresso é quem o operador digitou, com ou sem e-mail.
     // A emissão só sabe nomear pelo CADASTRO do cliente — e balcão sem e-mail
     // não tem cadastro, então o nome digitado sumia. Mesma regra da emissão:
@@ -474,6 +488,7 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
 
     return { orderId: ord.rows[0].id as string }
   }).catch(async (e) => {
+    if (e instanceof SoConferencia) return { orderId: null, conferidoCents: e.totalCents }
     if (e instanceof CupomRecusado) {
       throw createError({ statusCode: e.status, statusMessage: e.recado,
         data: { tipo: 'cupom', motivo: e.motivo } })
@@ -509,6 +524,7 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
     throw e
   })
 
+  if (resultado.orderId === null) return { totalCents: (resultado as any).conferidoCents as number }
   return {
     ...(await reciboDoPedido(resultado.orderId, turno.ponto)),
     ...((resultado as any).repetida ? { repetida: true } : {}),
@@ -520,7 +536,7 @@ export async function venderNoBalcao(event: any, eventId: string, corpo: unknown
  * duas respostas saem do MESMO lugar, então o operador vê o mesmo papel nos
  * dois casos — e é o que foi gravado, não o que o navegador pediu.
  */
-async function reciboDoPedido(orderId: string, ponto: string) {
+export async function reciboDoPedido(orderId: string, ponto: string) {
   const o = await q1<any>(
     `SELECT id, code, status, payment_method, total_cents, face_cents, fee_cents,
             discount_cents, cash_received_cents, change_cents

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Pix com QR Code na maquininha (25/12/2026, dono): o QR com o valor certo na tela, o cliente paga no
- * banco dele e o pagamento entra sozinho. Usado ao fechar a conta (`pagamento`) e na venda avulsa (`pedido`). A tela pergunta ao servidor a cada 3 s; se o aparelho desligar,
+ * banco dele e o pagamento entra sozinho. Usado ao fechar a conta (`pagamento`), ao vender ingresso (`ingresso`) e na venda avulsa (`pedido`). A tela pergunta ao servidor a cada 3 s; se o aparelho desligar,
  * a varredura do servidor registra do mesmo jeito.
  * Sair (Voltar) cancela o QR antes: se o cliente pagou no último instante, volta como pago.
  */
@@ -13,6 +13,8 @@ const props = defineProps<{
   valorCents: number
   /** venda avulsa: o pedido inteiro */
   pedido?: Record<string, any>
+  /** vender ingresso: a venda inteira (`chave` = a tentativa). Pago, volta o recibo com os ingressos */
+  ingresso?: Record<string, any>
   /** fechar a conta: quanto entra em cada uma (`idLocal` = a tentativa, para repetir sem gerar outro QR) */
   pagamento?: { idLocal: string; contas: { id: string; valorCents: number; fechar: boolean }[]; nota?: string }
 }>()
@@ -35,11 +37,11 @@ let pergunta: ReturnType<typeof setTimeout> | undefined
 let tique: ReturnType<typeof setInterval> | undefined
 
 /** devolve true quando a tela já foi resolvida (pago, ou pago com problema) */
-function resolvido(r: { situacao: string; erro?: string | null; conta?: any }): boolean {
-  if (r.situacao === 'pago') { vivo = false; emit('pago', r.conta); return true }
+function resolvido(r: { situacao: string; erro?: string | null; conta?: any; venda?: any }): boolean {
+  if (r.situacao === 'pago') { vivo = false; emit('pago', r.venda ?? r.conta); return true }
   if (r.situacao === 'erro') {
     fase.value = 'falhou'
-    erro.value = `O Pix caiu, mas não entrou na conta: ${r.erro ?? 'chame o gerente'}. Não cobre de novo; chame o gerente.`
+    erro.value = `O Pix caiu, mas ${props.ingresso ? 'o ingresso não saiu' : 'não entrou na conta'}: ${r.erro ?? 'chame o gerente'}. Não cobre de novo; chame o gerente.`
     return true
   }
   return false
@@ -50,7 +52,7 @@ async function gerar() {
   erro.value = ''
   svg.value = ''
   try {
-    const r = await chamar<any>('/api/comandas/pix', { method: 'POST', body: props.pagamento ? { conta: props.pagamento } : { pedido: props.pedido, valorCents: props.valorCents }, timeout: 20_000 })
+    const r = await chamar<any>('/api/comandas/pix', { method: 'POST', body: props.pagamento ? { conta: props.pagamento } : props.ingresso ? { ingresso: props.ingresso, valorCents: props.valorCents } : { pedido: props.pedido, valorCents: props.valorCents }, timeout: 20_000 })
     if (!vivo) { if (r.situacao === 'esperando') chamar(`/api/comandas/pix/${r.id}/cancelar`, { method: 'POST', body: {} }).catch(() => {}); return }
     if (resolvido(r)) return
     id.value = r.id

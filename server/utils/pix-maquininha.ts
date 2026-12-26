@@ -1,8 +1,10 @@
 /**
  * PIX COM QR CODE NA MAQUININHA (25/12/2026, dono: "ela quer pagar no Pix; na hora já aparecer o QR
- * Code e a pessoa paga no banco dela"). Dois usos:
+ * Code e a pessoa paga no banco dela"). Três usos:
  *  - FECHAR A CONTA (`gerarPixDaConta`): a conta toda, ou a parte de uma pessoa. O que será pago em
  *    cada conta fica no `pedido` da linha (`tipo: 'conta'`), e o pagamento entra por `pagar-conta.ts`;
+ *  - VENDER INGRESSO (`gerarPixDoIngresso`): a venda inteira é conferida antes do QR e gravada quando o
+ *    dinheiro cai (`tipo: 'ingresso'`, regras em `venda-de-ingresso.ts`);
  *  - venda avulsa (`gerarPixDaVenda`), desligada nas telas em 25/12/2026 à tarde.
  *
  *  1. `gerarPixDaVenda`: o SERVIDOR calcula o total, cria no Asaas um QR com esse valor (um pagamento
@@ -23,6 +25,7 @@ import { type ContextoDaComanda, type PedidoDoTablet, reaisTexto, recusa, SQL_PA
 import { q, q1 } from './db'
 import { registrarPagamentoDaConta } from './pagar-conta'
 import { registrarVendaAvulsa } from './venda-avulsa'
+import type { CorpoDaVendaDeIngresso, PixDeIngresso } from './venda-de-ingresso'
 
 export const SEGUNDOS_DO_QR = 600
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -30,12 +33,16 @@ const PAGOS = new Set(['RECEIVED', 'CONFIRMED'])
 
 /** o que este QR paga: quanto em cada conta (um grupo pode pagar várias de uma vez) */
 export interface PagamentoPorPix { tipo: 'conta'; idLocal: string; contas: { id: string; numero: number; valorCents: number }[]; nota: string }
-const ehDaConta = (p: PedidoDoTablet | PagamentoPorPix): p is PagamentoPorPix => (p as PagamentoPorPix)?.tipo === 'conta'
-/** quem pode mexer neste QR: o de conta é de quem recebe; o de venda avulsa, de quem lança pedido */
-export const funcaoDoPix = (l: LinhaDoPix) => ehDaConta(l.pedido) ? 'receber' as const : 'pedido' as const
+type AlvoDoPix = PedidoDoTablet | PagamentoPorPix | PixDeIngresso
+const ehDaConta = (p: AlvoDoPix): p is PagamentoPorPix => (p as PagamentoPorPix)?.tipo === 'conta'
+const ehDeIngresso = (p: AlvoDoPix): p is PixDeIngresso => (p as PixDeIngresso)?.tipo === 'ingresso'
+/** quem pode mexer neste QR: o de conta é de quem recebe; o de ingresso, de quem abre conta; o avulso, de quem lança pedido */
+export const funcaoDoPix = (l: LinhaDoPix) => ehDaConta(l.pedido) ? 'receber' as const : ehDeIngresso(l.pedido) ? 'abrir' as const : 'pedido' as const
+/** a venda de ingresso puxa as rotas do balcão e da portaria: só carrega quando precisa dela */
+const vendaDeIngresso = () => import('./venda-de-ingresso')
 
 export interface LinhaDoPix {
-  id: string; org_id: string; id_local: string; valor_cents: string | number; pedido: PedidoDoTablet | PagamentoPorPix
+  id: string; org_id: string; id_local: string; valor_cents: string | number; pedido: AlvoDoPix
   precos: Record<string, number>; contexto: ContextoDaComanda; qr_id: string; copia_cola: string
   situacao: 'esperando' | 'pago' | 'cancelado' | 'expirado' | 'erro'
   payment_id: string | null; comanda_id: string | null; erro: string | null; expira_em: Date; segundos?: number
@@ -124,13 +131,34 @@ export async function gerarPixDaConta(c: ContextoDaComanda, b: any): Promise<Lin
   return gerarQr(c, alvo, alvo.contas.reduce((s, x) => s + x.valorCents, 0), {}, `Fazenda Park - conta ${alvo.contas[0]!.numero}`)
 }
 
-async function gerarQr(c: ContextoDaComanda, p: PedidoDoTablet | PagamentoPorPix, total: number, precos: Record<string, number>, descricao: string): Promise<LinhaDoPix> {
+/** QR para vender ingresso. A venda passa por todas as travas ANTES: o cliente não paga o que não dá para vender. */
+export async function gerarPixDoIngresso(c: ContextoDaComanda, b: any, valorNaTela: number): Promise<LinhaDoPix> {
+  const chave = String(b?.chave ?? '')
+  if (!UUID.test(chave)) recusa('Venda sem identificação. Volte e refaça.', 'venda_invalida')
+  const corpo: CorpoDaVendaDeIngresso = { eventoId: String(b.eventoId ?? ''), itens: b.itens, chave, comprador: b.comprador ?? null, entrarAgora: b.entrarAgora === true }
+  const total = await (await vendaDeIngresso()).conferirVendaDeIngresso(c, corpo)
+  if (!(total > 0)) recusa('Não há valor a pagar.', 'valor')
+  if (valorNaTela !== total) {
+    recusa(`O total desta venda é ${reaisTexto(total)} (o preço mudou). Volte e escolha os ingressos de novo.`, 'valor_mudou', { totalCents: total })
+  }
+  return gerarQr(c, { tipo: 'ingresso', idLocal: chave, corpo }, total, {}, 'Fazenda Park - ingresso')
+}
+
+/** o recibo para a tela imprimir, quando este QR vendeu ingresso (null nos outros usos) */
+export async function vendaDoPix(l: LinhaDoPix) {
+  if (l.situacao !== 'pago' || !ehDeIngresso(l.pedido)) return null
+  return (await vendaDeIngresso()).reciboDoIngressoPago(l.contexto, l.pedido)
+}
+
+async function gerarQr(c: ContextoDaComanda, p: AlvoDoPix, total: number, precos: Record<string, number>, descricao: string): Promise<LinhaDoPix> {
   // o mesmo pedido já tem QR valendo (a resposta se perdeu, ou a tela reabriu): devolve o mesmo
   const valendo = `SELECT *, extract(epoch FROM expira_em - now())::int AS segundos FROM comanda_pix
                     WHERE org_id = $1 AND id_local = $2 AND situacao = 'esperando'`
   const antes = await q1<LinhaDoPix>(valendo, [c.orgId, p.idLocal])
-  // (na conta, só se for para as mesmas contas com os mesmos valores)
-  const alvoDe = (x: PedidoDoTablet | PagamentoPorPix) => ehDaConta(x) ? x.contas.map((k) => `${k.id}:${k.valorCents}`).join() : ''
+  // (na conta, só se for para as mesmas contas com os mesmos valores; no ingresso, o mesmo carrinho)
+  const alvoDe = (x: AlvoDoPix) => ehDaConta(x) ? x.contas.map((k) => `${k.id}:${k.valorCents}`).join()
+    : ehDeIngresso(x) ? [x.corpo.eventoId, x.corpo.comprador?.telefone, x.corpo.entrarAgora, ...(Array.isArray(x.corpo.itens) ? x.corpo.itens : [])
+        .map((i: any) => `${i?.lotId}:${i?.ticketTypeId}:${i?.quantidade}:${i?.meia?.motivo}`)].join('|') : ''
   if (antes && Number(antes.valor_cents) === total && antes.segundos! > 60 && alvoDe(antes.pedido) === alvoDe(p)) return antes
   if (antes) {
     const r = await cancelarPix(antes)
@@ -214,6 +242,24 @@ export async function conferirPix(l: LinhaDoPix, cfgPronta?: ConfigAsaas | null)
         ? `a conta ${contas.map((k) => k.numero).join(', ')} já tinha sido paga de outro jeito (pago em dobro: devolver o Pix)`
         : e?.statusMessage ?? e?.message ?? 'o pagamento foi recusado')
     }
+  }
+  if (ehDeIngresso(l.pedido)) {
+    const { venderIngressoPago, reciboDoIngressoPago } = await vendaDeIngresso()
+    let v: { pedidoId: string; pagaPorOutro: boolean }
+    try {
+      v = await venderIngressoPago(l.contexto, l.pedido, valor, pagamento.id, l.id)
+    } catch (e: any) {
+      // recusa de regra (esgotou, preço mudou) não se resolve tentando de novo; banco fora do ar, sim
+      if (!(e?.statusCode >= 400 && e.statusCode < 500)) throw e
+      return terminar('erro', null, `${e?.statusMessage ?? 'a venda do ingresso foi recusada'} (devolver o Pix)`)
+    }
+    if (v.pagaPorOutro) return terminar('erro', null, 'o ingresso já tinha sido pago de outro jeito (pago em dobro: devolver o Pix)')
+    await q(`UPDATE comanda_pix SET pedido = pedido || jsonb_build_object('pedidoId', $2::text) WHERE id = $1`, [l.id, v.pedidoId])
+    const paga = await terminar('pago', null, null)
+    // a entrada e o WhatsApp já aqui: se foi a varredura, não há tela esperando para fazer isto
+    await reciboDoIngressoPago(l.contexto, paga.pedido as PixDeIngresso)
+      .catch((e) => console.error('[pix maquininha] ingresso vendido, mas a entrada não foi dada agora:', e?.message ?? e))
+    return paga
   }
   try {
     const v = await registrarVendaAvulsa({

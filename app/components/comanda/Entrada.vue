@@ -25,6 +25,7 @@ import { bip, useLeitorDePulseira } from '~/composables/comandaLeitor'
 import { subirAoMudar } from '~/composables/topo'
 import { chamar, estado, mensagemDoErro, noAppDoTablet } from '~/composables/comandaOffline'
 import LeitorCamera from '~/components/LeitorCamera.vue'
+import ComandaPixQr from '~/components/comanda/PixQr.vue'
 import { digitosDoCelular, reais } from '~/composables/formato'
 import { imprimirPorTras, imprimirVia, mostrarImprimir } from '~/composables/impressora'
 
@@ -284,6 +285,7 @@ function comprarIngresso() {
   forma.value = ''
   recebido.value = ''
   venda.value = null
+  pixAberto.value = null
   chaveDaVenda.value = novaChave()
   erro.value = ''
   tela.value = 'comprar'
@@ -316,8 +318,38 @@ const faltaNaCompra = computed(() => {
   return f
 })
 
+/** Pix: o QR Code no lugar da tela, com a venda inteira. O ingresso só sai quando o Asaas confirma. */
+const pixAberto = ref<{ ingresso: Record<string, any>; valorCents: number } | null>(null)
+/** o que vai na venda, igual para o dinheiro, o cartão e o QR Code */
+const corpoDaVenda = () => ({
+  eventoId: catalogo.value!.evento!.id,
+  itens: escolhidos.value.map((o) => ({
+    lotId: o.lotId,
+    ticketTypeId: o.tipoId,
+    quantidade: carrinho.value[o.chave],
+    meia: o.meia ? { motivo: motivoDaMeia.value[o.chave] } : null,
+  })),
+  chave: chaveDaVenda.value,
+  comprador: telefone.value ? { telefone: telefone.value } : null,
+  entrarAgora: true,
+})
+function vendaPronta(r: any) {
+  pixAberto.value = null
+  venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, tipo: o.nome, valorCents: o.precoCents * carrinho.value[o.chave]! })),
+    // o preço de cada opção, pra pôr o valor no papel de cada ingresso
+    precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })) }
+  bip('ok')
+  tela.value = 'vendido'
+  imprimirIngressos()
+}
+
 async function vender() {
   if (faltaNaCompra.value.length || enviando.value || !catalogo.value?.evento) return
+  if (totalDaCompra.value > 0 && forma.value === 'pix') {
+    erro.value = ''
+    pixAberto.value = { ingresso: corpoDaVenda(), valorCents: totalDaCompra.value }
+    return
+  }
   enviando.value = true
   erro.value = ''
   try {
@@ -325,27 +357,13 @@ async function vender() {
       method: 'POST',
       timeout: 25_000,
       body: {
-        eventoId: catalogo.value.evento.id,
-        itens: escolhidos.value.map((o) => ({
-          lotId: o.lotId,
-          ticketTypeId: o.tipoId,
-          quantidade: carrinho.value[o.chave],
-          meia: o.meia ? { motivo: motivoDaMeia.value[o.chave] } : null,
-        })),
+        ...corpoDaVenda(),
         // R$ 0 (só gratuito) entra como dinheiro sem troco: o caixa não muda
         forma: totalDaCompra.value > 0 ? forma.value : 'dinheiro',
         recebidoCents: totalDaCompra.value > 0 && forma.value === 'dinheiro' ? recebidoCents.value : null,
-        chave: chaveDaVenda.value,
-        comprador: telefone.value ? { telefone: telefone.value } : null,
-        entrarAgora: true,
       },
     })
-    venda.value = { ...r, linhas: escolhidos.value.map((o) => ({ qtd: carrinho.value[o.chave]!, nome: `${o.grupo} · ${o.nome}`, tipo: o.nome, valorCents: o.precoCents * carrinho.value[o.chave]! })),
-      // o preço de cada opção, pra pôr o valor no papel de cada ingresso
-      precos: escolhidos.value.map((o) => ({ grupo: o.grupo, tipo: o.tipoId ? o.nome : null, nome: o.nome, precoCents: o.precoCents })) }
-    bip('ok')
-    tela.value = 'vendido'
-    imprimirIngressos()
+    vendaPronta(r)
   } catch (e) {
     bip('erro')
     erro.value = mensagemDoErro(e)
@@ -638,6 +656,10 @@ function proximoCartao() {
       <p v-if="meiaSemMotivo" class="text-center text-sm text-erro">Escolha o motivo da meia-entrada.</p>
     </section>
 
+    <!-- COMPRAR INGRESSO: o QR Code do Pix, até o dinheiro cair (ou voltar) -->
+    <ComandaPixQr v-else-if="tela === 'comprador' && pixAberto" :ingresso="pixAberto.ingresso" :valor-cents="pixAberto.valorCents"
+                  @pago="vendaPronta" @voltar="pixAberto = null" />
+
     <!-- COMPRAR INGRESSO: telefone (opcional) e pagamento -->
     <section v-else-if="tela === 'comprador'" class="space-y-4" data-parte="comprador">
       <h1 class="titulo text-2xl font-bold">Pagamento</h1>
@@ -672,7 +694,7 @@ function proximoCartao() {
       <div class="grid gap-3" :class="noAppDoTablet ? '' : 'grid-cols-2'">
         <button v-if="!noAppDoTablet" type="button" class="btn-secundario min-h-[64px] text-lg" :disabled="enviando" @click="erro = ''; tela = 'comprar'">Voltar</button>
         <button type="button" class="btn-primario min-h-[64px] flex-col gap-0.5 px-2 text-lg leading-tight" data-acao="vender" :disabled="faltaNaCompra.length > 0 || enviando" @click="vender">
-          <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : 'Vender' }}</span>
+          <span>{{ enviando ? 'Vendendo…' : totalDaCompra === 0 ? 'Emitir grátis' : forma === 'pix' ? 'Mostrar o QR Code' : 'Vender' }}</span>
           <span v-if="!enviando && totalDaCompra > 0" class="whitespace-nowrap text-base font-bold">{{ reais(totalDaCompra) }}</span>
         </button>
       </div>
