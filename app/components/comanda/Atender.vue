@@ -686,6 +686,16 @@ onBeforeUnmount(() => clearTimeout(voltaDaBalanca))
 const resumoCarrinho = () => carrinho.value.map((i) => `${i.quantidade}× ${i.nome}`).join(', ')
   + (clienteNome.value.trim() ? ` — para ${clienteNome.value.trim()}${mesaTexto.value ? `, ${mesaTexto.value}` : ''}` : '')
 
+/*
+ * 26/12/2026 (cobrança em dobro na Balança, 25/12): o pedido lançado ficava no carrinho na tela
+ * "feito" e, 2 a 3 s depois, um 2º toque (pulseira ou "Só o prato") lançava os MESMOS pratos de novo
+ * com outro idLocal. Lançou: o carrinho esvazia na hora, e nada mais tem o que reenviar.
+ */
+function esvaziarDepoisDeLancar() {
+  carrinho.value = []
+  perguntaBebida.value = false
+  comBebida.value = false
+}
 async function confirmar() {
   const l = lida.value
   if (!l || !carrinho.value.length || enviando.value) return
@@ -706,6 +716,7 @@ async function confirmar() {
       resumo: carrinho.value.map((i) => `${i.quantidade}× ${i.nome}`).join(', '), tentativas: 0,
     })
     feito.value = { idLocal: pedido.idLocal, nome: nomeDaConta, valorCents: totalCarrinho.value, naFila: true, em: new Date(), resumo: resumoCarrinho() }
+    esvaziarDepoisDeLancar()
     cancelando.value = false
     bip('ok')
     tela.value = 'feito'
@@ -729,6 +740,7 @@ async function confirmar() {
       return
     }
     feito.value = { idLocal: pedido.idLocal, lancamentoId: res.lancamentoId, nome: res.nome, valorCents: totalCarrinho.value, totalCents: res.totalCents, naFila: false, em: new Date(), resumo: resumoCarrinho() }
+    esvaziarDepoisDeLancar()
     cancelando.value = false
     bip('ok')
     tela.value = 'feito'

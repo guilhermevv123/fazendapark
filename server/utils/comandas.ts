@@ -607,6 +607,28 @@ export async function gravarPedido(
         return falha('conta_fechada', `Esta conta já foi fechada${conta.fechada_em ? ' às ' + horaCurta(conta.fechada_em) : ''}. Não aceita pedido novo.`)
       }
 
+      // 26/12/2026 (cobrança em dobro na Balança, 25/12): o MESMO prato (mesmo produto e o mesmo peso,
+      // grama por grama) chegando de novo na mesma conta em até 30 s é toque repetido no tablet, com
+      // outro idLocal — não é outro prato. Devolve o lançamento que já entrou, sem gravar de novo.
+      // A conta está travada (FOR UPDATE acima): dois envios ao mesmo tempo caem aqui um depois do outro.
+      if (itensPedidos.some((i) => i.pesoGramas)) {
+        const assinatura = (xs: { itemId: string; quantidade: number; pesoGramas: number | null }[]) =>
+          xs.map((i) => `${i.itemId}:${i.pesoGramas ?? 0}:${i.pesoGramas ? 1 : i.quantidade}`).sort().join('|')
+        const alvo = assinatura(itensPedidos)
+        const recentes = (await cl.query(
+          `SELECT l.id, json_agg(json_build_object('itemId', i.item_id::text, 'quantidade', i.quantidade, 'pesoGramas', i.peso_gramas)) AS itens
+             FROM comanda_lancamentos l JOIN comanda_lancamento_itens i ON i.lancamento_id = l.id
+            WHERE l.comanda_id = $1 AND l.recebido_em > now() - interval '30 seconds'
+            GROUP BY l.id HAVING bool_and(NOT i.cancelado)`, [comandaId])).rows
+        const igual = recentes.find((r: any) => assinatura(r.itens) === alvo)
+        if (igual) {
+          console.warn('[comandas] prato repetido em segundos: não lançado de novo', idLocal, igual.id)
+          const r = await resumoDaComanda(c.orgId, comandaId, cl)
+          return { idLocal, ok: true, jaExistia: true, lancamentoId: igual.id, comandaId,
+            totalCents: r?.totalCents ?? 0, nome: conta.nome, pendencia: false }
+        }
+      }
+
       // o cardápio de agora (preço do servidor, sempre)
       const ids = [...new Set(itensPedidos.map((i) => i.itemId))]
       const cardapio = (await cl.query(
